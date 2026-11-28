@@ -25,6 +25,18 @@ export function preStartLateral(m: number, target: number): number {
 }
 
 /**
+ * Utrulling etter siste passering: ned fra linjen på langsiden bak (ca 75 til 110 m etter start/mål)
+ * og videre i sikkerhetssonen. m = meter etter siste passering.
+ */
+export const EXIT_AT = 75;
+export const EXIT_DONE = 110;
+export function postFinishLateral(m: number, from: number): number {
+  if (m <= EXIT_AT) return from;
+  if (m >= EXIT_DONE) return SAFETY;
+  return lerp(from, SAFETY, ss((m - EXIT_AT) / (EXIT_DONE - EXIT_AT)));
+}
+
+/**
  * Linje fra data: hvor mye lengre hver runde var enn på svart strek.
  * refDist = målt distanse for en runde på svart strek (de raske rundene), samme enhet som lapDist.
  * toH gjør ekstra meter om til høyde, ut fra banemodellen (se extraToLateral i track3d.ts).

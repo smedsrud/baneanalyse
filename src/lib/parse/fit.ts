@@ -3,7 +3,7 @@ import type { Ride, RideSample } from '../types';
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 
-/** Leser Karoo-FIT: 1 s record-punkter og manuelle lap-trykk. */
+/** Leser FIT fra sykkelcomputer: 1 s record-punkter og manuelle lap-trykk. */
 export function parseRideFit(buf: ArrayBuffer, name: string): Ride {
   const decoder = new Decoder(Stream.fromArrayBuffer(buf));
   if (!decoder.isFIT()) throw new Error('Ikke en FIT-fil');

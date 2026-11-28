@@ -6,7 +6,7 @@
   import { buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
   import { fineAlign, offsetFromLapPresses, withCadenceSpeed, type AlignResult } from './lib/align';
   import { withSimulatedHr } from './lib/fake';
-  import { lapLaterals, dataLateralAt, preStartLateral, lateralToOffset, FENCE } from './lib/line';
+  import { lapLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
   import { f200Report, intervalReport } from './lib/analysis';
@@ -25,12 +25,12 @@
   let error = $state('');
 
   let blockIdx = $state(0);
-  /** Karoo-tid minus tidtakingstid (ms). */
+  /** Sykkelcomputer-tid minus tidtakingstid (ms). */
   let offsetMs = $state(0);
   let cursor = $state(0);
   let playing = $state(false);
   let rate = $state(1);
-  let mode3d = $state(false);
+  let mode3d = $state(true);
   let tab = $state<'analysis' | 'laps' | 'settings'>('analysis');
   let bannerOpen = $state(true);
   // Fastnav-utveksling og hjulomkrets (brukes for rå fart når farten kommer fra kadens)
@@ -41,9 +41,11 @@
   const toHeight = extraToLateral(new TrackGeometry(track, defaultParams(track)), lateralToOffset, FENCE);
   const gearMpr = $derived((chainring / cog) * (circMm / 1000));
   const ride = $derived(rawRide && align?.useCadence ? withCadenceSpeed(rawRide, gearMpr) : rawRide);
-  /** Synlig vindu i grafene (s), 0 = hele bolken. */
-  let windowSec = $state(60);
-  let winStart = $state(0);
+  /** Antall runder som vises i grafene, 0 = alle. */
+  let windowLaps = $state(5);
+  /** Første rundeintervall i vinduet (indeks i lapBounds). */
+  let winLap = $state(0);
+  const LAP_CHOICES = [1, 3, 5, 10, 20, 40, 50];
 
   // Visning per bolk, og gjenkjenning over hele økta
   const views = $derived(timing ? timing.blocks.map((b) => buildBlockView(b, track.length, ride, offsetMs)) : []);
@@ -70,11 +72,14 @@
   const speedNow = $derived(view ? valueAt(view.speed[0], cursor) : null);
   const powerNow = $derived(view?.power[0] ? valueAt(view.power[0], cursor) : null);
   const laterals = $derived(view?.lapDist && refDist ? lapLaterals(view.lapDist, refDist, track.length, toHeight) : null);
-  /** Høyde i banen fra distanse per runde (0 uten Karoo-data). */
+  /** Høyde i banen fra distanse per runde (0 uten data fra sykkelcomputeren). */
   const lineAt = (t: number) => (laterals && block ? dataLateralAt(block, laterals, t) : 0);
   const lateral = $derived.by(() => {
     // Rullestart før første passering: sikkerhetssonen, så opp på banen og til linjen ved start/mål
     if (view?.moveStart != null && pos && pos.lap === null && cursor < 0) return preStartLateral(pos.meters, lineAt(0));
+    // Etter siste passering: ned i sikkerhetssonen på langsiden bak
+    const lastPass = block ? block.passings[block.passings.length - 1] : Infinity;
+    if (view?.hasRide && pos && pos.lap === null && cursor > lastPass) return postFinishLateral(pos.meters, lineAt(lastPass));
     return lineAt(cursor);
   });
 
@@ -99,23 +104,35 @@
     return null;
   });
 
+  /** Grenser for "runder" i grafene: rullestart før første passering, hver runde, og tiden etter siste passering. */
+  const lapBounds = $derived.by(() => {
+    if (!view || !block) return [0, 1];
+    const b = [view.t0];
+    for (const p of block.passings) if (p > b[b.length - 1] + 0.5) b.push(p);
+    if (view.t1 > b[b.length - 1] + 0.5) b.push(view.t1);
+    return b;
+  });
+  const nLapSegs = $derived(lapBounds.length - 1);
+  const lapSegAt = (t: number) => {
+    let i = 0;
+    while (i + 1 < nLapSegs && lapBounds[i + 1] <= t) i++;
+    return i;
+  };
   const win = $derived.by(() => {
     if (!view) return { t0: 0, t1: 1 };
-    const span = view.t1 - view.t0;
-    if (!windowSec || windowSec >= span) return { t0: view.t0, t1: view.t1 };
-    const s = Math.min(Math.max(winStart, view.t0), view.t1 - windowSec);
-    return { t0: s, t1: s + windowSec };
+    if (!windowLaps || windowLaps >= nLapSegs) return { t0: view.t0, t1: view.t1 };
+    const a = Math.min(Math.max(0, winLap), nLapSegs - windowLaps);
+    return { t0: lapBounds[a], t1: lapBounds[a + windowLaps] };
   });
   // Flytt vinduet når markøren går ut av det (avspilling, piltaster, glidebryter)
   $effect(() => {
-    if (!view || !windowSec) return;
-    const c = cursor;
-    const { t0, t1 } = win;
-    if (c < t0 || c > t1) winStart = c - windowSec * 0.2;
-    else if (playing && c > t0 + windowSec * 0.8) winStart = c - windowSec * 0.2;
+    if (!view || !windowLaps) return;
+    const c = lapSegAt(cursor);
+    const a = Math.min(Math.max(0, winLap), Math.max(0, nLapSegs - windowLaps));
+    if (c < a || c >= a + windowLaps) winLap = Math.max(0, c - Math.floor((windowLaps - 1) * 0.2));
   });
 
-  /** Kjør justering når både tidtaking og Karoo er lastet. */
+  /** Kjør justering når både tidtaking og sykkelcomputer er lastet. */
   function runAlign() {
     align = null;
     alignNote = '';
@@ -164,12 +181,12 @@
     error = '';
     try {
       const [v, k] = await Promise.all([
-        fetch('demo/2026-11-20_Asker.csv').then((r) => { if (!r.ok) throw new Error('Fant ikke VinkSite-testfil'); return r.text(); }),
-        fetch('demo/2026-11-20_Karoo.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke Karoo-testfil'); return r.arrayBuffer(); }),
+        fetch('demo/2026-11-20_Asker.csv').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra tidtakingen'); return r.text(); }),
+        fetch('demo/2026-11-20_ride.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra sykkelcomputer'); return r.arrayBuffer(); }),
       ]);
       await loadTimingFile(v, '2026-11-20_Asker.csv');
       chainring = 60; cog = 15; circMm = 2105;
-      let r = parseRideFit(k, 'Karoo 2026-11-20 19:15.fit');
+      let r = parseRideFit(k, 'Økt 2026-11-20 19:15.fit');
       if (!r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       rawRide = r;
       runAlign();
@@ -180,20 +197,21 @@
     blockIdx = i;
     playing = false;
     cursor = 0;
-    winStart = -5;
+    winLap = 0;
   }
   function jumpToLap(i: number) {
     if (!block) return;
     cursor = block.passings[i];
-    winStart = cursor - 2;
   }
   /** Gå til et segment: velg bolk, sett vindu og markør, vis riktig analyse. */
   function goTo(s: Segment) {
     if (blockIdx !== s.block) selectBlock(s.block);
-    const span = s.t1 - s.t0;
-    windowSec = span <= 50 ? 60 : span <= 100 ? 120 : 300;
-    cursor = s.t0 - 2;
-    winStart = s.t0 - 5;
+    // Minste valg som får med hele segmentet og én runde etter
+    const first = lapSegAt(s.t0), last = lapSegAt(s.t1 - 0.01);
+    const need = last - first + 2;
+    windowLaps = LAP_CHOICES.find((n) => n >= need) ?? 0;
+    winLap = first;
+    cursor = s.t0;
     tab = 'analysis';
   }
   function nudgeOffset(ms: number) { offsetMs += ms; }
@@ -238,7 +256,7 @@
     <h1>Baneanalyse Asker</h1>
     <div class="files">
       <label class="file">Tidtaking (VinkSite CSV/FIT)<input type="file" accept=".csv,.fit" onchange={onTiming} /></label>
-      <label class="file">Karoo (FIT)<input type="file" accept=".fit" onchange={onRide} /></label>
+      <label class="file">Sykkelcomputer (FIT)<input type="file" accept=".fit" onchange={onRide} /></label>
       <button onclick={loadTestData}>Prøv med eksempeldata (20.11)</button>
     </div>
     <div class="status">
@@ -284,7 +302,7 @@
             <button class:sel={!mode3d} aria-pressed={!mode3d} onclick={() => (mode3d = false)}>2D</button>
             <button class:sel={mode3d} aria-pressed={mode3d} onclick={() => (mode3d = true)}>3D</button>
             <span class="sep"></span>
-            <span class="muted">{laterals ? 'Høyde i banen fra distanse per runde' : 'Last inn Karoo-FIT for høyde i banen'}</span>
+            <span class="muted">{laterals ? 'Høyde i banen fra distanse per runde' : 'Last inn FIT fra sykkelcomputeren for høyde i banen'}</span>
           </div>
           <div class="trackwrap">
             {#if mode3d}
@@ -324,6 +342,9 @@
             <div><dt>Fart</dt><dd>{speedNow != null ? speedNow.toFixed(1) : '–'}<small> km/t</small></dd></div>
           </dl>
         </div>
+      </div>
+
+      <div class="charts">
         <div class="transport">
           <button class="play" onclick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'}>{playing ? '❚❚' : '▶'}</button>
           <select bind:value={rate} aria-label="Avspillingsfart">
@@ -331,13 +352,11 @@
           </select>
           <input type="range" min={view.t0} max={view.t1} step="0.05" bind:value={cursor} oninput={scrub} aria-label="Tidspunkt" />
           <span class="t">{fmtTime(cursor)} / {fmtTime(view.t1)}</span>
-          <select bind:value={windowSec} aria-label="Vindu i grafene">
-            <option value={30}>30 s</option><option value={60}>1 min</option><option value={120}>2 min</option><option value={300}>5 min</option><option value={0}>Hele</option>
+          <select bind:value={windowLaps} aria-label="Runder i grafene">
+            {#each LAP_CHOICES as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
+            <option value={0}>Alle runder</option>
           </select>
         </div>
-      </div>
-
-      <div class="charts">
         <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={150} />
         <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={140} />
         <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={90} />
@@ -358,7 +377,7 @@
           <F200Panel report={r} title="{segmentLabel(r.segment)} · {fmtClock(timing.blocks[r.segment.block].startMs + r.segment.t0 * 1000)}" onjump={() => goTo(r.segment)} />
         {/each}
         {#if intervals}<IntervalPanel report={intervals} onjump={goTo} />{/if}
-        {#if !rawRide && efforts.length}<p class="muted">Last inn Karoo-FIT for watt, kadens og vurdering av utførelsen.</p>{/if}
+        {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
       </section>
     {:else if tab === 'laps'}
       <div class="laps">
@@ -380,7 +399,7 @@
       <section class="settings">
         {#if rawRide}
           <div class="row">
-            <span><b>Tidsforskyvning Karoo</b> {sign(offsetMs)} s</span>
+            <span><b>Tidsforskyvning sykkelcomputer</b> {sign(offsetMs)} s</span>
             <button onclick={() => nudgeOffset(-100)} aria-label="Forskyv −0,1 s">−0,1</button>
             <button onclick={() => nudgeOffset(100)} aria-label="Forskyv +0,1 s">+0,1</button>
             <button onclick={runAlign}>Auto</button>
@@ -395,15 +414,15 @@
               <span class="muted">Rundene gir {(track.length / align.perLap).toFixed(3)} m/omdr. (raske runder), dvs. omkrets ca {((track.length / align.perLap) / (chainring / cog) * 1000).toFixed(0)} mm med denne utvekslingen.</span>
             </div>
           {/if}
-          <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span><span class="muted">{ride?.ftp ? 'fra Karoo' : 'anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</span></div>
+          <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span><span class="muted">{ride?.ftp ? 'fra FIT-fila' : 'anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</span></div>
         {:else}
-          <p class="muted">Last inn Karoo-FIT for å justere tid og utstyr.</p>
+          <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>
         {/if}
       </section>
     {/if}
     <p class="hint">Mellomrom spiller av og pauser. Piltastene flytter 0,5 s, med Shift 5 s. Dra i grafene for å flytte.</p>
   {:else}
-    <p class="empty">Last inn tidtaking fra VinkSite (CSV eller FIT), og eventuelt Karoo-FIT. Eller trykk «Prøv med eksempeldata». Dine egne filer leses bare på denne enheten og sendes ikke noe sted.</p>
+    <p class="empty">Last inn tidtaking fra VinkSite (CSV eller FIT), og eventuelt FIT-fila fra sykkelcomputeren. Eller trykk «Prøv med eksempeldata». Dine egne filer leses bare på denne enheten og sendes ikke noe sted.</p>
   {/if}
 </div>
 
@@ -456,7 +475,7 @@
   .now dt { font-size: 12px; color: var(--text-secondary); }
   .now dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .now small { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
-  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; background: var(--surface-2); border-radius: 10px; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; }
   .transport input[type='range'] { flex: 1 1 160px; min-width: 0; }
   .play { width: 40px; }
   .t { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 100px; }

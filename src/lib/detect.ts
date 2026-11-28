@@ -2,7 +2,7 @@ import type { BlockView } from './model';
 import { mean, bestRolling, median } from './stats';
 
 /**
- * Gjenkjenner hva økta inneholdt, ut fra rundetider (alltid) og watt (hvis Karoo).
+ * Gjenkjenner hva økta inneholdt, ut fra rundetider (alltid) og watt (hvis sykkelcomputer).
  * Segmentene følger runder, ikke VinkSite-bolker, men går aldri på tvers av bolker.
  */
 export type SegmentType = 'warmup' | 'interval' | 'tempo' | 'rest' | 'f200' | 'sprint' | 'cooldown' | 'easy';
@@ -65,7 +65,7 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number):
   const hasHard = hard / easy >= 1.15;
   const thr = hasHard ? easy + 0.6 * (hard - easy) : Infinity;
 
-  // FTP: fra Karoo, ellers anslag fra beste 5 min
+  // FTP: fra FIT-fila, ellers anslag fra beste 5 min
   let ftp = ftpIn ?? null;
   if (!ftp) {
     const b5 = views.map((v) => bestRolling(v.power[0], 300, v.t0, v.t1)?.v ?? 0);

@@ -115,7 +115,7 @@
       {/if}
     </svg>
   {:else}
-    <div class="empty" style:height="{height}px">Ingen data. Last inn Karoo-FIT.</div>
+    <div class="empty" style:height="{height}px">Ingen data. Last inn FIT fra sykkelcomputeren.</div>
   {/if}
 </div>
 

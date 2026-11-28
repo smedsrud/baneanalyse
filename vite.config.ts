@@ -15,7 +15,7 @@ export default defineConfig({
       manifest: {
         name: 'Baneanalyse Asker',
         short_name: 'Baneanalyse',
-        description: 'Rundetider fra VinkSite koblet med Karoo-data, spilt av på banen.',
+        description: 'Rundetider fra VinkSite koblet med data fra sykkelcomputeren, spilt av på banen.',
         lang: 'no',
         start_url: './',
         scope: './',

@@ -88,7 +88,7 @@ export function parseVinkFit(buf: ArrayBuffer, fileName: string): TimingSession 
   return { name: fileName, blocks: raw.map((b, i) => makeBlock(i, b.startMs, b.laps)) };
 }
 
-/** Er dette en VinkSite-FIT (syntetiske GPS-punkter, distance-laps) og ikke en Karoo-fil? */
+/** Er dette en VinkSite-FIT (syntetiske GPS-punkter, distance-laps) og ikke en fil fra sykkelcomputer? */
 export function isVinkFit(buf: ArrayBuffer): boolean {
   const { messages } = new Decoder(Stream.fromArrayBuffer(buf)).read();
   const laps: any[] = messages.lapMesgs ?? [];

@@ -1,7 +1,7 @@
 import type { Ride } from './types';
 
 /**
- * Simulert puls fra watt, bare for testing når Karoo-fila mangler puls.
+ * Simulert puls fra watt, bare for testing når FIT-fila mangler puls.
  * Førsteordens respons mot et mål (hvilepuls + k × watt), raskere opp enn ned.
  */
 export function withSimulatedHr(ride: Ride, rest = 75, perWatt = 0.27, max = 192): Ride {

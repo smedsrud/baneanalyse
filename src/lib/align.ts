@@ -1,8 +1,8 @@
 import type { Block, Ride } from './types';
 
 /**
- * Forskyvning = Karoo-tid minus tidtakingstid (ms).
- * Karoo-tidspunkt for en passering = block.startMs + passering*1000 + offset.
+ * Forskyvning = sykkelcomputer-tid minus tidtakingstid (ms).
+ * Sykkelcomputer-tidspunkt for en passering = block.startMs + passering*1000 + offset.
  */
 
 function median(xs: number[]): number {

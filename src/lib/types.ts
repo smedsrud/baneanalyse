@@ -16,7 +16,7 @@ export interface TimingSession {
   blocks: Block[];
 }
 
-/** Ett opptakspunkt fra Karoo (1 s). */
+/** Ett opptakspunkt fra sykkelcomputeren (1 s). */
 export interface RideSample {
   /** Epoch-millisekunder. */
   ms: number;
@@ -36,7 +36,7 @@ export interface Ride {
   /** Meter per pedalomdreining, når farten er beregnet fra kadens. */
   metersPerRev?: number;
   hrSimulated?: boolean;
-  /** Terskelwatt (FTP) fra Karoo-økta, hvis satt. */
+  /** Terskelwatt (FTP) fra FIT-fila, hvis satt. */
   ftp?: number;
 }
 

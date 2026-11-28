@@ -27,10 +27,12 @@ export interface BlockView {
   t0: number;
   t1: number;
   hasRide: boolean;
-  /** Integrert distanse (m) per runde fra hjulfart eller kadens, null uten Karoo-data. */
+  /** Integrert distanse (m) per runde fra hjulfart eller kadens, null uten data fra sykkelcomputeren. */
   lapDist: number[] | null;
-  /** Når rytteren begynte å rulle før første passering (s, ≤ 0), fra kadens/fart. null uten Karoo-data. */
+  /** Når rytteren begynte å rulle før første passering (s, ≤ 0), fra kadens/fart. null uten data fra sykkelcomputeren. */
   moveStart: number | null;
+  /** Når rytteren sluttet å rulle etter siste passering (s), fra kadens/fart. null uten data eller uten stopp. */
+  moveEnd: number | null;
   speed: Series[];
   cadence: Series[];
   hr: Series[];
@@ -68,7 +70,7 @@ export function buildBlockView(
   block: Block,
   trackLength: number,
   ride: Ride | null,
-  /** Karoo-tid minus tidtakingstid (ms). */
+  /** Sykkelcomputer-tid minus tidtakingstid (ms). */
   offsetMs: number,
   padding = 15,
 ): BlockView {
@@ -97,12 +99,25 @@ export function buildBlockView(
     // Ruller vi helt fra grensen, var det ingen stopp: da er det ingen rullestart å vise
     moveStart = pre.length && lastMoving > -MAX_PRE + 3 ? lastMoving : null;
   }
+  // Utrulling: gå framover fra siste passering så lenge pedalene/hjulet går (tåler hull på 3 s)
+  let moveEnd: number | null = null;
+  if (ride && all.length) {
+    const post = all.filter((s) => s.t >= last && s.t <= last + MAX_PRE);
+    let lastMoving = last;
+    for (const s of post) {
+      const moving = (s.cadence ?? 0) > 0 || (s.speed ?? 0) > 0.5;
+      if (moving) lastMoving = s.t;
+      else if (s.t - lastMoving > 3) break;
+    }
+    moveEnd = post.length && lastMoving < last + MAX_PRE - 3 ? lastMoving : null;
+  }
   const before = Math.max(padding, moveStart !== null ? -moveStart + 5 : 0);
-  const ss = all.filter((s) => s.t >= -before - 2 && s.t <= last + padding + 2);
+  const after = Math.max(padding, moveEnd !== null ? moveEnd - last + 5 : 0);
+  const ss = all.filter((s) => s.t >= -before - 2 && s.t <= last + after + 2);
 
   if (!ride || ss.length < 2) {
     return {
-      block, t0: 0, t1: last, hasRide: false, lapDist: null, moveStart: null,
+      block, t0: 0, t1: last, hasRide: false, lapDist: null, moveStart: null, moveEnd: null,
       speed: [lapAvg], cadence: [], hr: [], power: [],
       positionAt(t) {
         const i = lapIndexAt(p, t);
@@ -113,7 +128,7 @@ export function buildBlockView(
     };
   }
 
-  const t0 = -before, t1 = last + padding;
+  const t0 = -before, t1 = last + after;
   const ts = ss.map((s) => s.t);
 
   // Kumulativ distanse (trapes) fra hjulfart eller kadens × meter per omdreining
@@ -139,7 +154,7 @@ export function buildBlockView(
   const hasHr = ss.some((s) => s.hr !== null);
 
   return {
-    block, t0, t1, hasRide: true, moveStart, lapDist: ride.speedSource === 'none' ? null : lapDist,
+    block, t0, t1, hasRide: true, moveStart, moveEnd, lapDist: ride.speedSource === 'none' ? null : lapDist,
     speed: ride.speedSource === 'none'
       ? [lapAvg]
       : [
