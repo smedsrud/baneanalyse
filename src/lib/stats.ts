@@ -62,3 +62,16 @@ export function cv(xs: number[]): number {
   const v = xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1);
   return Math.sqrt(v) / m;
 }
+
+/** Energi over terskel (kJ) i [a, b]: det som tappes fra batteriet, uten lading. */
+export function aboveKJ(s: Series | undefined, a: number, b: number, cp: number, dt = 0.25): number | null {
+  if (!s || b <= a) return null;
+  let sum = 0, any = false;
+  for (let t = a; t < b; t += dt) {
+    const v = valueAt(s, Math.min(b, t + dt / 2));
+    if (v === null) continue;
+    any = true;
+    sum += Math.max(0, v - cp) * Math.min(dt, b - t);
+  }
+  return any ? sum / 1000 : null;
+}

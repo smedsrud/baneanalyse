@@ -104,3 +104,13 @@ export function outwardNormal(c: TrackConfig, meters: number) {
   // Kjøring mot klokka i y-ned-koordinater: utover er til høyre for fartsretningen.
   return { x: -dy / n, y: dx / n };
 }
+
+/** Navn på stedet i banen, gitt meter etter start/mål. */
+export function placeName(c: TrackConfig, meters: number): string {
+  const S = c.straight, bend = Math.PI * radius(c), L = c.length;
+  const d = (((c.finishAt + meters) % L) + L) % L;
+  if (d < S) return 'oppløpssiden';
+  if (d < S + bend) return d < S + bend / 2 ? 'sving 1' : 'sving 2';
+  if (d < 2 * S + bend) return 'langsiden bak';
+  return d < 2 * S + 1.5 * bend ? 'sving 3' : 'sving 4';
+}

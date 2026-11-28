@@ -15,6 +15,10 @@
   import Chart from './lib/components/Chart.svelte';
   import F200Panel from './lib/components/F200Panel.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
+  import Battery from './lib/components/Battery.svelte';
+  import { wbal, minW0, wbalSeries } from './lib/wbal';
+  import { idealUsedAt } from './lib/ideal';
+  import { buildReport } from './lib/report';
 
   const track = ASKER;
 
@@ -39,6 +43,16 @@
   let circMm = $state(2105);
   /** Ekstra meter per runde → høyde i banen, fra 3D-modellen av banen (dosering og bredde). */
   const toHeight = extraToLateral(new TrackGeometry(track, defaultParams(track)), lateralToOffset, FENCE);
+  // Rytter, sykkel og batteri (huskes på denne enheten)
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('baneanalyse.rider') ?? '{}'); } catch { return {}; } })();
+  let riderKg = $state<number>(saved.riderKg ?? 85);
+  let bikeKg = $state<number>(saved.bikeKg ?? 7.5);
+  /** Batteriets størrelse (kJ) satt av brukeren, null = anslag fra økta. */
+  let wSizeSet = $state<number | null>(saved.wSizeKj ?? null);
+  $effect(() => {
+    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet });
+    try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
+  });
   const gearMpr = $derived((chainring / cog) * (circMm / 1000));
   const ride = $derived(rawRide && align?.useCadence ? withCadenceSpeed(rawRide, gearMpr) : rawRide);
   /** Antall runder som vises i grafene, 0 = alle. */
@@ -52,6 +66,33 @@
   const block = $derived(timing?.blocks[blockIdx] ?? null);
   const view = $derived(views[blockIdx] ?? null);
   const detection = $derived(views.length ? detect(views, track.length, ride?.ftp) : null);
+  // Batteriet (W′bal) over hele økta, med terskel = FTP
+  const cp = $derived(detection?.ftp ?? null);
+  const wMinKj = $derived(rawRide && cp ? minW0(rawRide.samples, cp) / 1000 : null);
+  const wSizeKj = $derived(wSizeSet ?? (wMinKj ? Math.max(20, Math.ceil(wMinKj)) : 20));
+  const balAll = $derived(rawRide && cp ? wbal(rawRide.samples, cp, wSizeKj * 1000) : null);
+  const wbalViews = $derived(
+    views.map((v, i) => (balAll && rawRide && timing && v.hasRide ? wbalSeries(rawRide.samples, balAll, timing.blocks[i].startMs + offsetMs, v.t0, v.t1, 'var(--status-good)') : null)),
+  );
+  const wbalView = $derived(wbalViews[blockIdx] ?? null);
+  /** Høyeste watt i økta. */
+  const ridePmax = $derived(rawRide ? Math.max(0, ...rawRide.samples.map((s) => s.power ?? 0)) : null);
+  const balNow = $derived(wbalView ? valueAt(wbalView, cursor) : null);
+  /** Seksjoner i batteriet: hver runde i draget som pågår (siden batteriet sist ladet). */
+  const batSections = $derived.by(() => {
+    if (!wbalView || !block) return [];
+    const p = block.passings;
+    const lv = (t: number) => valueAt(wbalView, t);
+    // Runder (og rullestart) fram til markøren
+    const laps: { label: string; a: number; b: number }[] = [];
+    if (view?.moveStart != null && cursor > view.moveStart) laps.push({ label: 'R', a: view.moveStart, b: Math.min(p[0], cursor) });
+    for (let k = 0; k < p.length - 1 && p[k] < cursor; k++) laps.push({ label: `${k + 1}`, a: p[k], b: Math.min(p[k + 1], cursor) });
+    const secs = laps.map((l) => ({ label: l.label, from: lv(l.a) ?? 0, to: lv(l.b) ?? 0 }));
+    // Bare draget som pågår: gå bakover så lenge rundene tappet
+    let i = secs.length - 1;
+    while (i > 0 && secs[i - 1].from - secs[i - 1].to > 0.05) i--;
+    return secs.slice(Math.max(i, secs.length - 12));
+  });
   const efforts = $derived(detection?.segments.filter((s) => ['interval', 'tempo', 'f200', 'sprint'].includes(s.type)) ?? []);
 
   /** Målt distanse for en runde på svart strek (de raske rundene), i samme enhet som view.lapDist. */
@@ -61,7 +102,7 @@
   const lapExtra = $derived(lapExtraAll[blockIdx] ?? null);
 
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track.length, detection.ftp, lapExtraAll[s.block])) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax })) : [],
   );
   const intervalSegs = $derived(detection?.segments.filter((s) => s.type === 'interval' || s.type === 'tempo') ?? []);
   const intervals = $derived(
@@ -83,6 +124,26 @@
     return lineAt(cursor);
   });
 
+  /** Perfekt utførelse under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
+  const idealBat = $derived.by(() => {
+    if (!block) return null;
+    const r = f200s.find((x) => x.segment.block === blockIdx && x.ideal && cursor >= x.t0 - 1 && cursor <= x.t1 + 25);
+    if (!r || !r.ideal || r.balApproach === null) return null;
+    const id = r.ideal, start = r.balApproach;
+    const lvAt = (x: number) => start - idealUsedAt(id, x);
+    const xNow = r.metersAt(Math.min(cursor, r.t1));
+    const j = r.segment.flyingLap!;
+    const sections: { label: string; from: number; to: number }[] = [];
+    const p = block.passings;
+    if (r.rollStart !== null && cursor > r.t0) sections.push({ label: 'R', from: lvAt(r.metersAt(r.t0)), to: lvAt(Math.max(xNow, j * track.length)) });
+    for (let k = r.segment.lapFrom; k <= j && p[k] < cursor; k++) {
+      const xa = (j - k) * track.length, xb = (j - k - 1) * track.length;
+      sections.push({ label: `${k + 1}`, from: lvAt(xa), to: lvAt(Math.max(xNow, xb)) });
+    }
+    const cp0 = id.rider.cp;
+    const pNow = id.pts.find((q) => q.x <= xNow)?.p ?? null;
+    return { level: lvAt(xNow), sections, drainW: pNow === null ? null : pNow - cp0 };
+  });
   const bands = $derived(
     efforts.filter((s) => s.block === blockIdx).map((s) => ({ t0: s.t0, t1: s.t1, kind: s.type === 'f200' ? 'f200' : s.type === 'sprint' ? 'sprint' : 'interval' })),
   );
@@ -243,6 +304,35 @@
     if (e.code === 'ArrowRight') { cursor = Math.min(view.t1, cursor + step); playing = false; }
     if (e.code === 'ArrowLeft') { cursor = Math.max(view.t0, cursor - step); playing = false; }
   }
+  /** Lager rapporten og deler den (telefon) eller laster den ned (datamaskin). */
+  let reportNote = $state('');
+  async function downloadReport() {
+    if (!timing || !detection) return;
+    const md = buildReport({
+      timing, rideName: rawRide?.name ?? null,
+      speedSource: rawRide ? (align?.useCadence ? 'kadens × utveksling' : rawRide.speedSource === 'wheel' ? 'hjulsensor' : null) : null,
+      hrSimulated: !!ride?.hrSimulated, views, detection, f200s, intervals, lapExtra: lapExtraAll, wbal: wbalViews,
+      track: { name: 'Asker', length: track.length, straight: track.straight, bankingBend: track.bankingBend },
+      settings: {
+        riderKg, bikeKg, ftp: detection.ftp, ftpSource: ride?.ftp ? 'fra FIT-fila' : 'anslått fra beste 5 min',
+        wPrimeKj: wSizeKj, wPrimeSource: wSizeSet === null ? 'anslått fra økta' : 'satt av rytteren',
+        gear: align?.useCadence ? `${chainring}/${cog}, omkrets ${circMm} mm` : null,
+        offsetS: offsetMs / 1000, offsetRange: align ? [align.rangeMs[0] / 1000, align.rangeMs[1] / 1000] : null, alignNote,
+      },
+    });
+    const day = timing.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Oslo' }) : 'okt';
+    const name = `baneanalyse-${day}.md`;
+    const file = new File([md], name, { type: 'text/markdown' });
+    reportNote = '';
+    try {
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    } catch (e) { if ((e as Error).name === 'AbortError') return; }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    reportNote = `Lagret ${name}`;
+  }
   const scrub = () => (playing = false);
   const sign = (ms: number) => `${ms >= 0 ? '+' : '−'}${Math.abs(ms / 1000).toFixed(1)}`;
   const w = (x: number | null | undefined) => (x == null ? '–' : Math.round(x).toString());
@@ -258,6 +348,7 @@
       <label class="file">Tidtaking (VinkSite CSV/FIT)<input type="file" accept=".csv,.fit" onchange={onTiming} /></label>
       <label class="file">Sykkelcomputer (FIT)<input type="file" accept=".fit" onchange={onRide} /></label>
       <button onclick={loadTestData}>Prøv med eksempeldata (20.11)</button>
+      {#if timing && detection}<button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>{/if}
     </div>
     <div class="status">
       {#if timing}<span>{timing.name}: {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</span>{/if}
@@ -266,6 +357,7 @@
           {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'},
           {rawRide.lapPresses.length} lap-trykk{ride?.hrSimulated ? ', puls simulert' : ''}</span>
       {/if}
+      {#if reportNote}<span>{reportNote}</span>{/if}
       {#if error}<span class="err">{error}</span>{/if}
     </div>
   </header>
@@ -310,6 +402,12 @@
             {:else}
               <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} />
             {/if}
+            {#if wbalView}
+              <div class="battery">
+                <Battery title={idealBat ? 'Deg' : ''} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
+                {#if idealBat}<Battery title="Perfekt" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
+              </div>
+            {/if}
             {#if card}
               <div class="card" aria-live="polite">
                 {#if card.kind === 'live'}
@@ -322,7 +420,8 @@
                     <div><span>Snitt</span><strong>{w(card.r.avgW)} W</strong></div>
                     <div><span>Fart</span><strong>{card.r.kmh.toFixed(1)}</strong></div>
                   </div>
-                  <small>{card.r.checks.filter((c) => c.verdict === 'warn').map((c) => c.label).join(' · ') || 'Ingen anmerkninger'}</small>
+                  {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av perfekt{card.r.ideal ? ` · perfekt hopp ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
+                  {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start, i {card.r.accelPlace}</small>{/if}
                 {:else}
                   <b>{card.title}</b>
                   <div class="cardrow">
@@ -360,6 +459,7 @@
         <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={150} />
         <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={140} />
         <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={90} />
+        {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={80} />{/if}
         <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={95} showAxis />
       </div>
     </main>
@@ -414,6 +514,17 @@
               <span class="muted">Rundene gir {(track.length / align.perLap).toFixed(3)} m/omdr. (raske runder), dvs. omkrets ca {((track.length / align.perLap) / (chainring / cog) * 1000).toFixed(0)} mm med denne utvekslingen.</span>
             </div>
           {/if}
+          <div class="row">
+            <span><b>Vekt</b> rytter</span><input type="number" min="30" max="150" step="0.5" bind:value={riderKg} aria-label="Rytter kg" /><span>kg, sykkel</span>
+            <input type="number" min="4" max="20" step="0.1" bind:value={bikeKg} aria-label="Sykkel kg" /><span>kg = {(riderKg + bikeKg).toFixed(1)} kg</span>
+            <span class="muted">Brukes til bevegelsesenergi (fart lagret ved startstreken).</span>
+          </div>
+          <div class="row">
+            <span><b>W′ (anaerob kapasitet)</b></span>
+            <input type="number" min="5" max="60" step="0.5" value={wSizeKj} onchange={(e) => { const v = Number((e.currentTarget as HTMLInputElement).value); wSizeSet = v > 0 ? v : null; }} aria-label="W′ kJ" /><span>kJ</span>
+            {#if wSizeSet !== null}<button onclick={() => (wSizeSet = null)}>Anslå</button>{/if}
+            <span class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</span>
+          </div>
           <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span><span class="muted">{ride?.ftp ? 'fra FIT-fila' : 'anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</span></div>
         {:else}
           <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>
@@ -461,6 +572,7 @@
   .toolbar button { padding: 2px 9px; }
   .toolbar button:disabled { opacity: 0.45; cursor: default; }
   .trackwrap { position: relative; }
+  .battery { position: absolute; left: 8px; top: 8px; display: flex; gap: 2px; padding: 6px 4px; border-radius: 8px; background: color-mix(in srgb, var(--surface-1) 85%, transparent); border: 1px solid var(--grid); }
   .card { position: absolute; right: 8px; bottom: 8px; max-width: min(340px, 70%); background: color-mix(in srgb, var(--surface-1) 92%, transparent);
     border: 1px solid var(--grid-strong); border-left: 4px solid var(--series-2); border-radius: 8px; padding: 8px 12px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
   .card b { display: block; font-size: 13px; }
@@ -469,7 +581,8 @@
   .cardrow div { display: flex; flex-direction: column; }
   .cardrow span { color: var(--text-secondary); font-size: 11px; }
   .cardrow strong { font-size: 17px; font-variant-numeric: tabular-nums; }
-  .card small { color: var(--status-warn); }
+  .card small { color: var(--text-secondary); }
+  .card .pct { display: inline; font-size: 13px; color: var(--series-1); }
   .now { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 0; }
   .now div { min-width: 0; }
   .now dt { font-size: 12px; color: var(--text-secondary); }
