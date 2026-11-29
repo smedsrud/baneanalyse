@@ -21,14 +21,16 @@ export interface Track3DParams {
 
 export function defaultParams(c: TrackConfig): Track3DParams {
   return {
-    bankStraight: 13,
+    bankStraight: 16.5, // målt 16–17° ved pursuit-linjen 29.11.2026 (mobilvater uten desimaler)
     bankBend: c.bankingBend,
-    widthStraight: 6,
-    widthBend: 9,
+    // Målt 29.11.2026 med laser langs dekket fra midt på svart strek til vantet:
+    // 6,342 m ved pursuit-linjen (190 m), 6,431 m midt i sving 3–4 (140 m).
+    widthStraight: 6.342,
+    widthBend: 6.431,
     inner: 1.2,
-    blueStraight: 3,
-    // Sett ovenfra ca 85 % av avstanden på langsidene: s·cos(46.7°) ≈ 0.85·3
-    blueBend: (0.85 * 3) / Math.cos((c.bankingBend * Math.PI) / 180),
+    // Målt: svart til blå 2,35 m (midt til midt) langs dekket, lik hele veien rundt.
+    blueStraight: 2.35,
+    blueBend: 2.35,
   };
 }
 

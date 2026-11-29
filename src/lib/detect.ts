@@ -89,9 +89,12 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number):
       for (let k = Math.max(0, j - 4); k <= Math.min(n - 1, j + 4); k++) if (k !== j && !b.slowLaps[k]) around.push(kmh[k]);
       if (around.length < 2) continue;
       // Må være klart raskere enn rundene rundt, raskest i nabolaget, og raskere enn harde runder generelt
-      const flying = kmh[j] >= 1.25 * median(around) && kmh[j] === Math.max(...kmh.slice(Math.max(0, j - 4), j + 5)) && hasHard && kmh[j] >= 1.1 * hard;
+      // Raskest innen ±2 runder (to F200 kan ligge tett), uansett hvor mange runder som følger etter
+      const flying = kmh[j] >= 1.25 * median(around) && kmh[j] === Math.max(...kmh.slice(Math.max(0, j - 2), j + 3)) && hasHard && kmh[j] >= 1.1 * hard;
       if (flying) {
-        const from = Math.max(0, j - 3);
+        // Tilløpet: opptil 3 runder før, men aldri inn i forrige F200
+        let from = Math.max(0, j - 3);
+        while (from < j && used[from]) from++;
         // Starter tilløpet i første runde, tas rullestarten fra sikkerhetssonen med
         const extra = from === 0 && v.moveStart !== null ? { t0: v.moveStart } : {};
         segments.push(segOf('f200', from, j, { flyingLap: j, ...extra }));

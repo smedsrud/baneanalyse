@@ -1,6 +1,7 @@
 <script lang="ts">
   import { type TrackConfig, radius, pillPath, pointFromFinish, outwardNormal, offsetPath, bendFracAtMeters } from '../track';
   import { lateralToOffset } from '../line';
+  import { defaultParams } from '../track3d';
 
   let { config, meters, active = true, watt = null, lateral = 0 }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null;
@@ -11,18 +12,21 @@
   const S = $derived(config.straight);
   const R = $derived(radius(config));
   const inner = 1.2; // blå sone innenfor svart strek (ca)
-  const width = 5.5; // banebredde utenfor svart strek på langsidene (ca, sett ovenfra)
-  const widthBend = 8; // bredest midt i svingen (ca, sett ovenfra)
+  // Banebredde utenfor svart strek sett ovenfra: målt bredde langs dekket × cos(dosering), fra 3D-modellen
+  const p3 = $derived(defaultParams(config));
+  const width = $derived(p3.widthStraight * Math.cos((p3.bankStraight * Math.PI) / 180));
+  const widthBend = $derived(p3.widthBend * Math.cos((p3.bankBend * Math.PI) / 180));
   const pad = 3;
-  const vb = $derived(`${-S / 2 - R - widthBend - pad} ${-R - widthBend - pad} ${S + 2 * (R + widthBend + pad)} ${2 * (R + widthBend + pad)}`);
+  const wMax = $derived(Math.max(width, widthBend));
+  const vb = $derived(`${-S / 2 - R - wMax - pad} ${-R - wMax - pad} ${S + 2 * (R + wMax + pad)} ${2 * (R + wMax + pad)}`);
 
   // Banebredde utenfor svart strek: jevn overgang fra langside til bredest midt i svingen
   const widthAt = (f: number | null) => (f === null ? width : width + (widthBend - width) * Math.sin(Math.PI * f) ** 2);
   const outerEdge = $derived(offsetPath(config, widthAt));
-  // Blå strek: midt på banen på langsidene. I svingene (sett ovenfra, med dosering)
-  // kommer den litt nærmere svart strek, ca 85 % av avstanden på langsidene.
-  const blueBendFactor = 0.85;
-  const blueAt = (f: number | null) => (width / 2) * (f === null ? 1 : 1 - (1 - blueBendFactor) * Math.sin(Math.PI * f) ** 2);
+  // Blå strek: 2,35 m fra svart langs dekket hele veien rundt (målt). Sett ovenfra blir det 2,35 · cos(dosering),
+  // så den kommer nærmere svart i svingene. Doseringen går jevnt fra langsiden til midt i svingen, som i 3D.
+  const bankAt = (f: number | null) => ((p3.bankStraight + (p3.bankBend - p3.bankStraight) * (f === null ? 0 : Math.sin(Math.PI * f) ** 2)) * Math.PI) / 180;
+  const blueAt = (f: number | null) => p3.blueStraight * Math.cos(bankAt(f));
   const blueLine = $derived(offsetPath(config, blueAt));
   const innerEdge = $derived(pillPath(S, R - inner));
 

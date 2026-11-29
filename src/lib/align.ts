@@ -11,15 +11,38 @@ function median(xs: number[]): number {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-/** Steg 1 med lap-trykk: median av avstanden fra hver bolks første passering til nærmeste trykk. */
-export function offsetFromLapPresses(blocks: Block[], ride: Ride, maxMs = 20000): number | null {
-  const diffs: number[] = [];
-  for (const b of blocks) {
-    let best: number | null = null;
-    for (const p of ride.lapPresses) if (best === null || Math.abs(p - b.startMs) < Math.abs(best)) best = p - b.startMs;
-    if (best !== null && Math.abs(best) < maxMs) diffs.push(best);
+/**
+ * Steg 1 med lap-trykk: trykkene kan være på hvilken som helst passering av start/mål (ikke bare den første),
+ * og noen kan være bom. Finner forskyvningen som får flest trykk til å treffe en passering (innen ±1,5 s),
+ * og tar medianen av treffene. Tåler klokkeforskjeller på opptil maxMs.
+ */
+export function offsetFromLapPresses(blocks: Block[], ride: Ride, maxMs = 120000): number | null {
+  const passings = blocks.flatMap((b) => b.passings.map((p) => b.startMs + p * 1000)).sort((a, b) => a - b);
+  const presses = ride.lapPresses;
+  if (!passings.length || !presses.length) return null;
+  const tol = 1500;
+  const nearest = (x: number) => {
+    let lo = 0, hi = passings.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (passings[m] <= x) lo = m; else hi = m; }
+    return Math.abs(passings[lo] - x) < Math.abs(passings[hi] - x) ? passings[lo] : passings[hi];
+  };
+  let best: { n: number; spread: number; offset: number } | null = null;
+  // Kandidater: alle par (trykk, passering) innen maxMs
+  for (const pr of presses) {
+    for (const q of passings) {
+      const d = pr - q;
+      if (Math.abs(d) > maxMs) continue;
+      const res: number[] = [];
+      for (const p2 of presses) { const r = p2 - d - nearest(p2 - d); if (Math.abs(r) < tol) res.push(p2 - nearest(p2 - d)); }
+      if (!res.length) continue;
+      const off = median(res);
+      const spread = res.reduce((a, x) => a + Math.abs(x - off), 0) / res.length;
+      if (!best || res.length > best.n || (res.length === best.n && spread < best.spread)) best = { n: res.length, spread, offset: off };
+    }
   }
-  return diffs.length ? median(diffs) : null;
+  // Ett treff er bare godt nok når det bare finnes ett trykk
+  if (!best || (best.n < 2 && presses.length > 1)) return null;
+  return best.offset;
 }
 
 /**

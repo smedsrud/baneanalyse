@@ -2,7 +2,7 @@
   import { parseVinkCsv, parseVinkFit, isVinkFit } from './lib/parse/vinksite';
   import { parseRideFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
-  import { ASKER } from './lib/track';
+  import { ASKER, radius } from './lib/track';
   import { buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
   import { fineAlign, offsetFromLapPresses, withCadenceSpeed, type AlignResult } from './lib/align';
   import { withSimulatedHr } from './lib/fake';
@@ -17,7 +17,7 @@
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal, minW0, wbalSeries } from './lib/wbal';
-  import { idealUsedAt } from './lib/ideal';
+  import { idealUsedAt, f200Profile } from './lib/ideal';
   import { buildReport } from './lib/report';
 
   const track = ASKER;
@@ -40,9 +40,16 @@
   // Fastnav-utveksling og hjulomkrets (brukes for rå fart når farten kommer fra kadens)
   let chainring = $state(60);
   let cog = $state(15);
-  let circMm = $state(2105);
+  let circMm = $state(2095);
   /** Ekstra meter per runde → høyde i banen, fra 3D-modellen av banen (dosering og bredde). */
-  const toHeight = extraToLateral(new TrackGeometry(track, defaultParams(track)), lateralToOffset, FENCE);
+  const tg3 = new TrackGeometry(track, defaultParams(track));
+  const toHeight = extraToLateral(tg3, lateralToOffset, FENCE);
+  /** Høydeprofil for perfekt F200: høyden ved vantet der dykket starter, fra 3D-modellen av banen. */
+  const profile = (() => {
+    const pr = f200Profile(track, radius(track), 0);
+    const d = tg3.dFromMeters(track.length - pr.diveFrom);
+    return { ...pr, H: tg3.point(d, lateralToOffset(FENCE, tg3.blue(d), tg3.width(d))).y };
+  })();
   // Rytter, sykkel og batteri (huskes på denne enheten)
   const saved = (() => { try { return JSON.parse(localStorage.getItem('baneanalyse.rider') ?? '{}'); } catch { return {}; } })();
   let riderKg = $state<number>(saved.riderKg ?? 85);
@@ -102,8 +109,15 @@
   const lapExtra = $derived(lapExtraAll[blockIdx] ?? null);
 
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax })) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile })) : [],
   );
+  /** Best utførte F200 (høyest poeng, ved likt: raskest) og raskeste, når det er flere. */
+  const bestF200 = $derived.by(() => {
+    const scored = f200s.filter((r) => r.scoreTotal !== null);
+    if (f200s.length < 2 || !scored.length) return null;
+    return scored.reduce((a, b) => (b.scoreTotal! > a.scoreTotal! || (b.scoreTotal === a.scoreTotal && b.lapTime < a.lapTime) ? b : a)).segment.id;
+  });
+  const fastestF200 = $derived(f200s.length < 2 ? null : f200s.reduce((a, b) => (b.lapTime < a.lapTime ? b : a)).segment.id);
   const intervalSegs = $derived(detection?.segments.filter((s) => s.type === 'interval' || s.type === 'tempo') ?? []);
   const intervals = $derived(
     detection && intervalSegs.length ? intervalReport(views, intervalSegs, detection.segments, track.length, !!ride?.hrSimulated) : null,
@@ -246,7 +260,7 @@
         fetch('demo/2026-11-20_ride.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra sykkelcomputer'); return r.arrayBuffer(); }),
       ]);
       await loadTimingFile(v, '2026-11-20_Asker.csv');
-      chainring = 60; cog = 15; circMm = 2105;
+      chainring = 60; cog = 15; circMm = 2095;
       let r = parseRideFit(k, 'Økt 2026-11-20 19:15.fit');
       if (!r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       rawRide = r;
@@ -368,8 +382,8 @@
         <span><b>Funnet:</b> {detection.summary}</span>
         <div class="chips">
           {#each efforts as s (s.id)}
-            <button class="chip {s.type}" onclick={() => goTo(s)}>
-              {segmentLabel(s)}
+            <button class="chip {s.type}" class:best={s.id === bestF200} onclick={() => goTo(s)} title={s.id === bestF200 ? 'Best utførte F200' : undefined}>
+              {s.id === bestF200 ? '★ ' : ''}{segmentLabel(s)}
               <small>{s.type === 'f200' ? `${fmtLap(timing.blocks[s.block].lapTimes[s.flyingLap!])} s` : fmtTime(s.t1 - s.t0)}</small>
             </button>
           {/each}
@@ -473,8 +487,33 @@
     {#if tab === 'analysis'}
       <section class="analysis">
         {#if !efforts.length}<p class="muted">Ingen harde drag funnet. Økta ser ut som rolig kjøring.</p>{/if}
+        {#if f200s.length > 1}
+          <section class="cmp">
+            <h3>F200 sammenlignet</h3>
+            <div class="tw">
+              <table>
+                <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th>Fall</th></tr></thead>
+                <tbody>
+                  {#each f200s as r (r.segment.id)}
+                    <tr class:bestrow={r.segment.id === bestF200} onclick={() => goTo(r.segment)}>
+                      <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}</td>
+                      <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
+                      <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
+                      <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
+                      <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
+                      <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>
+                      <td>{r.ideal ? r.ideal.targetKmh.toFixed(1) : r.entryKmh?.toFixed(1) ?? '–'}</td>
+                      <td>{r.dropPct !== null ? `−${r.dropPct.toFixed(1)} %` : '–'}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+            <p class="muted">★ = best utført (høyest poeng mot perfekt utførelse). Raskeste tid er i fet skrift. Trykk på en rad for å spille av.</p>
+          </section>
+        {/if}
         {#each f200s as r (r.segment.id)}
-          <F200Panel report={r} title="{segmentLabel(r.segment)} · {fmtClock(timing.blocks[r.segment.block].startMs + r.segment.t0 * 1000)}" onjump={() => goTo(r.segment)} />
+          <F200Panel report={r} best={r.segment.id === bestF200} fastest={r.segment.id === fastestF200} title="{segmentLabel(r.segment)} · {fmtClock(timing.blocks[r.segment.block].startMs + r.segment.t0 * 1000)}" onjump={() => goTo(r.segment)} />
         {/each}
         {#if intervals}<IntervalPanel report={intervals} onjump={goTo} />{/if}
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
@@ -552,6 +591,13 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
   .chip { display: inline-flex; gap: 6px; align-items: baseline; border-left: 4px solid var(--series-1); }
   .chip.f200 { border-left-color: var(--series-2); }
+  .chip.best { box-shadow: inset 0 0 0 1px var(--series-1); font-weight: 600; }
+  .cmp { grid-column: 1 / -1; border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
+  .cmp h3 { margin: 0 0 8px; font-size: 16px; }
+  .cmp .tw { overflow-x: auto; }
+  .cmp td:first-child { color: var(--text-primary); }
+  .cmp tr.bestrow { background: var(--highlight); font-weight: 600; }
+  .cmp td.fast { font-weight: 700; }
   .chip.sprint { border-left-color: var(--series-7); }
   .chip small { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .close { border: none; background: none; font-size: 18px; line-height: 1; padding: 0 4px; }

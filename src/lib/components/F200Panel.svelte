@@ -5,7 +5,7 @@
   import ScoreSpider from './ScoreSpider.svelte';
   import ScoreBars from './ScoreBars.svelte';
 
-  let { report, title, onjump }: { report: F200Report; title: string; onjump?: () => void } = $props();
+  let { report, title, onjump, best = false, fastest = false }: { report: F200Report; title: string; onjump?: () => void; best?: boolean; fastest?: boolean } = $props();
   const r = $derived(report);
   const id = $derived(r.ideal);
   const at = (m: number) => (m >= 0 ? `${Math.round(m)} m før start` : `${Math.round(-m)} m etter start`);
@@ -25,7 +25,7 @@
 
 <section class="panel">
   <header>
-    <h3>{title}</h3>
+    <h3>{title}{#if best}<span class="badge best">★ Best utført</span>{/if}{#if fastest}<span class="badge">Raskest</span>{/if}</h3>
     {#if onjump}<button onclick={onjump}>Spill av</button>{/if}
   </header>
   <div class="kpis">
@@ -66,7 +66,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200-en), terskel {Math.round(id.rider.cp)} W, fersk toppwatt {Math.round(id.rider.pmax)} W (målt + 10 %), fall i sprintwatt med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset deg), dykk 3 m. Perfekt hopp: {Math.round(id.jumpX)} m før streken, {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200-en), terskel {Math.round(id.rider.cp)} W, fersk toppwatt {Math.round(id.rider.pmax)} W (målt + 10 %), fall i sprintwatt med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset deg), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Perfekt hopp fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   {:else}
     <div class="splithead">
@@ -114,6 +114,9 @@
 
 <style>
   .panel { border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
+  .panel:has(.badge.best) { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
+  .badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; vertical-align: 2px; border: 1px solid var(--grid-strong); color: var(--text-secondary); }
+  .badge.best { background: var(--series-1); border-color: var(--series-1); color: #fff; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   h3 { margin: 0; font-size: 16px; }
   .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 10px; }
