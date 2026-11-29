@@ -7,6 +7,7 @@ import type { Block, Ride } from './types';
  *   Hjulsensoren har sin egen omkrets innstilt, så forholdet skaleres med én felles faktor k fra rundetidene
  *   (de raskeste rundene antas på svart strek, 200 m).
  * - Uten hjulsensor: meter per omdreining fra de raskeste rundene i bolken, ellers nærmeste bolk.
+ * - Bolker med samme gir (innen 2,5 %) får felles meter per omdreining: median av de raske rundene i gruppen.
  * Kadens gir da nøyaktig fart (fastnav), uten forsinkelsen og støyen i hjulsensoren.
  */
 export interface BlockGear {
@@ -51,11 +52,21 @@ export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, tr
   });
   // Felles skala for hjulsensorens omkrets
   const k = median(raw.filter((r) => r.wheelRatio && r.lapMpr).map((r) => r.lapMpr! / r.wheelRatio!));
-  const out: BlockGear[] = raw.map((r, i) => {
-    if (r.wheelRatio && k) return { index: i, mpr: r.wheelRatio * k, source: 'hjul', ...r };
-    if (r.lapMpr) return { index: i, mpr: r.lapMpr, source: 'runder', ...r };
-    return { index: i, mpr: NaN, source: 'nærmeste', ...r };
+  // Første anslag per bolk, så grupper bolker med samme gir (innen 2,5 %): forholdet hjul/kranker er fast på et gir,
+  // så alle bolker på samme gir får samme meter per tråkk (median av de raske rundene i gruppen).
+  const first = raw.map((r) => (r.wheelRatio && k ? r.wheelRatio * k : r.lapMpr));
+  const groups: number[][] = [];
+  first.forEach((m, i) => {
+    if (m == null) return;
+    const g = groups.find((gr) => Math.abs(first[gr[0]]! / m - 1) < 0.025);
+    if (g) g.push(i); else groups.push([i]);
   });
+  const out: BlockGear[] = raw.map((r, i) => ({ index: i, mpr: NaN, source: 'nærmeste' as const, ...r }));
+  for (const gr of groups) {
+    const laps = gr.map((i) => raw[i].lapMpr).filter((x): x is number => x !== null);
+    const mpr = laps.length ? median(laps)! : median(gr.map((i) => first[i]!))!;
+    for (const i of gr) { out[i].mpr = mpr; out[i].source = raw[i].wheelRatio ? 'hjul' : 'runder'; }
+  }
   // Bolker uten mål: nærmeste bolk med mål
   for (const g of out) if (!Number.isFinite(g.mpr)) {
     let best: BlockGear | null = null;
