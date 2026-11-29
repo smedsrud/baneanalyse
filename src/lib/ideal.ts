@@ -79,9 +79,10 @@ export interface SimPoint {
 export interface IdealResult {
   rider: Rider;
   profile: Profile;
-  /** Opptrapping: watt og fra hvor (m før streken). */
+  /** Opptrapping: watt og fra hvor (m før streken). Stigende = fra terskel til windW ved hoppet. */
   windW: number;
   windX: number;
+  windRamp: boolean;
   /** Hoppunkt (m før streken), tid fra hopp til streken (s), snittwatt i hoppet og andel av full innsats. */
   jumpX: number;
   jumpS: number;
@@ -151,13 +152,15 @@ function step(r: Rider, v: number, p: number, dh: number, ds: number): number {
  * Tilløpet fra x0 til streken: terskelwatt, opptrapping med pW fra en halv runde før bakken til hoppet,
  * så k · Pmaks(τ) fra jumpX (τ telles bare i hoppet, opptrappingen er under full innsats).
  */
-function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, k: number, keep: boolean, pW = r.cp, windX = Infinity) {
+function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, k: number, keep: boolean, pW = r.cp, windX = Infinity, ramp = false) {
   const ds = 0.5;
   let x = x0, v = Math.max(1, v0), used = 0, tau = 0, work = 0;
   const pts: SimPoint[] = [];
   while (x > 0) {
     const jump = x <= jumpX;
-    const p = jump ? Math.max(r.cp, k * pCap(r, tau)) : x <= windX ? pW : r.cp;
+    // Opptrapping: jevn watt, eller stigende fra terskel ved windX til pW ved hoppet
+    const pWind = ramp && windX > jumpX ? r.cp + ((pW - r.cp) * (windX - x)) / (windX - jumpX) : pW;
+    const p = jump ? Math.max(r.cp, k * pCap(r, tau)) : x <= windX ? pWind : r.cp;
     const dt = ds / v;
     if (jump) { tau += dt; work += p * dt; }
     if (p > r.cp) used += (p - r.cp) * dt;
@@ -186,6 +189,24 @@ function flying(r: Rider, L: number, v0: number, powerAt: (t: number) => number,
 }
 
 /**
+ * Spiller av faktisk watt (som funksjon av tid fra start av tilløpet) gjennom modellens tilløp. Gir fart ved streken (m/s).
+ * Brukes til å kalibrere modellen mot det rytteren faktisk fikk ut av watten sin.
+ */
+export function replayApproach(r: Rider, pr: Profile, x0: number, v0: number, powerAt: (t: number) => number, cdaFactor = 1): number {
+  const rr = { ...r, cdA: r.cdA * cdaFactor };
+  const ds = 0.5;
+  let x = x0, v = Math.max(1, v0), t = 0;
+  while (x > 0) {
+    const p = Math.max(0, powerAt(t));
+    const dt = ds / v;
+    v = step(rr, v, p, heightAt(x - ds, pr) - heightAt(x, pr), ds);
+    t += dt;
+    x -= ds;
+  }
+  return v;
+}
+
+/**
  * Perfekt utførelse med samme fart ved streken.
  * x0, v0: start av tilløpet (m før streken, m/s). targetV: faktisk fart ved streken (m/s).
  * powerAt: faktisk watt på 200-en, som funksjon av tid etter streken.
@@ -197,29 +218,32 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   // Hoppet starter fra toppen: tidligst når høyden er tatt (upTo), aldri i bakken opp.
   // Opptrapping fra en halv runde før bakken, med watt under full innsats (CP til halvveis mot Pmax).
   const hiX = Math.min(x0, pr.upTo), loX = Math.max(0, pr.diveTo);
-  const windX = Math.min(x0, pr.upFrom + L / 2);
+  // Opptrappingen kan starte fra en halv runde før bakken til toppen
+  const windStarts = [pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
+  const windX0 = windStarts[0];
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
-  type Best = { jumpX: number; k: number; pW: number; used: number };
+  type Best = { jumpX: number; k: number; pW: number; wX: number; ramp: boolean; used: number };
   let best: Best | null = null;
   const search = (tv: number) => {
-    for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
+    for (const ramp of [false, true]) for (const windX of windStarts) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
+      if (pW === r.cp && (windX !== windX0 || ramp)) continue; // uten opptrapping spiller startpunktet ingen rolle
       for (let jx = loX; jx <= hiX; jx += 5) {
-        if (approach(r, pr, x0, v0, jx, 1, false, pW, windX).v < tv) continue;
+        if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < tv) continue;
         // Andel av full innsats som gir riktig fart ved streken (halvering)
         let a = 0, b = 1;
         for (let i = 0; i < 18; i++) {
           const mid = (a + b) / 2;
-          if (approach(r, pr, x0, v0, jx, mid, false, pW, windX).v < tv) a = mid; else b = mid;
+          if (approach(r, pr, x0, v0, jx, mid, false, pW, windX, ramp).v < tv) a = mid; else b = mid;
         }
-        const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX);
+        const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX, ramp);
         // Minst mulig W′ før streken. Ved likt: kortest hopp (ferskest på 200-en).
-        if (!best || ap.used < best.used - 50 || (Math.abs(ap.used - best.used) <= 50 && jx < best.jumpX)) best = { jumpX: jx, k: b, pW, used: ap.used };
+        if (!best || ap.used < best.used - 50 || (Math.abs(ap.used - best.used) <= 50 && jx < best.jumpX)) best = { jumpX: jx, k: b, pW, wX: windX, ramp, used: ap.used };
       }
     }
   };
   // Høyeste fart modellen kan nå ved streken (full innsats fra toppen, sterkeste opptrapping)
   let vmax = 0;
-  for (let jx = loX; jx <= hiX; jx += 5) vmax = Math.max(vmax, approach(r, pr, x0, v0, jx, 1, false, wMax, windX).v);
+  for (let jx = loX; jx <= hiX; jx += 5) vmax = Math.max(vmax, approach(r, pr, x0, v0, jx, 1, false, wMax, windX0).v);
   search(targetV);
   // Når modellen ikke når den faktiske farten: bruk det høyeste den klarer, og si fra
   const want = targetV;
@@ -231,10 +255,10 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   }
   if (!best) return null;
   const bb: Best = best;
-  const ap = approach(r, pr, x0, v0, bb.jumpX, bb.k, true, bb.pW, windX);
+  const ap = approach(r, pr, x0, v0, bb.jumpX, bb.k, true, bb.pW, bb.wX, bb.ramp);
   const fl = flying(r, L, ap.v, powerAt, scaleFor(ap.tau), ap.used, true);
   return {
-    rider: r, profile: pr, windW: bb.pW, windX, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
+    rider: r, profile: pr, windW: bb.pW, windX: bb.wX, windRamp: bb.ramp, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
     entryKmh: ap.v * 3.6, maxEntryKmh: vmax * 3.6, targetKmh: want * 3.6, targetCapped: capped, wkjBefore: ap.used / 1000, wkjFlying: (fl.used - ap.used) / 1000,
     gainS: Math.max(0, base.t - fl.t), time200: fl.t,
     pts: [...ap.pts, ...fl.pts],

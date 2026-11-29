@@ -547,13 +547,14 @@
             <h3>F200 sammenlignet</h3>
             <div class="tw">
               <table>
-                <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th>Fall</th></tr></thead>
+                <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>Tømt på 200</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th>Fall</th></tr></thead>
                 <tbody>
                   {#each f200s as r (r.segment.id)}
                     <tr class:bestrow={r.segment.id === bestF200} onclick={() => goTo(r.segment)}>
                       <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}</td>
                       <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
                       <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
+                      <td>{r.capacityPct !== null ? `${Math.round(r.capacityPct)} %` : '–'}</td>
                       <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
                       <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
                       <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>

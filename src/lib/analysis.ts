@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -137,6 +137,9 @@ export interface F200Report {
   best10: BestWindow | null;
   /** Tid for toppwatt (bolkens tid). */
   peakT: number | null;
+  /** Snittwatt på 200-en mot det du har vist du klarer etter like lang tid i full innsats (sprintmodellen), og den kapasiteten. */
+  capacityPct: number | null;
+  capacityW: number | null;
   /** Utveksling i bolken: meter per pedalomdreining og gear inches. */
   mpr: number | null;
   gearInches: number | null;
@@ -294,6 +297,15 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     );
   }
 
+  // Kapasitet på 200-en: snittet av Pmaks(τ) over 200-en, τ regnet fra når du faktisk gikk i full innsats
+  const avg200 = mean(pw, s200, e200);
+  let capW: number | null = null;
+  if (ideal) {
+    let sum = 0, n = 0;
+    for (let t = s200; t < e200; t += 0.25) { sum += pCap(ideal.rider, t - (s200 - ideal.actualJumpS)); n++; }
+    capW = n ? sum / n : null;
+  }
+
   /** Beste snitt over d sekunder i tilløp og 200. */
   function bestWin(d: number): BestWindow | null {
     if (!pw) return null;
@@ -349,7 +361,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     balApproach: balAt(a0), balStart: balAt(s200), balFinish: balAt(e200), balSize: o.wbalSize ?? null,
     wkjApproach, wkjFlying: over(s200, e200),
     keStart: o.massKg && entry ? kineticKJ(o.massKg, entry) : null,
-    best5: bestWin(5), best10: bestWin(10), peakT: peak?.t ?? null,
+    best5: bestWin(5), best10: bestWin(10), peakT: peak?.t ?? null, capacityPct: capW && avg200 ? (100 * avg200) / capW : null, capacityW: capW,
     mpr: o.mpr ?? null, gearInches: o.mpr ? gearInches(o.mpr) : null,
     cdA, ideal, idealJumpPlace: ideal ? placeName(track, L - ideal.jumpX) : null, metersAt: (t) => where(t).meters, t0: a0, t1: e200,
     scores: [], scoreTotal: null, summary: [],
@@ -459,7 +471,7 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   // 1. Billig tilløp: W′ brukt før det perfekte hoppunktet, mot perfekt (terskel og opptrapping)
   const early = usedUntil(ideal.jumpX), idealEarly = idealUsedAt(ideal, ideal.jumpX);
   sc.push({ key: 'cheap', label: 'Billig tilløp', value: clamp100(100 - (100 * Math.max(0, early - idealEarly)) / (0.4 * w0)),
-    actual: `${fmt(early)} kJ W′ før ${Math.round(ideal.jumpX)} m`, perfect: `${fmt(idealEarly)} kJ (${ideal.windW > ideal.rider.cp + 5 ? `terskel og opptrapping til ${Math.round(ideal.windW)} W` : 'terskelwatt'})`,
+    actual: `${fmt(early)} kJ W′ før ${Math.round(ideal.jumpX)} m`, perfect: `${fmt(idealEarly)} kJ (${ideal.windW > ideal.rider.cp + 5 ? `terskel og ${ideal.windRamp ? 'stigende ' : ''}opptrapping til ${Math.round(ideal.windW)} W` : 'terskelwatt'})`,
     note: `W′ brukt før det perfekte hoppunktet, ${Math.round(ideal.jumpX)} m før streken (toppen). Høyden tas billig, med opptrapping før bakken.` });
   // Hopplengde: tid i full innsats før streken mot perfekt
   const jl = Math.max(0, ideal.actualJumpS - ideal.jumpS);
@@ -489,6 +501,10 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   sc.push({ key: 'hold', label: 'Holde farten', value: clamp100(100 - ((drop - 3) / 12) * 100),
     actual: drop >= 0 ? `−${fmt(drop)} %` : `+${fmt(-drop)} % (økte)`, perfect: 'under 3 % fall',
     note: 'Fart fra startstreken til mål. Lite fall betyr at det var krefter igjen.' });
+  // 7. Tømt på 200-en: snittwatt mot kapasiteten etter like lang tid i full innsats
+  if (r.capacityPct !== null) sc.push({ key: 'empty', label: 'Tømt på 200-en', value: clamp100(r.capacityPct),
+    actual: `${Math.round(r.avgW ?? 0)} W (${Math.round(r.capacityPct)} %)`, perfect: `${Math.round(r.capacityW ?? 0)} W`,
+    note: 'Snittwatt på 200-en mot det du har vist du klarer (beste snitt 1–15 s i økta) etter like lang tid i full innsats. Under 100 % betyr krefter igjen.' });
   // 6. Andel av W′ brukt på 200-en mot perfekt
   const fly = r.wkjFlying ?? 0;
   const share = before + fly > 0 ? fly / (before + fly) : 0;
@@ -502,7 +518,11 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
 
   // Tekst
   const t: string[] = [];
-  t.push(`Du brukte ${fmt(before)} kJ av W′ før streken og hadde ${fmt(ideal.targetKmh)} km/t ved streken. Samme fart kan ifølge modellen kjøpes for ca ${fmt(ideal.wkjBefore)} kJ: tilløp på terskelwatt (${Math.round(ideal.rider.cp)} W)${ideal.windW > ideal.rider.cp + 5 ? `, opptrapping til ca ${Math.round(ideal.windW)} W fra ${Math.round(ideal.windX)} m før streken` : ''}, opp til vantet på langsiden bak, dykk ut av sving 4 (${ideal.profile.H.toFixed(1)} m), og hopp fra toppen ca ${Math.round(ideal.jumpX)} m før streken, i ${r.idealJumpPlace} (${fmt(ideal.jumpS)} s, snitt ca ${Math.round(ideal.jumpW)} W).`);
+  t.push(`Du brukte ${fmt(before)} kJ av W′ før streken og hadde ${fmt(ideal.targetKmh)} km/t ved streken. Samme fart kan ifølge modellen kjøpes for ca ${fmt(ideal.wkjBefore)} kJ: tilløp på terskelwatt (${Math.round(ideal.rider.cp)} W)${ideal.windW > ideal.rider.cp + 5 ? `, ${ideal.windRamp ? `stigende opptrapping fra terskel ${Math.round(ideal.windX)} m før streken til ca ${Math.round(ideal.windW)} W ved hoppet` : `opptrapping til ca ${Math.round(ideal.windW)} W fra ${Math.round(ideal.windX)} m før streken`}` : ''}, opp til vantet på langsiden bak, dykk ut av sving 4 (${ideal.profile.H.toFixed(1)} m), og hopp fra toppen ca ${Math.round(ideal.jumpX)} m før streken, i ${r.idealJumpPlace} (${fmt(ideal.jumpS)} s, snitt ca ${Math.round(ideal.jumpW)} W).`);
+  if (before < ideal.wkjBefore - 0.2) t.push(`Du kjøpte farten billigere enn modellen (${fmt(before)} mot ${fmt(ideal.wkjBefore)} kJ). Tilløpet ditt var bedre enn modellens beste her.`);
+  if (r.capacityPct !== null) t.push(r.capacityPct < 97
+    ? `På 200-en holdt du ${Math.round(r.avgW ?? 0)} W, ${Math.round(r.capacityPct)} % av det du har vist du klarer etter like lang tid i full innsats (${Math.round(r.capacityW ?? 0)} W). Det var krefter igjen.`
+    : `På 200-en holdt du ${Math.round(r.avgW ?? 0)} W, ${Math.round(r.capacityPct)} % av kapasiteten etter like lang tid i full innsats: du tømte deg.`);
   if (ideal.targetCapped) t.push(`Modellen når ikke helt din fart ved streken (${fmt(ideal.entryKmh)} mot ${fmt(ideal.targetKmh)} km/t), så du er sterkere enn modellen antar. Tallene er usikre.`);
   const worst = [...r.splitsHalf].filter((x) => !x.flying && x.wkj !== null && x.idealWkj !== null).sort((a, b) => (b.wkj! - b.idealWkj!) - (a.wkj! - a.idealWkj!))[0];
   if (worst && worst.wkj! - worst.idealWkj! > 0.3)

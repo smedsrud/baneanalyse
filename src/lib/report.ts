@@ -65,8 +65,8 @@ export function buildReport(x: ReportInput): string {
   const best = x.f200s.length > 1 && scored.length ? scored.reduce((a, b) => (b.scoreTotal! > a.scoreTotal! || (b.scoreTotal === a.scoreTotal && b.lapTime < a.lapTime) ? b : a)) : null;
   if (x.f200s.length > 1) {
     out.push(`\n## F200 sammenlignet`);
-    out.push(table(['F200', 'Tid s', 'Gear inches', 'Toppwatt', 'Beste 5 s', 'Beste 10 s', 'Utførelse %', 'W′ før streken kJ', 'Full innsats før streken s', 'Siste økning m før', 'Fart ved streken', 'Fall %', 'Perfekt hopp m før'],
-      x.f200s.map((r) => [`${r === best ? '★ ' : ''}${segmentLabel(r.segment)}`, fmtLap(r.lapTime), n1(r.gearInches), n0(r.peakW), n0(r.best5?.w), n0(r.best10?.w), r.scoreTotal ?? '', n1(r.wkjApproach), n1(r.ideal?.actualJumpS),
+    out.push(table(['F200', 'Tid s', 'Gear inches', 'Toppwatt', 'Beste 5 s', 'Beste 10 s', 'Tømt på 200 %', 'Utførelse %', 'W′ før streken kJ', 'Full innsats før streken s', 'Siste økning m før', 'Fart ved streken', 'Fall %', 'Perfekt hopp m før'],
+      x.f200s.map((r) => [`${r === best ? '★ ' : ''}${segmentLabel(r.segment)}`, fmtLap(r.lapTime), n1(r.gearInches), n0(r.peakW), n0(r.best5?.w), n0(r.best10?.w), n0(r.capacityPct), r.scoreTotal ?? '', n1(r.wkjApproach), n1(r.ideal?.actualJumpS),
         n0(r.accelMeters), n1(r.ideal?.targetKmh ?? r.entryKmh), n1(r.dropPct), n0(r.ideal?.jumpX)])));
     if (best) out.push(`★ = best utført: ${segmentLabel(best.segment)}.`);
   }
