@@ -18,7 +18,7 @@
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal, minW0, wbalSeries } from './lib/wbal';
-  import { idealUsedAt, f200Profile, meanMax } from './lib/ideal';
+  import { idealUsedAt, f200Profile, meanMax, fitCadence } from './lib/ideal';
   import { buildReport } from './lib/report';
   import { wattGradient, type TrailPoint, type PowerMarks } from './lib/wattColor';
 
@@ -88,6 +88,8 @@
   );
   const wbalView = $derived(wbalViews[blockIdx] ?? null);
   /** Høyeste watt i økta. */
+  /** Watt mot kadens: beste kadens for sprintwatt, tilpasset økta. */
+  const cadFit = $derived(rawRide && detection?.ftp ? fitCadence(rawRide.samples, detection.ftp) : null);
   /** Beste wattsnitt (1–30 s) i økta, for sprintmodellen. */
   const rideMmp = $derived(rawRide ? meanMax(rawRide.samples.map((s) => s.power ?? 0)) : null);
   const ridePmax = $derived(rawRide ? Math.max(0, ...rawRide.samples.map((s) => s.power ?? 0)) : null);
@@ -116,7 +118,7 @@
   const lapExtra = $derived(lapExtraAll[blockIdx] ?? null);
 
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null })) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null })) : [],
   );
   /** Best utførte F200 (høyest poeng, ved likt: raskest) og raskeste, når det er flere. */
   const bestF200 = $derived.by(() => {
@@ -625,6 +627,10 @@
             {#if wSizeSet !== null}<button onclick={() => (wSizeSet = null)}>Anslå</button>{/if}
             <span class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</span>
           </div>
+          {#if cadFit}
+            <div class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span>
+              <span class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for perfekt F200, så tyngre gir og lav kadens gir lavere sprintwatt. Beste kadens kan bestemmes når økta har maksinnsatser både ved lav (ca 60–80) og høy kadens (over 120 rpm).</span></div>
+          {/if}
           <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span><span class="muted">{ride?.ftp ? 'fra FIT-fila' : 'anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</span></div>
         {:else}
           <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>

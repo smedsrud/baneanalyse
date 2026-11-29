@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, pCap, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -137,6 +137,8 @@ export interface F200Report {
   best10: BestWindow | null;
   /** Tid for toppwatt (bolkens tid). */
   peakT: number | null;
+  /** Kadens (rpm) på toppen (inn i sving 3) i virkeligheten. */
+  topCadActual: number | null;
   /** Snittwatt på 200-en mot det du har vist du klarer etter like lang tid i full innsats (sprintmodellen), og den kapasiteten. */
   capacityPct: number | null;
   capacityW: number | null;
@@ -193,6 +195,8 @@ export interface F200Options {
   mmp?: number[] | null;
   /** Meter per pedalomdreining i bolken (fastnav). */
   mpr?: number | null;
+  /** Beste kadens for sprintwatt (fra fitCadence). */
+  cadOpt?: number | null;
 }
 
 export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o: F200Options): F200Report {
@@ -292,8 +296,10 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     }
     tj -= 1; // mean over [t − 1, t]
     ideal = idealF200(
-      { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA, tauF }, L, o.profile,
+      { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA, tauF, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined }, L, o.profile,
       where(a0).meters, kmhAt(a0) ?? 5, (sm(s200) ?? entry) / 3.6, (t) => valueAt(pw, s200 + t) ?? 0, s200 - tj,
+      // Faktisk kadens på 200-en, så modellens watt skaleres med forskjellen i kadens
+      (t) => (o.cadOpt && view.cadence[0] ? cadFactorAt(valueAt(view.cadence[0], s200 + t) ?? o.cadOpt, o.cadOpt) : 1),
     );
   }
 
@@ -361,6 +367,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     balApproach: balAt(a0), balStart: balAt(s200), balFinish: balAt(e200), balSize: o.wbalSize ?? null,
     wkjApproach, wkjFlying: over(s200, e200),
     keStart: o.massKg && entry ? kineticKJ(o.massKg, entry) : null,
+    topCadActual: ideal && view.cadence[0] ? (() => { let t = a0; while (t < s200 && where(t).meters > ideal!.profile.upTo) t += 0.1; return valueAt(view.cadence[0], t); })() : null,
     best5: bestWin(5), best10: bestWin(10), peakT: peak?.t ?? null, capacityPct: capW && avg200 ? (100 * avg200) / capW : null, capacityW: capW,
     mpr: o.mpr ?? null, gearInches: o.mpr ? gearInches(o.mpr) : null,
     cdA, ideal, idealJumpPlace: ideal ? placeName(track, L - ideal.jumpX) : null, metersAt: (t) => where(t).meters, t0: a0, t1: e200,
@@ -519,6 +526,7 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   // Tekst
   const t: string[] = [];
   t.push(`Du brukte ${fmt(before)} kJ av W′ før streken og hadde ${fmt(ideal.targetKmh)} km/t ved streken. Samme fart kan ifølge modellen kjøpes for ca ${fmt(ideal.wkjBefore)} kJ: tilløp på terskelwatt (${Math.round(ideal.rider.cp)} W)${ideal.windW > ideal.rider.cp + 5 ? `, ${ideal.windRamp ? `stigende opptrapping fra terskel ${Math.round(ideal.windX)} m før streken til ca ${Math.round(ideal.windW)} W ved hoppet` : `opptrapping til ca ${Math.round(ideal.windW)} W fra ${Math.round(ideal.windX)} m før streken`}` : ''}, opp til vantet på langsiden bak, dykk ut av sving 4 (${ideal.profile.H.toFixed(1)} m), og hopp fra toppen ca ${Math.round(ideal.jumpX)} m før streken, i ${r.idealJumpPlace} (${fmt(ideal.jumpS)} s, snitt ca ${Math.round(ideal.jumpW)} W).`);
+  if (ideal.topCad && r.topCadActual) t.push(`Kadens på toppen inn i sving 3: ${Math.round(r.topCadActual)} rpm, perfekt ${Math.round(ideal.topCad)} rpm (beste kadens for sprintwatt antatt ${Math.round(ideal.rider.cadOpt!)} rpm). ${r.topCadActual < ideal.topCad - 3 ? 'For lav kadens på toppen gjør hoppet tungt: bygg mer fart før bakken.' : 'Bra, kadensen var oppe før hoppet.'}`);
   if (before < ideal.wkjBefore - 0.2) t.push(`Du kjøpte farten billigere enn modellen (${fmt(before)} mot ${fmt(ideal.wkjBefore)} kJ). Tilløpet ditt var bedre enn modellens beste her.`);
   if (r.capacityPct !== null) t.push(r.capacityPct < 97
     ? `På 200-en holdt du ${Math.round(r.avgW ?? 0)} W, ${Math.round(r.capacityPct)} % av det du har vist du klarer etter like lang tid i full innsats (${Math.round(r.capacityW ?? 0)} W). Det var krefter igjen.`

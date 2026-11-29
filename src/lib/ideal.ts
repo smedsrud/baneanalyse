@@ -26,7 +26,46 @@ export interface Rider {
   cdA: number;
   /** Tidskonstant for fall i sprintwatt (s). */
   tauF: number;
+  /** Meter per pedalomdreining (fastnav) og beste kadens for sprintwatt. Uten dem brukes ingen kadensgrense. */
+  mpr?: number;
+  cadOpt?: number;
 }
+
+/**
+ * Andel av sprintwatten du kan gi ved en kadens, når kraften faller lineært med kadensen
+ * (Dorel mfl. 2005, Douglas mfl. 2021): P(c)/Pmaks = x·(2 − x), x = c / beste kadens.
+ */
+export function cadFactorAt(cad: number, cadOpt: number): number {
+  const x = cad / cadOpt;
+  return Math.max(0.15, Math.min(1, x * (2 - x)));
+}
+const cadFactor = (r: Rider, v: number) => (r.mpr && r.cadOpt ? cadFactorAt((v * 60) / r.mpr, r.cadOpt) : 1);
+
+/**
+ * Tilpasser watt mot kadens til det rytteren har vist: høyeste 1 s-watt per kadens (5 rpm-bøtter, over terskel),
+ * mot P(c) = Ptopp · x·(2 − x), som en kurve over alle punktene. Beste kadens er foreløpig en typisk verdi (125 rpm).
+ * Gir beste kadens, toppwatt der, og punktene som ble brukt.
+ */
+export function fitCadence(samples: { cadence: number | null; power: number | null }[], cp: number) {
+  const bins = new Map<number, number>();
+  for (const s of samples) {
+    const c = s.cadence ?? 0, p = s.power ?? 0;
+    if (c < 60 || p <= cp) continue;
+    const k = Math.floor(c / 5) * 5 + 2.5;
+    bins.set(k, Math.max(bins.get(k) ?? 0, p));
+  }
+  const pts = [...bins.entries()].map(([c, p]) => ({ c, p })).sort((a, b) => a.c - b.c);
+  if (pts.length < 4) return null;
+  // Beste kadens kan ikke bestemmes uten maksinnsatser både godt under og godt over toppen. Inntil da brukes
+  // en typisk verdi for sprintere (ca 125 rpm, Dorel mfl. 2005, Douglas mfl. 2021). Høyden på kurven settes slik at
+  // den ligger over alt rytteren har vist (punkter ved høy kadens kommer ofte sent i spurten, når rytteren er sliten).
+  const cadOpt = CAD_OPT_DEFAULT;
+  const peak = Math.max(...pts.map((q) => q.p / cadFactorAt(q.c, cadOpt)));
+  return { cadOpt, peak, points: pts, assumed: true };
+}
+
+/** Typisk beste kadens for sprintwatt (rpm). */
+export const CAD_OPT_DEFAULT = 125;
 
 export const PHYS = { rho: 1.18, crr: 0.004, eta: 0.98, g: 9.81, rot: 1.03, tauF: 20 };
 
@@ -92,6 +131,8 @@ export interface IdealResult {
   actualJumpS: number;
   /** Fart ved streken (km/t), samme som i virkeligheten (eller det modellen klarer, se targetCapped). */
   entryKmh: number;
+  /** Kadens (rpm) på toppen i perfekt utførelse, når meter per tråkk er kjent. */
+  topCad: number | null;
   /** Høyeste fart ved streken modellen kan nå med dine beste wattsnitt (km/t). */
   maxEntryKmh: number;
   /** Faktisk fart ved streken (km/t), og om modellen ikke klarte den. */
@@ -160,7 +201,8 @@ function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, 
     const jump = x <= jumpX;
     // Opptrapping: jevn watt, eller stigende fra terskel ved windX til pW ved hoppet
     const pWind = ramp && windX > jumpX ? r.cp + ((pW - r.cp) * (windX - x)) / (windX - jumpX) : pW;
-    const p = jump ? Math.max(r.cp, k * pCap(r, tau)) : x <= windX ? pWind : r.cp;
+    const f = cadFactor(r, v);
+    const p = jump ? Math.max(r.cp, k * pCap(r, tau) * f) : x <= windX ? Math.min(pWind, r.pmax * f) : r.cp;
     const dt = ds / v;
     if (jump) { tau += dt; work += p * dt; }
     if (p > r.cp) used += (p - r.cp) * dt;
@@ -172,12 +214,14 @@ function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, 
 }
 
 /** 200-en fra streken med fart v0 og watt powerAt(tid etter streken) · scale(tid). Gir tid og W′ brukt. */
-function flying(r: Rider, L: number, v0: number, powerAt: (t: number) => number, scale: (t: number) => number, usedStart: number, keep: boolean) {
+function flying(r: Rider, L: number, v0: number, powerAt: (t: number) => number, scale: (t: number) => number, usedStart: number, keep: boolean, actualCadF: (t: number) => number = () => 1) {
   const ds = 0.5;
   let x = 0, v = v0, t = 0, used = usedStart;
   const pts: SimPoint[] = [];
   while (x > -L) {
-    const p = Math.min(r.pmax, powerAt(t) * scale(t));
+    // Faktisk watt, skalert med hvor fersk rytteren er og med kadensen nå mot faktisk kadens
+    const f = cadFactor(r, v);
+    const p = Math.min(r.pmax * f, (powerAt(t) * scale(t) * f) / Math.max(0.15, actualCadF(t)));
     const dt = ds / v;
     if (p > r.cp) used += (p - r.cp) * dt;
     v = step(r, v, p, 0, ds);
@@ -212,8 +256,8 @@ export function replayApproach(r: Rider, pr: Profile, x0: number, v0: number, po
  * powerAt: faktisk watt på 200-en, som funksjon av tid etter streken.
  * actualJumpS: hvor lenge rytteren faktisk hadde vært i full innsats ved streken (s).
  */
-export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number, powerAt: (t: number) => number, actualJumpS: number): IdealResult | null {
-  const base = flying(r, L, targetV, powerAt, () => 1, 0, false);
+export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number, powerAt: (t: number) => number, actualJumpS: number, actualCadF: (t: number) => number = () => 1): IdealResult | null {
+  const base = flying(r, L, targetV, powerAt, () => 1, 0, false, actualCadF);
   const scaleFor = (tauLine: number) => (t: number) => pCap(r, tauLine + t) / pCap(r, actualJumpS + t);
   // Hoppet starter fra toppen: tidligst når høyden er tatt (upTo), aldri i bakken opp.
   // Opptrapping fra en halv runde før bakken, med watt under full innsats (CP til halvveis mot Pmax).
@@ -256,9 +300,10 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   if (!best) return null;
   const bb: Best = best;
   const ap = approach(r, pr, x0, v0, bb.jumpX, bb.k, true, bb.pW, bb.wX, bb.ramp);
-  const fl = flying(r, L, ap.v, powerAt, scaleFor(ap.tau), ap.used, true);
+  const fl = flying(r, L, ap.v, powerAt, scaleFor(ap.tau), ap.used, true, actualCadF);
   return {
     rider: r, profile: pr, windW: bb.pW, windX: bb.wX, windRamp: bb.ramp, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
+    topCad: r.mpr ? ((ap.pts.find((q) => q.x <= pr.upTo)?.v ?? 0) * 60) / r.mpr : null,
     entryKmh: ap.v * 3.6, maxEntryKmh: vmax * 3.6, targetKmh: want * 3.6, targetCapped: capped, wkjBefore: ap.used / 1000, wkjFlying: (fl.used - ap.used) / 1000,
     gainS: Math.max(0, base.t - fl.t), time200: fl.t,
     pts: [...ap.pts, ...fl.pts],
