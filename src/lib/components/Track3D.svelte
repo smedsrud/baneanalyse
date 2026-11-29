@@ -5,9 +5,15 @@
   import type { TrackConfig } from '../track';
   import { TrackGeometry, defaultParams, patch } from '../track3d';
   import { lateralToOffset } from '../line';
+  import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, lateral = 0 }: {
+  let { config, meters, active = true, watt = null, lateral = 0, trail = [], marks = null, wattMax = 1000 }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
+    /** Spor bak rytteren, farget etter watt. */
+    trail?: TrailPoint[];
+    /** Beste 5 s og 10 s og toppwatt for en F200. */
+    marks?: PowerMarks | null;
+    wattMax?: number;
   } = $props();
 
   let host: HTMLDivElement;
@@ -19,6 +25,9 @@
   let curActive = true;
   let curLateral = 0;
   $effect(() => { curMeters = meters; curActive = active; curLateral = lateral; });
+  let curTrail: TrailPoint[] = [], curMarks: PowerMarks | null = null, curMax = 1000, trailDirty = true, marksDirty = true;
+  $effect(() => { curTrail = trail; curMax = wattMax; trailDirty = true; });
+  $effect(() => { curMarks = marks; marksDirty = true; });
 
   let resetView = () => {};
 
@@ -89,6 +98,56 @@
         mat(col('--track-line', '#111111')),
       ));
     }
+
+    // Spor (farget etter watt) og F200-merker, bygges på nytt når dataene endres
+    const offAt = (d: number, lat: number) => lateralToOffset(lat, tg.blue(d), tg.width(d));
+    /** Bånd langs banen: punkter (d, senter s), bredde w langs dekket, farger per punkt. */
+    const ribbon = (pts: { d: number; s: number }[], w: number, colors: [number, number, number][] | THREE.Color, lift: number) => {
+      const pos: number[] = [], cols: number[] = [], idx: number[] = [];
+      pts.forEach((q, i) => {
+        const a = tg.point(q.d, q.s - w / 2, lift), b = tg.point(q.d, q.s + w / 2, lift);
+        pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        const c = colors instanceof THREE.Color ? [colors.r, colors.g, colors.b] : colors[i].map((x) => x / 255);
+        cols.push(...c, ...c);
+        if (i > 0) { const k = 2 * i; idx.push(k - 2, k - 1, k, k, k - 1, k + 1); }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      g.setIndex(idx);
+      return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    };
+    const clear = (grp: THREE.Group) => {
+      for (const o of [...grp.children]) {
+        grp.remove(o);
+        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      }
+    };
+    const trailGroup = new THREE.Group(), marksGroup = new THREE.Group();
+    scene.add(trailGroup, marksGroup);
+    const rebuildTrail = () => {
+      clear(trailGroup);
+      if (curTrail.length < 2) return;
+      const pts = curTrail.map((q) => { const d = tg.dFromMeters(q.m); const o = offAt(d, q.lat); return { d, s: q.lat < 0 ? o : Math.max(0.25, o) }; });
+      trailGroup.add(ribbon(pts, 0.55, curTrail.map((q) => wattRgb(q.w, curMax)), 0.06));
+    };
+    const along = (m0: number, m1: number, s: number) => {
+      const n = Math.max(2, Math.ceil(Math.abs(m1 - m0) / 1));
+      return Array.from({ length: n + 1 }, (_, i) => ({ d: tg.dFromMeters(m0 + ((m1 - m0) * i) / n), s }));
+    };
+    const rebuildMarks = () => {
+      clear(marksGroup);
+      const m = curMarks;
+      if (!m) return;
+      if (m.best5) marksGroup.add(ribbon(along(m.best5.m0, m.best5.m1, -0.45), 0.3, col('--marker-5', '#6a4ce2'), 0.05));
+      if (m.best10) marksGroup.add(ribbon(along(m.best10.m0, m.best10.m1, 0.95), 0.3, col('--marker-10', '#00b894'), 0.05));
+      if (m.peak) {
+        const d = tg.dFromMeters(m.peak.m);
+        const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), new THREE.MeshStandardMaterial({ color: col('--marker-star', '#191919'), emissive: col('--marker-star', '#191919'), emissiveIntensity: 0.3 }));
+        st.position.copy(tg.point(d, 0, 0.7));
+        marksGroup.add(st);
+      }
+    };
 
     // Rytter: sykkel + kropp, står vinkelrett på dekket. x = fremover, y = opp fra dekket.
     const RIDER_SCALE = 1.8; // større enn virkelig, så den synes i oversikten
@@ -169,6 +228,8 @@
     let raf = 0;
     const loop = () => {
       raf = requestAnimationFrame(loop);
+      if (trailDirty) { rebuildTrail(); trailDirty = false; }
+      if (marksDirty) { rebuildMarks(); marksDirty = false; }
       const d = tg.dFromMeters(curMeters);
       const t = tg.tangent(d), n = tg.surfaceNormal(d);
       const side = new THREE.Vector3().crossVectors(t, n).normalize();

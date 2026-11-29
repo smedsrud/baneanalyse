@@ -121,7 +121,8 @@ export interface AlignResult {
  * med jevn fart er forskyvningen nesten ikke målbar.
  */
 export function fineAlign(blocks: Block[], ride: Ride, centerMs: number, rangeMs = 30000, stepMs = 100): AlignResult | null {
-  const useCadence = ride.speedSource !== 'wheel';
+  // Fastnav: kadens gir omdreininger per runde uten hjulsensorens forsinkelse og støy, og tåler bytte av tannhjul mellom bolker
+  const useCadence = ride.samples.some((s) => (s.cadence ?? 0) > 0) || ride.speedSource !== 'wheel';
   if (ride.speedSource === 'none' || !ride.samples.length) return null;
   const cum = cumulative(ride, useCadence);
   const curve: { o: number; c: number }[] = [];

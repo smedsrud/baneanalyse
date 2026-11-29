@@ -32,11 +32,14 @@
     {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b>{r.scoreTotal}<small> %</small></b><small>av perfekt</small></div>{/if}
     <div><span>Tid 200 m</span><b>{fmtLap(r.lapTime)}</b><small>s{id && id.gainS > 0.02 ? `, perfekt ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
     <div><span>Snittfart</span><b>{r.kmh.toFixed(1)}</b><small>km/t</small></div>
+    {#if r.gearInches}<div><span>Utveksling</span><b>{r.gearInches.toFixed(1)}<small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
     <div><span>Maks / snitt på 200</span><b>{w(r.maxW)}<small> / {w(r.avgW)}</small></b><small>W</small></div>
     {#if r.balStart !== null}<div><span>W′ igjen ved start</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
     <div><span>Fartsøkning</span><b>{r.accelMeters === null ? '–' : Math.round(r.accelMeters)}</b><small>m før start{r.accelPlace ? `, ${r.accelPlace}` : ''}</small></div>
     <div><span>Toppfart</span><b>{r.topKmh === null ? '–' : r.topKmh.toFixed(1)}</b><small>km/t{r.topMeters !== null ? `, ${at(r.topMeters)}` : ''}</small></div>
     <div><span>Toppwatt</span><b>{w(r.peakW)}</b><small>W{r.peakMeters !== null ? `, ${at(r.peakMeters)}` : ''}</small></div>
+    {#if r.best5}<div><span>Beste 5 s</span><b>{w(r.best5.w)}</b><small>W, {Math.round(r.best5.mFrom)}→{Math.round(r.best5.mTo)} m før start</small></div>{/if}
+    {#if r.best10}<div><span>Beste 10 s</span><b>{w(r.best10.w)}</b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start</small></div>{/if}
   </div>
 
   {#if r.summary.length}
@@ -66,7 +69,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200-en), terskel {Math.round(id.rider.cp)} W, fersk toppwatt {Math.round(id.rider.pmax)} W (målt + 10 %), fall i sprintwatt med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset deg), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Perfekt hopp fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200-en), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Perfekt hopp fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   {:else}
     <div class="splithead">

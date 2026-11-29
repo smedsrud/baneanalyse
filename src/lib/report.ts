@@ -65,8 +65,8 @@ export function buildReport(x: ReportInput): string {
   const best = x.f200s.length > 1 && scored.length ? scored.reduce((a, b) => (b.scoreTotal! > a.scoreTotal! || (b.scoreTotal === a.scoreTotal && b.lapTime < a.lapTime) ? b : a)) : null;
   if (x.f200s.length > 1) {
     out.push(`\n## F200 sammenlignet`);
-    out.push(table(['F200', 'Tid s', 'Utførelse %', 'W′ før streken kJ', 'Full innsats før streken s', 'Siste økning m før', 'Fart ved streken', 'Fall %', 'Perfekt hopp m før'],
-      x.f200s.map((r) => [`${r === best ? '★ ' : ''}${segmentLabel(r.segment)}`, fmtLap(r.lapTime), r.scoreTotal ?? '', n1(r.wkjApproach), n1(r.ideal?.actualJumpS),
+    out.push(table(['F200', 'Tid s', 'Gear inches', 'Toppwatt', 'Beste 5 s', 'Beste 10 s', 'Utførelse %', 'W′ før streken kJ', 'Full innsats før streken s', 'Siste økning m før', 'Fart ved streken', 'Fall %', 'Perfekt hopp m før'],
+      x.f200s.map((r) => [`${r === best ? '★ ' : ''}${segmentLabel(r.segment)}`, fmtLap(r.lapTime), n1(r.gearInches), n0(r.peakW), n0(r.best5?.w), n0(r.best10?.w), r.scoreTotal ?? '', n1(r.wkjApproach), n1(r.ideal?.actualJumpS),
         n0(r.accelMeters), n1(r.ideal?.targetKmh ?? r.entryKmh), n1(r.dropPct), n0(r.ideal?.jumpX)])));
     if (best) out.push(`★ = best utført: ${segmentLabel(best.segment)}.`);
   }
@@ -75,7 +75,7 @@ export function buildReport(x: ReportInput): string {
     const g = r.segment, v = views[g.block], id = r.ideal;
     out.push(`\n## ${segmentLabel(g)}${r === best ? ' ★ best utført' : ''} (bolk ${g.block + 1}, ${fmtClock(timing.blocks[g.block].startMs + g.t0 * 1000)})`);
     out.push([
-      `- 200 m: ${fmtLap(r.lapTime)} s, snitt ${n1(r.kmh)} km/t, maks ${n0(r.maxW)} W, snitt ${n0(r.avgW)} W, ${n1(r.kjFlying)} kJ.`,
+      `- 200 m: ${fmtLap(r.lapTime)} s${r.gearInches ? ` (${n1(r.gearInches)} gear inches, ${r.mpr!.toFixed(3)} m per tråkk)` : ''}, snitt ${n1(r.kmh)} km/t, maks ${n0(r.maxW)} W, snitt ${n0(r.avgW)} W, ${n1(r.kjFlying)} kJ.`,
       `- Tilløp: ${n1(r.kjApproach)} kJ totalt, ${n1(r.wkjApproach)} kJ W′. Rullestart ${r.rollStart !== null ? `${n0(-r.rollStart)} s, ${n1(r.rollKJ)} kJ` : 'ikke med'}.`,
       `- Toppfart ${n1(r.topKmh)} km/t, ${ba(r.topMeters)} (${r.topPlace}). Toppwatt ${n0(r.peakW)} W, ${ba(r.peakMeters)} (${r.peakPlace}).`,
       `- Siste fartsøkning ${n0(r.accelMeters)} m før streken (${r.accelPlace}), fra ${n1(r.accelFromKmh)} km/t.`,
@@ -93,7 +93,7 @@ export function buildReport(x: ReportInput): string {
       out.push(table(['Mål', 'Poeng', 'Deg', 'Perfekt'], r.scores.map((q) => [q.label, q.value, q.actual, q.perfect])));
     }
     if (id) {
-      out.push(`\nModell: CdA ${r.cdA?.toFixed(3)} m², CP ${n0(id.rider.cp)} W, fersk toppwatt ${n0(id.rider.pmax)} W (målt + 10 %), fall i sprintwatt τ ${n0(id.rider.tauF)} s, høydeprofil opp ${n0(id.profile.upFrom)}–${n0(id.profile.upTo)} m før, dykk ${n0(id.profile.diveFrom)}–${n0(id.profile.diveTo)} m før streken, ${n1(id.profile.H)} m, ρ 1,18, Crr 0,004, η 0,98. Perfekt hopp fra toppen ${n0(id.jumpX)} m før streken (${r.idealJumpPlace}), ${n1(id.jumpS)} s, snitt ${n0(id.jumpW)} W. Faktisk tid i full innsats før streken ${n1(id.actualJumpS)} s. Anslått gevinst ${id.gainS.toFixed(2)} s.${id.targetCapped ? ' Modellen nådde ikke helt den faktiske farten ved streken.' : ''}`);
+      out.push(`\nModell: CdA ${r.cdA?.toFixed(3)} m², CP ${n0(id.rider.cp)} W, sprintwatt ${n0(id.rider.pmax)} W fersk og fall τ ${n0(id.rider.tauF)} s (tilpasset beste snitt 1–15 s i økta), høyeste mulige fart ved streken ${n1(id.maxEntryKmh)} km/t, høydeprofil opp ${n0(id.profile.upFrom)}–${n0(id.profile.upTo)} m før, dykk ${n0(id.profile.diveFrom)}–${n0(id.profile.diveTo)} m før streken, ${n1(id.profile.H)} m, ρ 1,18, Crr 0,004, η 0,98. Perfekt hopp fra toppen ${n0(id.jumpX)} m før streken (${r.idealJumpPlace}), ${n1(id.jumpS)} s, snitt ${n0(id.jumpW)} W. Faktisk tid i full innsats før streken ${n1(id.actualJumpS)} s. Anslått gevinst ${id.gainS.toFixed(2)} s.${id.targetCapped ? ' Modellen nådde ikke helt den faktiske farten ved streken.' : ''}`);
     }
     out.push(`\n### Per halve runde`);
     out.push(table(['Strekning', 'Hvor', 'W′ kJ', 'W′ kJ perfekt', 'kJ totalt', 'Snitt W', 'km/t inn', 'km/t ut', 'km/t ut perfekt'],

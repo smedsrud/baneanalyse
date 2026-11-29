@@ -26,6 +26,10 @@
   --track-red: #d22b2b;
   --track-white: #ffffff;
   --track-safety: #c9ced4;
+  /* Merker i banen: beste 5 s, beste 10 s og toppwatt (følger lys/mørk via seriefargene) */
+  --marker-5: var(--series-7);
+  --marker-10: var(--series-3);
+  --marker-star: var(--text-primary);
 
   font-family: system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   font-size: 14px;

@@ -30,6 +30,37 @@ export interface Rider {
 
 export const PHYS = { rho: 1.18, crr: 0.004, eta: 0.98, g: 9.81, rot: 1.03, tauF: 20 };
 
+/**
+ * Tilpasser sprintmodellen til rytterens beste wattsnitt i økta (1–15 s):
+ * snitt over d s med full innsats = CP + A · τf/d · (1 − e^(−d/τf)), A = Pmax − CP.
+ * mmp[d] = beste snitt over d sekunder. Gir Pmax og τf som aldri lover mer enn rytteren har vist.
+ */
+export function fitSprint(cp: number, mmp: number[]): { pmax: number; tauF: number } | null {
+  const ds = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15].filter((d) => mmp[d] > cp);
+  if (ds.length < 4) return null;
+  let best: { pmax: number; tauF: number; err: number } | null = null;
+  for (let tau = 3; tau <= 120; tau += 0.5) {
+    // Gitt τf er A lineær: minste kvadrater
+    const g = ds.map((d) => (tau / d) * (1 - Math.exp(-d / tau)));
+    const y = ds.map((d) => mmp[d] - cp);
+    const A = g.reduce((a, gi, i) => a + gi * y[i], 0) / g.reduce((a, gi) => a + gi * gi, 0);
+    const err = g.reduce((a, gi, i) => a + (A * gi - y[i]) ** 2, 0);
+    if (!best || err < best.err) best = { pmax: cp + A, tauF: tau, err };
+  }
+  return best ? { pmax: best.pmax, tauF: best.tauF } : null;
+}
+
+/** Beste snitt (W) over d = 0..maxD sekunder fra 1 Hz-watt. */
+export function meanMax(power: number[], maxD = 30): number[] {
+  const out = new Array(maxD + 1).fill(0);
+  for (let d = 1; d <= maxD; d++) {
+    let sum = 0, best = 0;
+    for (let i = 0; i < power.length; i++) { sum += power[i]; if (i >= d) sum -= power[i - d]; if (i >= d - 1 && sum / d > best) best = sum / d; }
+    out[d] = best;
+  }
+  return out;
+}
+
 /** Høyeste watt etter τ s i full innsats. */
 export function pCap(r: Rider, tau: number): number {
   return r.cp + (r.pmax - r.cp) * Math.exp(-Math.max(0, tau) / r.tauF);
@@ -60,6 +91,8 @@ export interface IdealResult {
   actualJumpS: number;
   /** Fart ved streken (km/t), samme som i virkeligheten (eller det modellen klarer, se targetCapped). */
   entryKmh: number;
+  /** Høyeste fart ved streken modellen kan nå med dine beste wattsnitt (km/t). */
+  maxEntryKmh: number;
   /** Faktisk fart ved streken (km/t), og om modellen ikke klarte den. */
   targetKmh: number;
   targetCapped: boolean;
@@ -184,13 +217,14 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
       }
     }
   };
+  // Høyeste fart modellen kan nå ved streken (full innsats fra toppen, sterkeste opptrapping)
+  let vmax = 0;
+  for (let jx = loX; jx <= hiX; jx += 5) vmax = Math.max(vmax, approach(r, pr, x0, v0, jx, 1, false, wMax, windX).v);
   search(targetV);
   // Når modellen ikke når den faktiske farten: bruk det høyeste den klarer, og si fra
   const want = targetV;
   let capped = false;
   if (!best) {
-    let vmax = 0;
-    for (let jx = loX; jx <= hiX; jx += 5) vmax = Math.max(vmax, approach(r, pr, x0, v0, jx, 1, false, wMax, windX).v);
     targetV = vmax * 0.998;
     capped = true;
     search(targetV);
@@ -201,7 +235,7 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   const fl = flying(r, L, ap.v, powerAt, scaleFor(ap.tau), ap.used, true);
   return {
     rider: r, profile: pr, windW: bb.pW, windX, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
-    entryKmh: ap.v * 3.6, targetKmh: want * 3.6, targetCapped: capped, wkjBefore: ap.used / 1000, wkjFlying: (fl.used - ap.used) / 1000,
+    entryKmh: ap.v * 3.6, maxEntryKmh: vmax * 3.6, targetKmh: want * 3.6, targetCapped: capped, wkjBefore: ap.used / 1000, wkjFlying: (fl.used - ap.used) / 1000,
     gainS: Math.max(0, base.t - fl.t), time200: fl.t,
     pts: [...ap.pts, ...fl.pts],
   };

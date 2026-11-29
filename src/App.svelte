@@ -4,7 +4,8 @@
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
   import { buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
-  import { fineAlign, offsetFromLapPresses, withCadenceSpeed, type AlignResult } from './lib/align';
+  import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
+  import { calibrateGears, withBlockCadenceSpeed, gearInches } from './lib/gear';
   import { withSimulatedHr } from './lib/fake';
   import { lapLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
@@ -17,8 +18,9 @@
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal, minW0, wbalSeries } from './lib/wbal';
-  import { idealUsedAt, f200Profile } from './lib/ideal';
+  import { idealUsedAt, f200Profile, meanMax } from './lib/ideal';
   import { buildReport } from './lib/report';
+  import { wattGradient, type TrailPoint, type PowerMarks } from './lib/wattColor';
 
   const track = ASKER;
 
@@ -60,8 +62,11 @@
     const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet });
     try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
   });
-  const gearMpr = $derived((chainring / cog) * (circMm / 1000));
-  const ride = $derived(rawRide && align?.useCadence ? withCadenceSpeed(rawRide, gearMpr) : rawRide);
+  /** Fastnav: utveksling per bolk (kan byttes mellom bolker), og fart fra kadens med den. */
+  const gears = $derived(rawRide && timing && align?.useCadence ? calibrateGears(timing.blocks, rawRide, offsetMs, track.length) : null);
+  const ride = $derived(rawRide && timing && gears ? withBlockCadenceSpeed(rawRide, timing.blocks, offsetMs, gears) : rawRide);
+  /** Tannhjul anslått fra meter per omdreining, klinge og omkrets. */
+  const cogOf = (mpr: number) => (chainring * circMm) / 1000 / mpr;
   /** Antall runder som vises i grafene, 0 = alle. */
   let windowLaps = $state(5);
   /** Første rundeintervall i vinduet (indeks i lapBounds). */
@@ -83,6 +88,8 @@
   );
   const wbalView = $derived(wbalViews[blockIdx] ?? null);
   /** Høyeste watt i økta. */
+  /** Beste wattsnitt (1–30 s) i økta, for sprintmodellen. */
+  const rideMmp = $derived(rawRide ? meanMax(rawRide.samples.map((s) => s.power ?? 0)) : null);
   const ridePmax = $derived(rawRide ? Math.max(0, ...rawRide.samples.map((s) => s.power ?? 0)) : null);
   const balNow = $derived(wbalView ? valueAt(wbalView, cursor) : null);
   /** Seksjoner i batteriet: hver runde i draget som pågår (siden batteriet sist ladet). */
@@ -103,13 +110,13 @@
   const efforts = $derived(detection?.segments.filter((s) => ['interval', 'tempo', 'f200', 'sprint'].includes(s.type)) ?? []);
 
   /** Målt distanse for en runde på svart strek (de raske rundene), i samme enhet som view.lapDist. */
-  const refDist = $derived(align ? (align.useCadence ? align.perLap * gearMpr : align.perLap) : null);
+  const refDist = $derived(align ? (align.useCadence ? track.length : align.perLap) : null);
   /** Ekstra meter per runde i forhold til svart strek, per bolk. */
   const lapExtraAll = $derived(views.map((v) => (v.lapDist && refDist ? v.lapDist.map((d) => track.length * (d / refDist - 1)) : null)));
   const lapExtra = $derived(lapExtraAll[blockIdx] ?? null);
 
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile })) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null })) : [],
   );
   /** Best utførte F200 (høyest poeng, ved likt: raskest) og raskeste, når det er flere. */
   const bestF200 = $derived.by(() => {
@@ -129,13 +136,47 @@
   const laterals = $derived(view?.lapDist && refDist ? lapLaterals(view.lapDist, refDist, track.length, toHeight) : null);
   /** Høyde i banen fra distanse per runde (0 uten data fra sykkelcomputeren). */
   const lineAt = (t: number) => (laterals && block ? dataLateralAt(block, laterals, t) : 0);
-  const lateral = $derived.by(() => {
+  /** Høyde i banen ved tid t, også i rullestarten og etter siste passering. */
+  function latAt(t: number, p = view?.positionAt(t) ?? null): number {
     // Rullestart før første passering: sikkerhetssonen, så opp på banen og til linjen ved start/mål
-    if (view?.moveStart != null && pos && pos.lap === null && cursor < 0) return preStartLateral(pos.meters, lineAt(0));
+    if (view?.moveStart != null && p && p.lap === null && t < 0) return preStartLateral(p.meters, lineAt(0));
     // Etter siste passering: ned i sikkerhetssonen på langsiden bak
     const lastPass = block ? block.passings[block.passings.length - 1] : Infinity;
-    if (view?.hasRide && pos && pos.lap === null && cursor > lastPass) return postFinishLateral(pos.meters, lineAt(lastPass));
-    return lineAt(cursor);
+    if (view?.hasRide && p && p.lap === null && t > lastPass) return postFinishLateral(p.meters, lineAt(lastPass));
+    return lineAt(t);
+  }
+  const lateral = $derived(latAt(cursor, pos));
+
+  /** Spor bak rytteren: den siste runden, farget etter watt og tegnet i høyden rytteren kjørte. */
+  const trail = $derived.by((): TrailPoint[] => {
+    if (!view?.power[0] || !block) return [];
+    const p = block.passings, pw = view.power[0];
+    // Lengden på runden rytteren er i (eller 20 s utenfor tidtakingen)
+    let span = 20;
+    for (let i = 0; i < p.length - 1; i++) if (cursor >= p[i] && cursor < p[i + 1]) span = Math.min(30, p[i + 1] - p[i]);
+    const out: TrailPoint[] = [];
+    for (let t = Math.max(view.t0, cursor - span); t <= cursor; t += 0.25) {
+      const q = view.positionAt(t);
+      out.push({ m: q.meters, lat: latAt(t, q), w: valueAt(pw, t) });
+    }
+    return out;
+  });
+  /** Merker for F200 i bolken: beste 5 s og 10 s og toppwatt (den F200 markøren er i, ellers den første). */
+  const marks = $derived.by((): PowerMarks | null => {
+    if (!view) return null;
+    const inBlock = f200s.filter((r) => r.segment.block === blockIdx);
+    const r = inBlock.find((x) => cursor >= x.t0 - 5 && cursor <= x.t1 + 30) ?? inBlock[0];
+    if (!r) return null;
+    const m = (t: number) => view!.positionAt(t).meters;
+    // Meter i runden (0–200): går strekningen over start/mål, legg til en runde på slutten så den tegnes framover
+    const band = (b: typeof r.best5) => {
+      if (!b) return null;
+      const m0 = m(b.t0);
+      let m1 = m(b.t1);
+      while (m1 < m0) m1 += track.length;
+      return { m0, m1, w: b.w };
+    };
+    return { best5: band(r.best5), best10: band(r.best10), peak: r.peakT !== null && r.peakW !== null ? { m: m(r.peakT), w: r.peakW } : null };
   });
 
   /** Perfekt utførelse under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
@@ -223,6 +264,9 @@
     align = a;
     offsetMs = a.offsetMs;
     alignNote = presses !== null ? 'lap-trykk + finjustering' : 'klokke + finjustering (ingen lap-trykk)';
+    // Sensordata kan være logget senere enn lap-trykkene. Dataene styrer, men forskjellen er nyttig å vite.
+    if (presses !== null && Math.abs(a.offsetMs - presses) >= 1000)
+      alignNote += `. Lap-trykkene alene gir ${sign(presses)} s, så sensordataene er logget ca ${Math.abs((a.offsetMs - presses) / 1000).toFixed(1)} s ${a.offsetMs > presses ? 'etter' : 'før'} trykkene`;
   }
 
   async function loadTimingFile(buf: ArrayBuffer | string, name: string) {
@@ -256,12 +300,13 @@
     error = '';
     try {
       const [v, k] = await Promise.all([
-        fetch('demo/2026-11-20_Asker.csv').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra tidtakingen'); return r.text(); }),
-        fetch('demo/2026-11-20_ride.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra sykkelcomputer'); return r.arrayBuffer(); }),
+        fetch('demo/2026-11-29_Asker.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra tidtakingen'); return r.arrayBuffer(); }),
+        fetch('demo/2026-11-29_ride.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra sykkelcomputer'); return r.arrayBuffer(); }),
       ]);
-      await loadTimingFile(v, '2026-11-20_Asker.csv');
+      // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), hjulsensor, puls og lap-trykk
+      await loadTimingFile(v, '2026-11-29_Asker.fit');
       chainring = 60; cog = 15; circMm = 2095;
-      let r = parseRideFit(k, 'Økt 2026-11-20 19:15.fit');
+      let r = parseRideFit(k, 'Økt 2026-11-29 14:58.fit');
       if (!r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       rawRide = r;
       runAlign();
@@ -330,7 +375,7 @@
       settings: {
         riderKg, bikeKg, ftp: detection.ftp, ftpSource: ride?.ftp ? 'fra FIT-fila' : 'anslått fra beste 5 min',
         wPrimeKj: wSizeKj, wPrimeSource: wSizeSet === null ? 'anslått fra økta' : 'satt av rytteren',
-        gear: align?.useCadence ? `${chainring}/${cog}, omkrets ${circMm} mm` : null,
+        gear: gears ? gears.map((g) => `bolk ${g.index + 1}: ${g.mpr.toFixed(3)} m/omdr., ${gearInches(g.mpr).toFixed(1)} gear inches (ca ${chainring}/${Math.round(cogOf(g.mpr))}, fra ${g.source})`).join('; ') : null,
         offsetS: offsetMs / 1000, offsetRange: align ? [align.rangeMs[0] / 1000, align.rangeMs[1] / 1000] : null, alignNote,
       },
     });
@@ -361,7 +406,7 @@
     <div class="files">
       <label class="file">Tidtaking (VinkSite CSV/FIT)<input type="file" accept=".csv,.fit" onchange={onTiming} /></label>
       <label class="file">Sykkelcomputer (FIT)<input type="file" accept=".fit" onchange={onRide} /></label>
-      <button onclick={loadTestData}>Prøv med eksempeldata (20.11)</button>
+      <button onclick={loadTestData}>Prøv med eksempeldata (29.11)</button>
       {#if timing && detection}<button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>{/if}
     </div>
     <div class="status">
@@ -412,9 +457,9 @@
           </div>
           <div class="trackwrap">
             {#if mode3d}
-              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} />
+              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
             {:else}
-              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} />
+              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
             {/if}
             {#if wbalView}
               <div class="battery">
@@ -448,6 +493,16 @@
               </div>
             {/if}
           </div>
+          {#if trail.length}
+            <div class="wlegend">
+              <span>Watt</span><span class="ramp" style:background={wattGradient}></span><span class="ends">0–{Math.round(ridePmax ?? 0)} W</span>
+              {#if marks}
+                <span class="mk"><i class="m5"></i>beste 5 s{marks.best5 ? ` ${Math.round(marks.best5.w)} W` : ''} (innenfor svart)</span>
+                <span class="mk"><i class="m10"></i>beste 10 s{marks.best10 ? ` ${Math.round(marks.best10.w)} W` : ''} (utenfor)</span>
+                <span class="mk"><b class="star">★</b>toppwatt{marks.peak ? ` ${Math.round(marks.peak.w)} W` : ''}</span>
+              {/if}
+            </div>
+          {/if}
           <dl class="now">
             <div><dt>Runde</dt><dd>{pos?.lap ?? '–'}<small> / {block.lapTimes.length}</small></dd></div>
             <div><dt>Posisjon</dt><dd>{pos?.lap != null ? pos.meters.toFixed(0) : '–'}<small> m</small></dd></div>
@@ -545,12 +600,17 @@
             {#if align}<span class="muted">{alignNote}. Sannsynlig {sign(align.rangeMs[0])} til {sign(align.rangeMs[1])} s.</span>
             {:else if alignNote}<span class="muted">{alignNote}</span>{/if}
           </div>
-          {#if align?.useCadence}
+          {#if gears}
             <div class="row">
-              <span><b>Fastnav</b></span>
-              <input type="number" min="30" max="70" bind:value={chainring} aria-label="Klinge" />/<input type="number" min="10" max="20" bind:value={cog} aria-label="Tannhjul" />
-              <span>omkrets</span><input type="number" min="2000" max="2200" bind:value={circMm} aria-label="Hjulomkrets mm" /><span>mm = {gearMpr.toFixed(3)} m/omdr.</span>
-              <span class="muted">Rundene gir {(track.length / align.perLap).toFixed(3)} m/omdr. (raske runder), dvs. omkrets ca {((track.length / align.perLap) / (chainring / cog) * 1000).toFixed(0)} mm med denne utvekslingen.</span>
+              <span><b>Fastnav</b> klinge</span><input type="number" min="30" max="70" bind:value={chainring} aria-label="Klinge" />
+              <span>omkrets</span><input type="number" min="2000" max="2200" bind:value={circMm} aria-label="Hjulomkrets mm" /><span>mm</span>
+              <span class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</span>
+            </div>
+            <div class="row gears">
+              {#each gears as g}
+                {@const c = cogOf(g.mpr)}
+                <span><b>Bolk {g.index + 1}</b> {g.mpr.toFixed(3)} m/omdr., {gearInches(g.mpr).toFixed(1)} gear inches ≈ {chainring}/{Math.round(c)} <small class="muted">(effektiv omkrets {Math.round((g.mpr * Math.round(c) / chainring) * 1000)} mm, fra {g.source})</small></span>
+              {/each}
             </div>
           {/if}
           <div class="row">
@@ -629,6 +689,12 @@
   .cardrow strong { font-size: 17px; font-variant-numeric: tabular-nums; }
   .card small { color: var(--text-secondary); }
   .card .pct { display: inline; font-size: 13px; color: var(--series-1); }
+  .wlegend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+  .wlegend .ramp { display: inline-block; width: 90px; height: 8px; border-radius: 4px; }
+  .wlegend .mk { display: inline-flex; align-items: center; gap: 5px; }
+  .wlegend .m5 { display: inline-block; width: 16px; height: 0; border-top: 3px solid var(--marker-5); }
+  .wlegend .m10 { display: inline-block; width: 16px; height: 0; border-top: 3px dashed var(--marker-10); }
+  .wlegend .star { color: var(--marker-star); font-size: 14px; }
   .now { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 0; }
   .now div { min-width: 0; }
   .now dt { font-size: 12px; color: var(--text-secondary); }
@@ -645,6 +711,7 @@
   .settings { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
   .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-variant-numeric: tabular-nums; }
   .settings input { width: 60px; padding: 2px 4px; }
+  .settings .gears { gap: 4px 18px; }
 
   .laps { max-height: 420px; overflow-y: auto; border: 1px solid var(--grid); border-radius: 10px; max-width: 520px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
