@@ -34,6 +34,9 @@ Dag-etterpå:
 - [ ] Kalibrering: mpr uten å anta at raskeste runder er 200 m.
 - [ ] Rullemotstand i svingene (ca 4 % ekstra arbeid ender i dag opp i CdA).
 - [ ] Hjulomkrets/rollout som parameter, målt med full vekt på sykkelen.
+- [ ] Valg: ikke skaler hver runde til 200 m. Bruk fast meter per omdreining (rollout) og vis distanse per runde fra kadens, som mål på linjevalg (200 m er bare en nedre grense).
+- [ ] CdA: bruk bare jevn fart (ikke tilløpet), og vis usikkerhet (±1 s synk ≈ ±0,02). Test stillinger med 4–5 jevne runder per stilling, samme linje.
+- [ ] Støtte for 250 m-bane: 200m starter ved 200 m-streken, 50 m etter start/mål, midt i sving 1/2. Profilen (f200Profile) må forskyves.
 - [ ] Modellen når ikke faktisk fart ved start på F200 1 (59,7 mot 59,3 km/t). Sjekk CdA og sprintkurve.
 - [ ] Rad «Tempo gjennom 200m» og «Fartstap etter toppen» måler nesten det samme. Slå sammen?
 - [ ] Tabell med uskalert distanse per runde.
