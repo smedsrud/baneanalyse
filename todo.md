@@ -2,7 +2,7 @@
 
 ## Testdag: strategi på F200 (samme gir hele dagen)
 
-Gir: 60/14 hele økten. Ikke bytt underveis. Noter hjulomkrets og tåre-/dekktrykk i dagens notat.
+Gir: 60/14 hele økten. Ikke bytt underveis. Noter dekktrykk i dagens notat.
 
 Lap-trykk: etter hver F200, ved 2. passering av start/mål etter målgang. Ikke trykk før løpet. Appen kobler lapp til VinkSite-passering i etterkant.
 
@@ -23,7 +23,7 @@ Etter hvert løp, skriv på telefonen eller rope inn:
 
 Dag-etterpå:
 - Last ned VinkSite-CSV og Karoo-FIT samme dag.
-- Slå dem sammen (se `/home/claude/w/n/build.py`-oppskriften i chat-historikken) og last inn i appen.
+- Send filene hit, så slår jeg dem sammen til én FIT-fil og laster den inn i appen.
 
 ## Gir-test (egen dag, etter strategidagen)
 - 14T og 15T, ev. 13T. Samme strategi (velg beste fra strategidagen).
