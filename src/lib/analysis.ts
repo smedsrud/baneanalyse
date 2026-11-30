@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, type HillCase, holdPowerGain, idealWattAt, type ValueSeg, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, diveTable, type DiveRow, type HillCase, holdPowerGain, idealWattAt, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -171,7 +171,9 @@ export interface F200Report {
   /** Hva watt-fallet etter beste 10 s koster, mot å holde snittwatten fra beste 10 s inn til mål. */
   fade: { fromX: number; holdW: number; gainS: number; extraKJ: number } | null;
   /** To måter å ta bakken på for samme fart ved streken. */
-  hill: { fall: HillCase; hold: HillCase } | null;
+  hill: { fall: HillCase; hold: HillCase; w140: HillCase | null } | null;
+  /** Hvor lav fart ut av sving 4 som går, for samme fart ved start. */
+  dive: { rows: DiveRow[]; targetKmh: number; actualKmh: number | null } | null;
   /** Sted i banen (f.eks. "sving 3") for meter før startstreken. */
   placeAt: (x: number) => string;
   /** Korte setninger øverst: hva som kan spares og hvor kreftene lønner seg. */
@@ -374,6 +376,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let wattCurve: { x: number; you: number; ideal: number | null }[] | null = null;
   let fade: F200Report['fade'] = null;
   let hill: F200Report['hill'] = null;
+  let dive: F200Report['dive'] = null;
   if (ideal && ftp && o.profile) {
     const x0 = where(a0).meters;
     const bins = Math.ceil((x0 + L) / 0.5) + 2;
@@ -398,6 +401,17 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       }
     }
     hill = hillCompare(ideal.rider, L, o.profile, x0, kmhAt(a0) ?? 5, (ideal.targetCapped ? ideal.maxEntryKmh * 0.998 : ideal.targetKmh) / 3.6);
+    {
+      const tv = (ideal.targetCapped ? ideal.maxEntryKmh * 0.998 : ideal.targetKmh);
+      let aKmh: number | null = null;
+      for (let t = a0; t < s200; t += 0.1) if (where(t).meters <= o.profile.diveFrom) { const k = kmhAt(t); aKmh = k === null ? null : k * 3.6; break; }
+      const base = aKmh ?? 45;
+      const speeds = [-8, -6, -4, -2, 0, 2].map((d) => Math.round(base + d));
+      // Modellens dykk er litt svakere enn ditt: målet settes til det modellen når fra din fart, så tabellen sammenligner like ting
+      const mine = diveTable(ideal.rider, o.profile, 99, [base])[0];
+      const tgt = Math.min(tv, mine.maxKmh * 0.998);
+      dive = { rows: diveTable(ideal.rider, o.profile, tgt / 3.6, speeds), targetKmh: tgt, actualKmh: aKmh };
+    }
     usedCurve = [];
     for (let t = a0; t <= e200 + 1e-6; t += 0.25) {
       const x = where(t).meters;
@@ -428,7 +442,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     rollPeakW: rollStart !== null ? max(pw, rollStart, 0)?.v ?? null : null,
     approachExtra: lapExtra ? lapExtra.slice(seg.lapFrom, j) : null,
     checks: [],
-    valueMap, usedCurve, wattCurve, fade, hill, placeAt, headline: [],
+    valueMap, usedCurve, wattCurve, fade, hill, dive, placeAt, headline: [],
   };
 
   const R = F200_RULES, c = r.checks;

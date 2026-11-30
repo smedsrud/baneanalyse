@@ -10,7 +10,7 @@
   const iw = W - padL - padR;
   const xMax = $derived(Math.min(260, h && h.fall.pts.length ? h.fall.pts[0].x : 260));
   const xs = (x: number) => padL + ((xMax - x) / xMax) * iw;
-  const all = $derived(h ? [...h.fall.pts, ...h.hold.pts].filter((q) => q.x <= xMax) : []);
+  const all = $derived(h ? [...h.fall.pts, ...h.hold.pts, ...(h.w140?.pts ?? [])].filter((q) => q.x <= xMax) : []);
   const lo = $derived(Math.floor(Math.min(...all.map((q) => q.kmh)) / 5) * 5);
   const hi = $derived(Math.ceil(Math.max(...all.map((q) => q.kmh)) / 5) * 5);
   const ys = (k: number) => y1 - ((k - lo) / Math.max(1, hi - lo)) * (y1 - y0);
@@ -34,6 +34,7 @@
       {/if}
       <line x1={xs(0)} y1={y0} x2={xs(0)} y2={y1} class="start" />
       <text x={xs(0) - 4} y={y1 - 4} class="mark" text-anchor="end">Start</text>
+      {#if h.w140}<path d={path(h.w140.pts)} class="w140" />{/if}
       <path d={path(h.hold.pts)} class="hold" />
       <path d={path(h.fall.pts)} class="fall" />
       {#each ticks as t}<text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{t}</text>{/each}
@@ -41,6 +42,7 @@
     </svg>
     <div class="legend">
       <span><i class="sw fall"></i>Vent til toppen: {h.fall.wkj.toFixed(1)} kJ W′, full gass fra {Math.round(h.fall.jumpX)} m</span>
+      {#if !h.w140}<span>Wind fra 140 m: når ikke farten alene, modellen trenger andre opptrappingspunkter</span>{:else}<span><i class="sw w140"></i>Wind fra 140 m: {h.w140.wkj.toFixed(1)} kJ W′, full gass fra {Math.round(h.w140.jumpX)} m, {h.w140.diveKmh?.toFixed(0) ?? '–'} km/t ut av sving 4</span>{/if}
       <span><i class="sw hold"></i>Gå på opp bakken: {h.hold.wkj.toFixed(1)} kJ W′, full gass fra {Math.round(h.hold.jumpX)} m</span>
     </div>
     <p class="read">
@@ -50,6 +52,22 @@
       Å holde farten helt uten å gå på ville krevd mer enn maksimal sprintwatt, så det er ikke et alternativ.
       Modellanslag. Begge variantene velger selv beste opptrapping og tidspunkt for full gass.
     </p>
+    {#if r.dive}
+      <h4>Hvor lav kan farten ut av sving 4 være?</h4>
+      <table class="dt">
+        <thead><tr><th>Fart ut av sving 4</th><th>Maks fart ved start</th><th>W′ for å nå målet</th><th>Full gass fra</th></tr></thead>
+        <tbody>
+          {#each r.dive.rows as row}
+            <tr class:me={r.dive.actualKmh !== null && Math.abs(row.startKmh - r.dive.actualKmh) < 1}>
+              <td>{row.startKmh} km/t</td><td>{row.maxKmh.toFixed(1)} km/t</td>
+              {#if row.wkj !== null}<td>{row.wkj.toFixed(1)} kJ</td><td>{Math.round(row.jumpX ?? 0)} m før start</td>
+              {:else}<td colspan="2">når ikke målet</td>{/if}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <p class="read">Mål: {r.dive.targetKmh.toFixed(1)} km/t ved start (det modellen når fra din fart ut av sving 4{r.dive.actualKmh !== null ? `, ca ${r.dive.actualKmh.toFixed(0)} km/t, uthevet` : ''}). Maks fart ved start er med full gass hele dykket. Modellanslag.</p>
+    {/if}
   </div>
 {/if}
 
@@ -61,6 +79,7 @@
   .grid { stroke: var(--grid); stroke-width: 1; }
   .hillzone { fill: var(--text-secondary); opacity: 0.08; }
   .fall { fill: none; stroke: var(--series-1); stroke-width: 2.5; }
+  .w140 { fill: none; stroke: var(--status-warn); stroke-width: 2.5; }
   .hold { fill: none; stroke: var(--series-2); stroke-width: 2.5; stroke-dasharray: 5 3; }
   .start { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; }
   .mark { font-size: 11px; fill: var(--text-secondary); }
@@ -68,6 +87,12 @@
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin: 2px 0 0 4px; flex-wrap: wrap; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .sw { display: inline-block; width: 14px; height: 0; border-top: 3px solid var(--series-1); }
+  .sw.w140 { border-top: 3px solid var(--status-warn); }
   .sw.hold { border-top: 3px dashed var(--series-2); }
+  h4 { margin: 14px 4px 4px; font-size: 13px; }
+  .dt { width: 100%; border-collapse: collapse; font-size: 13px; margin-left: 4px; }
+  .dt th, .dt td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--grid); }
+  .dt th { font-weight: 600; color: var(--text-secondary); }
+  .dt tr.me td { font-weight: 600; }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
 </style>

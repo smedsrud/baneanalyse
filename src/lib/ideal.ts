@@ -317,15 +317,16 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
  * går ikke: det krever langt mer enn maksimal sprintwatt.
  * Begge velger best mulig opptrapping og hoppunkt. Gir W′ brukt før streken (kJ) og fartskurve.
  */
-export interface HillCase { wkj: number; jumpX: number; pts: { x: number; kmh: number }[] }
-export function hillCompare(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number): { fall: HillCase; hold: HillCase } | null {
+export interface HillCase { wkj: number; jumpX: number; pts: { x: number; kmh: number }[]; /** Fart ved start av dykket (km/t). */ diveKmh: number | null }
+export function hillCompare(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number): { fall: HillCase; hold: HillCase; w140: HillCase | null } | null {
   const hiX = Math.min(x0, pr.upTo), loX = Math.max(0, pr.diveTo);
   const windStarts = [pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
-  const solve = (hold: boolean): HillCase | null => {
+  const solve = (hold: boolean, only140 = false): HillCase | null => {
+    const ws = only140 ? [Math.min(x0, 140)] : windStarts;
     let best: { jx: number; k: number; pW: number; wX: number; ramp: boolean; used: number } | null = null;
-    for (const ramp of [false, true]) for (const windX of windStarts) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
-      if (pW === r.cp && (windX !== windStarts[0] || ramp)) continue;
+    for (const ramp of [false, true]) for (const windX of ws) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
+      if (pW === r.cp && (windX !== ws[0] || ramp)) continue;
       for (let jx = loX; jx <= (hold ? Math.min(x0, pr.upFrom + 30) : hiX); jx += 5) {
         if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < targetV) continue;
         let a = 0, b = 1;
@@ -339,10 +340,11 @@ export function hillCompare(r: Rider, L: number, pr: Profile, x0: number, v0: nu
     }
     if (!best) return null;
     const ap = approach(r, pr, x0, v0, best.jx, best.k, true, best.pW, best.wX, best.ramp);
-    return { wkj: ap.used / 1000, jumpX: best.jx, pts: ap.pts.map((q) => ({ x: q.x, kmh: q.v * 3.6 })) };
+    const dq = ap.pts.find((q) => q.x <= pr.diveFrom);
+    return { wkj: ap.used / 1000, jumpX: best.jx, pts: ap.pts.map((q) => ({ x: q.x, kmh: q.v * 3.6 })), diveKmh: dq ? dq.v * 3.6 : null };
   };
-  const fall = solve(false), hold = solve(true);
-  return fall && hold ? { fall, hold } : null;
+  const fall = solve(false), hold = solve(true), w140 = solve(false, true);
+  return fall && hold ? { fall, hold, w140 } : null;
 }
 
 /** Hva en ekstra kJ er verdt i én strekning av tilløp og 200: hundredeler av 200m-tiden spart per kJ. */
@@ -456,4 +458,27 @@ export function estimateCdA(massKg: number, t0: number, t1: number, speedAt: (t:
   const ke = 0.5 * massKg * rot * (vi * vi - vo * vo);
   const cdA = (work + ke - crr * massKg * g * dist) / (0.5 * rho * v3);
   return Math.min(0.45, Math.max(0.15, cdA));
+}
+
+
+/**
+ * Hvor lavt kan farten ut av sving 4 (ved dykkstart) være, og likevel nå fart ved start? For hver fart ved dykkstart:
+ * minste W′ i dykket (full gass fra et valgt punkt) som gir targetV ved streken, eller høyeste fart som nås.
+ */
+export interface DiveRow { startKmh: number; wkj: number | null; jumpX: number | null; avgW: number | null; maxKmh: number }
+export function diveTable(r: Rider, pr: Profile, targetV: number, startsKmh: number[]): DiveRow[] {
+  return startsKmh.map((kmh) => {
+    const v0 = kmh / 3.6, x0 = pr.diveFrom;
+    let maxV = 0, best: { jx: number; k: number; used: number; avgW: number } | null = null;
+    for (let jx = Math.max(0, pr.diveTo); jx <= x0; jx += 2.5) {
+      const full = approach(r, pr, x0, v0, jx, 1, false);
+      maxV = Math.max(maxV, full.v);
+      if (full.v < targetV) continue;
+      let a = 0, b = 1;
+      for (let i = 0; i < 16; i++) { const m = (a + b) / 2; if (approach(r, pr, x0, v0, jx, m, false).v < targetV) a = m; else b = m; }
+      const ap = approach(r, pr, x0, v0, jx, b, false);
+      if (!best || ap.used < best.used) best = { jx, k: b, used: ap.used, avgW: ap.avgW };
+    }
+    return { startKmh: kmh, wkj: best ? best.used / 1000 : null, jumpX: best ? best.jx : null, avgW: best ? best.avgW : null, maxKmh: maxV * 3.6 };
+  });
 }
