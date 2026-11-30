@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -162,6 +162,14 @@ export interface F200Report {
   /** Ekstra meter per runde i tilløpet (høyde i banen). */
   approachExtra: number[] | null;
   checks: Check[];
+  /** Verdi av en ekstra kJ langs banen (hundredeler per kJ), rundt det du faktisk gjorde. */
+  valueMap: ValueSeg[] | null;
+  /** W′ brukt (kJ) fram til hvert punkt, deg mot perfekt. x = meter før startstreken. */
+  usedCurve: { x: number; you: number; ideal: number }[] | null;
+  /** Sted i banen (f.eks. "sving 3") for meter før startstreken. */
+  placeAt: (x: number) => string;
+  /** Korte setninger øverst: hva som kan spares og hvor kreftene lønner seg. */
+  headline: string[];
 }
 
 /** Svingene mellom to posisjoner (meter etter start/mål), som "sving 3–4". */
@@ -353,6 +361,28 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     return out;
   }
 
+  // Verdi av en kJ langs banen, og W′ brukt underveis (deg mot perfekt)
+  const placeAt = (x: number) => placeName(track, (((L - x) % L) + L) % L);
+  let valueMap: ValueSeg[] | null = null;
+  let usedCurve: { x: number; you: number; ideal: number }[] | null = null;
+  if (ideal && ftp && o.profile) {
+    const x0 = where(a0).meters;
+    const bins = Math.ceil((x0 + L) / 0.5) + 2;
+    const sum: number[] = new Array(bins).fill(0), cnt: number[] = new Array(bins).fill(0);
+    for (let t = a0; t <= e200; t += 0.1) {
+      const k = Math.round((x0 - where(t).meters) / 0.5);
+      if (k >= 0 && k < bins) { sum[k] += valueAt(pw, t) ?? 0; cnt[k]++; }
+    }
+    let prevW = ftp;
+    const pX = sum.map((sv, k) => { if (cnt[k]) prevW = sv / cnt[k]; return prevW; });
+    valueMap = kjValueMap(ideal.rider, L, o.profile, x0, kmhAt(a0) ?? 5, (x) => pX[Math.min(bins - 1, Math.max(0, Math.round((x0 - x) / 0.5)))]);
+    usedCurve = [];
+    for (let t = a0; t <= e200 + 1e-6; t += 0.25) {
+      const x = where(t).meters;
+      usedCurve.push({ x, you: over(a0, t) ?? 0, ideal: idealUsedAt(ideal, x) });
+    }
+  }
+
   const r: F200Report = {
     segment: seg, lapTime, kmh: (L / lapTime) * 3.6,
     maxW: fly?.v ?? null, avgW: mean(pw, s200, e200),
@@ -376,6 +406,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     rollPeakW: rollStart !== null ? max(pw, rollStart, 0)?.v ?? null : null,
     approachExtra: lapExtra ? lapExtra.slice(seg.lapFrom, j) : null,
     checks: [],
+    valueMap, usedCurve, placeAt, headline: [],
   };
 
   const R = F200_RULES, c = r.checks;
@@ -461,7 +492,39 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     while (t < s200 && where(t).meters > x) t += 0.25;
     return over(a0, t) ?? 0;
   });
+  r.headline = headlineF200(r);
   return r;
+}
+
+const atX = (x: number) => (x >= 0 ? `${Math.round(x)} m før streken` : `${Math.round(-x)} m inn i 200-en`);
+
+/** Korte setninger i vanlig norsk: hva som kan spares, hvor du brukte for mye, og hvor en kJ er verdt mest. */
+function headlineF200(r: F200Report): string[] {
+  const out: string[] = [];
+  const id = r.ideal;
+  if (id && id.gainS > 0.02) out.push(`Perfekt utført kunne 200-en blitt ca ${(r.lapTime - id.gainS).toFixed(2)} s, mot dine ${r.lapTime.toFixed(2)} s. Det er et modellanslag.`);
+  else if (id) out.push(`Modellen finner nesten ingenting å spare på denne (${r.lapTime.toFixed(2)} s).`);
+  const uc = r.usedCurve;
+  if (uc && uc.length > 3) {
+    // Størst bortkastet W′ på 25 m, sammenlignet med perfekt
+    let best: { d: number; a: number; b: number } | null = null;
+    for (let i = 0; i < uc.length; i++) {
+      if (uc[i].x > 260) continue;
+      let j = i;
+      while (j < uc.length && uc[j].x > uc[i].x - 25) j++;
+      if (j >= uc.length) break;
+      const d = uc[j].you - uc[j].ideal - (uc[i].you - uc[i].ideal);
+      if (!best || d > best.d) best = { d, a: uc[i].x, b: uc[j].x };
+    }
+    if (best && best.d > 0.3 && id && id.gainS > 0.02) out.push(`Mest bortkastet: ca ${best.d.toFixed(1)} kJ for mye mellom ${atX(best.a)} og ${atX(best.b)} (${r.placeAt((best.a + best.b) / 2)}).`);
+  }
+  const vm = r.valueMap?.filter((v) => v.hsPerKJ !== null && v.fromX <= 150) ?? [];
+  if (vm.length > 3) {
+    const hi = vm.reduce((m, v) => (v.hsPerKJ! > m.hsPerKJ! ? v : m));
+    const lo = vm.reduce((m, v) => (v.hsPerKJ! < m.hsPerKJ! ? v : m));
+    out.push(`En ekstra kJ gir mest her: ${atX(hi.fromX)} til ${atX(hi.toX)} (${r.placeAt((hi.fromX + hi.toX) / 2)}), ca ${hi.hsPerKJ!.toFixed(1)} hundredeler per kJ. Minst: ${atX(lo.fromX)} til ${atX(lo.toX)}, ca ${lo.hsPerKJ!.toFixed(1)}.`);
+  }
+  return out;
 }
 
 const clamp100 = (x: number) => Math.round(Math.max(0, Math.min(100, x)));

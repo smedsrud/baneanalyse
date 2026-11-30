@@ -310,6 +310,48 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   };
 }
 
+/** Hva en ekstra kJ er verdt i én strekning av tilløp og 200: hundredeler av 200-tiden spart per kJ. */
+export interface ValueSeg {
+  /** Meter før startstreken (negativ = inne i 200). fromX > toX. */
+  fromX: number;
+  toX: number;
+  hsPerKJ: number | null;
+}
+
+/**
+ * Verdien av en ekstra kJ langs banen, rundt det rytteren faktisk gjorde.
+ * Spiller av faktisk watt som funksjon av plass i banen (powerAtX, meter før streken), gjennom samme bevegelseslikning
+ * som den perfekte utførelsen. Så legges 40 W til i én strekning om gangen, og tiden på 200-en måles på nytt.
+ * Svaret er hvor mange hundredeler en ekstra kJ gir akkurat der. Tallene er modellanslag og best til å sammenligne steder.
+ * Det sier hvor en kJ er verdt mest, ikke hvor mye du orker å gi: sprintwatt faller med tiden i full innsats.
+ */
+export function kjValueMap(r: Rider, L: number, pr: Profile, x0: number, v0: number, powerAtX: (x: number) => number, segLen = 10): ValueSeg[] {
+  const ds = 0.5, dW = 40;
+  const run = (from: number, to: number) => {
+    let x = x0, v = Math.max(1, v0), t200 = 0, tIn = 0;
+    while (x > -L) {
+      const inSeg = x <= from && x > to;
+      const p = Math.max(0, powerAtX(x)) + (inSeg ? dW : 0);
+      const dh = x > 0 ? heightAt(x - ds, pr) - heightAt(x, pr) : 0;
+      const dt = ds / v;
+      if (inSeg) tIn += dt;
+      if (x <= 0) t200 += dt;
+      v = step(r, v, p, dh, ds);
+      x -= ds;
+    }
+    return { t200, tIn };
+  };
+  const base = run(Infinity, Infinity);
+  const out: ValueSeg[] = [];
+  for (let a = Math.floor(x0 / segLen) * segLen; a > -L; a -= segLen) {
+    const b = a - segLen;
+    const q = run(a, b);
+    const kj = (dW * q.tIn) / 1000;
+    out.push({ fromX: a, toX: b, hsPerKJ: kj > 1e-6 ? (100 * (base.t200 - q.t200)) / kj : null });
+  }
+  return out;
+}
+
 /** W′ brukt (kJ) i perfekt utførelse fram til x m før streken. */
 export function idealUsedAt(ideal: IdealResult, x: number): number {
   const p = ideal.pts;

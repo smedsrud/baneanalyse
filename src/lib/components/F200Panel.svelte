@@ -4,6 +4,7 @@
   import Checks from './Checks.svelte';
   import ScoreSpider from './ScoreSpider.svelte';
   import ScoreBars from './ScoreBars.svelte';
+  import KjMap from './KjMap.svelte';
 
   let { report, title, onjump, best = false, fastest = false }: { report: F200Report; title: string; onjump?: () => void; best?: boolean; fastest?: boolean } = $props();
   const r = $derived(report);
@@ -42,10 +43,17 @@
     {#if r.best10}<div><span>Beste 10 s</span><b>{w(r.best10.w)}</b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start</small></div>{/if}
   </div>
 
-  {#if r.summary.length}
-    <div class="summary">
-      {#each r.summary as line}<p>{line}</p>{/each}
+  {#if r.headline.length}
+    <div class="headline">
+      {#each r.headline as line}<p>{line}</p>{/each}
     </div>
+    <KjMap report={r} />
+  {/if}
+  {#if r.summary.length}
+    <details class="summary">
+      <summary>Utfyllende tekst</summary>
+      {#each r.summary as line}<p>{line}</p>{/each}
+    </details>
   {:else if !id}
     <p class="muted">Vurdering mot perfekt utførelse krever watt, fart (fra hjul eller kadens), terskelwatt og vekt.</p>
   {/if}
@@ -129,8 +137,13 @@
   .kpis small { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
   .kpis .score b { font-size: 28px; color: var(--series-1); }
   .summary { margin: 12px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-size: 13px; line-height: 1.45; }
-  .summary p { margin: 0 0 6px; }
-  .summary p:last-child { margin: 0; font-weight: 600; }
+  .summary p { margin: 6px 0 0; }
+  .summary p:last-child { font-weight: 600; }
+  .summary summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); }
+  .headline { margin: 12px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-size: 14px; line-height: 1.45; }
+  .headline p { margin: 0 0 4px; }
+  .headline p:first-child { font-weight: 600; font-size: 15px; }
+  .headline p:last-child { margin: 0; }
   .muted { color: var(--text-secondary); font-size: 12px; margin: 6px 0; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 10px; border-bottom: 1px solid var(--grid); padding-bottom: 8px; }
   .tabs button { padding: 3px 10px; font-size: 13px; }
