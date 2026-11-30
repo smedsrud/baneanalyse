@@ -318,13 +318,13 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
  * Begge velger best mulig opptrapping og hoppunkt. Gir W′ brukt før streken (kJ) og fartskurve.
  */
 export interface HillCase { wkj: number; jumpX: number; pts: { x: number; kmh: number }[] }
-export function hillCompare(r: Rider, pr: Profile, x0: number, v0: number, targetV: number): { fall: HillCase; hold: HillCase } | null {
+export function hillCompare(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number): { fall: HillCase; hold: HillCase } | null {
   const hiX = Math.min(x0, pr.upTo), loX = Math.max(0, pr.diveTo);
-  const windStarts = [pr.upFrom * 1.5, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
+  const windStarts = [pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
   const solve = (hold: boolean): HillCase | null => {
     let best: { jx: number; k: number; pW: number; wX: number; ramp: boolean; used: number } | null = null;
-    for (const ramp of [false, true]) for (const windX of windStarts) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 50) {
+    for (const ramp of [false, true]) for (const windX of windStarts) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
       if (pW === r.cp && (windX !== windStarts[0] || ramp)) continue;
       for (let jx = loX; jx <= (hold ? Math.min(x0, pr.upFrom + 30) : hiX); jx += 5) {
         if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < targetV) continue;

@@ -397,7 +397,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         fade = { fromX: fx, holdW: b10.w, gainS: hr.gainS, extraKJ: hr.extraKJ };
       }
     }
-    hill = hillCompare(ideal.rider, o.profile, x0, kmhAt(a0) ?? 5, ideal.targetKmh / 3.6);
+    hill = hillCompare(ideal.rider, L, o.profile, x0, kmhAt(a0) ?? 5, (ideal.targetCapped ? ideal.maxEntryKmh * 0.998 : ideal.targetKmh) / 3.6);
     usedCurve = [];
     for (let t = a0; t <= e200 + 1e-6; t += 0.25) {
       const x = where(t).meters;
