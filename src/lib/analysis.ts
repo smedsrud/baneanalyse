@@ -169,6 +169,8 @@ export interface F200Report {
   /** Watt langs banen, deg mot perfekt. */
   wattCurve: { x: number; you: number; ideal: number | null }[] | null;
   /** Hva watt-fallet etter beste 10 s koster, mot å holde snittwatten fra beste 10 s inn til mål. */
+  /** Hva som mangler når vurderingen mot perfekt ikke kan lages (vises til brukeren). */
+  missing: string[];
   fade: { fromX: number; holdW: number; gainS: number; extraKJ: number } | null;
   /** To måter å ta bakken på for samme fart ved streken. */
   hill: { fall: HillCase; hold: HillCase; w140: HillCase | null } | null;
@@ -319,6 +321,17 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     );
   }
 
+  const missing: string[] = [];
+  if (!ideal) {
+    if (!pw) missing.push('Ingen watt i filen fra sykkelcomputeren. Uten watt kan jeg ikke vurdere utførelsen.');
+    if (!sp) missing.push('Ingen fart å regne med. Fart kommer fra hjulsensor, eller fra kadens og utveksling (fastnav). Sjekk kadens og utveksling under «Justering og utstyr».');
+    if (pw && sp && !cdA) missing.push('Klarte ikke å anslå luftmotstand (CdA) fra 200m. Sjekk at fart og watt er synkronisert og at vekten er riktig.');
+    if (!ftp) missing.push('Fant ikke terskelwatt (FTP). Legg inn FTP eller last inn en økt med hardere drag.');
+    if (!o.massKg) missing.push('Mangler vekt på rytter og sykkel.');
+    if (!entry) missing.push('Fant ikke fart ved start av 200m.');
+    if (pw && sp && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut perfekt utførelse for denne 200m.');
+  } else if (!view.cadence[0]) missing.push('Ingen kadens i filen, så modellen kan ikke justere watt for kadens.');
+
   // Kapasitet på 200m: snittet av Pmaks(τ) over 200m, τ regnet fra når du faktisk gikk i full innsats
   const avg200 = mean(pw, s200, e200);
   let capW: number | null = null;
@@ -442,7 +455,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     rollPeakW: rollStart !== null ? max(pw, rollStart, 0)?.v ?? null : null,
     approachExtra: lapExtra ? lapExtra.slice(seg.lapFrom, j) : null,
     checks: [],
-    valueMap, usedCurve, wattCurve, fade, hill, dive, placeAt, headline: [],
+    valueMap, usedCurve, wattCurve, fade, hill, dive, missing, placeAt, headline: [],
   };
 
   const R = F200_RULES, c = r.checks;

@@ -44,6 +44,11 @@ Dag-etterpå:
 - [ ] Samle F200-visningen i færre faner.
 - [ ] Gjennomgå resten av den utfyllende teksten, fortsatt teknisk.
 
+## Feilhåndtering (neste runde)
+- [ ] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (F200-panelet har «dette mangler» nå, intervall og resten mangler).
+- [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.
+- [ ] Beregninger som feiler (modellsøk) skal gi en melding og ikke tom visning.
+
 ## Annet
 - [ ] Squat-test (fri stang med sikring) etter sykdom, regn om 5/3/1.
 - [ ] Neste 4×4: 315 W, +5 W-regelen.

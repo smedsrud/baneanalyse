@@ -11,6 +11,8 @@
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
   import { f200Report, intervalReport } from './lib/analysis';
+  import { fly, fade } from 'svelte/transition';
+  import { onMount } from 'svelte';
   import TrackView from './lib/components/TrackView.svelte';
   import Track3D from './lib/components/Track3D.svelte';
   import Chart from './lib/components/Chart.svelte';
@@ -38,6 +40,19 @@
   let rate = $state(1);
   let mode3d = $state(true);
   let tab = $state<'analysis' | 'laps' | 'settings'>('analysis');
+  /** Åpen F200 (detaljside), null = oversikt. Speiles i adressefeltet (#f200=…) så lenker virker. */
+  let openF200 = $state<string | null>(null);
+  const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dur = reduceMotion ? 0 : 220;
+  function readHash() {
+    const m = /f200=([^&]+)/.exec(location.hash);
+    openF200 = m ? decodeURIComponent(m[1]) : null;
+  }
+  onMount(() => { readHash(); window.addEventListener('hashchange', readHash); return () => window.removeEventListener('hashchange', readHash); });
+  function openDetail(id: string | null) {
+    openF200 = id;
+    try { history.replaceState(null, '', id ? `#f200=${encodeURIComponent(id)}` : location.pathname + location.search); } catch { /* ingen historikk */ }
+  }
   let bannerOpen = $state(true);
   // Fastnav-utveksling og hjulomkrets (brukes for rå fart når farten kommer fra kadens)
   let chainring = $state(60);
@@ -570,9 +585,28 @@
             <p class="muted">★ = best utført (høyest poeng mot perfekt utførelse). Raskeste tid er i fet skrift. Trykk på en rad for å spille av.</p>
           </section>
         {/if}
-        {#each f200s as r (r.segment.id)}
-          <F200Panel report={r} best={r.segment.id === bestF200} fastest={r.segment.id === fastestF200} title="{segmentLabel(r.segment)} · {fmtClock(timing.blocks[r.segment.block].startMs + r.segment.t0 * 1000)}" onjump={() => goTo(r.segment)} />
-        {/each}
+        {#if f200s.length}
+          {@const cur = openF200 ? f200s.find((x) => x.segment.id === openF200) ?? null : null}
+          {#if cur}
+            {#key cur.segment.id}
+              <div in:fly={{ y: 14, duration: dur }} out:fade={{ duration: 0 }}>
+                <button class="back" onclick={() => openDetail(null)}>← Alle F200</button>
+                <F200Panel report={cur} best={cur.segment.id === bestF200} fastest={cur.segment.id === fastestF200} title="{segmentLabel(cur.segment)} · {fmtClock(timing.blocks[cur.segment.block].startMs + cur.segment.t0 * 1000)}" onjump={() => goTo(cur.segment)} />
+              </div>
+            {/key}
+          {:else}
+            <div class="f200cards" in:fade={{ duration: dur }}>
+              {#each f200s as r (r.segment.id)}
+                <button class="f200card" class:bestrow={r.segment.id === bestF200} onclick={() => { openDetail(r.segment.id); goTo(r.segment); }}>
+                  <b>{segmentLabel(r.segment)}</b>
+                  <span class="t">{fmtLap(r.lapTime)} s{r.scoreTotal !== null ? ` · ${r.scoreTotal} %` : ''}</span>
+                  <small>{r.headline[0] ?? r.missing[0] ?? ''}</small>
+                  <i class="go" aria-hidden="true">Detaljer →</i>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        {/if}
         {#if intervals}<IntervalPanel report={intervals} onjump={goTo} />{/if}
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
       </section>
@@ -660,6 +694,15 @@
   .chip.f200 { border-left-color: var(--series-2); }
   .chip.best { box-shadow: inset 0 0 0 1px var(--series-1); font-weight: 600; }
   .cmp { grid-column: 1 / -1; border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
+  .back { margin: 4px 0 8px; }
+  .f200cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .f200card { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--grid); background: var(--surface-1); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .f200card:hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); }
+  .f200card.bestrow { border-color: var(--series-1); }
+  .f200card .t { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .f200card small { color: var(--text-secondary); line-height: 1.35; }
+  .f200card .go { margin-top: auto; font-style: normal; color: var(--series-1); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { .f200card { transition: none; } .f200card:hover { transform: none; } }
   .cmp h3 { margin: 0 0 8px; font-size: 16px; }
   .cmp .tw { overflow-x: auto; }
   .cmp td:first-child { color: var(--text-primary); }

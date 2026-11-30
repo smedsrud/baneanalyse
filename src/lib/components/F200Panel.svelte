@@ -6,6 +6,7 @@
   import ScoreBars from './ScoreBars.svelte';
   import KjMap from './KjMap.svelte';
   import WattMap from './WattMap.svelte';
+  import { fade } from 'svelte/transition';
   import HillMap from './HillMap.svelte';
   let map = $state<'kj' | 'watt' | 'hill'>('kj');
 
@@ -46,6 +47,12 @@
     {#if r.best10}<div><span>Beste 10 s</span><b>{w(r.best10.w)}</b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start</small></div>{/if}
   </div>
 
+  {#if r.missing.length}
+    <div class="missing" role="status">
+      <b>{r.ideal ? 'Merk' : 'Ingen vurdering mot perfekt for denne 200m'}</b>
+      <ul>{#each r.missing as m}<li>{m}</li>{/each}</ul>
+    </div>
+  {/if}
   {#if r.headline.length}
     <div class="headline">
       {#each r.headline as line}<p>{line}</p>{/each}
@@ -55,7 +62,7 @@
       <button role="tab" aria-selected={map === 'watt'} class:sel={map === 'watt'} onclick={() => (map = 'watt')}>Watt</button>
       {#if r.hill}<button role="tab" aria-selected={map === 'hill'} class:sel={map === 'hill'} onclick={() => (map = 'hill')}>Bakken</button>{/if}
     </div>
-    {#if map === 'kj'}<KjMap report={r} />{:else if map === 'watt'}<WattMap report={r} />{:else}<HillMap report={r} />{/if}
+    {#key map}<div in:fade={{ duration: 180 }}>{#if map === 'kj'}<KjMap report={r} />{:else if map === 'watt'}<WattMap report={r} />{:else}<HillMap report={r} />{/if}</div>{/key}
   {/if}
   {#if r.summary.length}
     <details class="summary">
@@ -148,6 +155,8 @@
   .summary p { margin: 6px 0 0; }
   .summary p:last-child { font-weight: 600; }
   .summary summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); }
+  .missing { margin: 12px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border-left: 3px solid var(--status-warn); font-size: 14px; }
+  .missing ul { margin: 4px 0 0; padding-left: 18px; }
   .headline { margin: 12px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-size: 14px; line-height: 1.45; }
   .headline p { margin: 0 0 4px; }
   .headline p:first-child { font-weight: 600; font-size: 15px; }
