@@ -578,13 +578,14 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   sc.push({ key: 'waste', label: 'Ingen tapt innsats', value: clamp100(100 - (100 * wasted) / (0.25 * w0)),
     actual: `${fmt(wasted)} kJ i ${Math.max(0, rises.length - 1)} tidligere økninger`, perfect: '0 kJ',
     note: 'Fart som bygges og tapes igjen før dykket koster W′ uten å gi fart ved streken.' });
-  // 4. Toppfart på riktig sted: mot der toppfarten kommer i perfekt utførelse (sen hopp gir toppfart inne i 200m)
-  const itop = ideal.pts.reduce((m, q) => (q.v > m.v ? q : m), ideal.pts[0]);
-  const where = (m: number) => (m >= 0 ? `${Math.round(m)} m før streken` : `${Math.round(-m)} m etter streken`);
-  const dTop = r.topMeters === null ? null : Math.abs(r.topMeters - itop.x);
-  sc.push({ key: 'top', label: 'Toppfart på riktig sted', value: dTop === null ? 0 : clamp100(100 - dTop / 2),
-    actual: r.topMeters === null ? '–' : where(r.topMeters), perfect: where(itop.x),
-    note: 'Hvor toppfarten kommer, mot perfekt utførelse. Med sent hopp kommer den inne i 200m.' });
+  // 4. Fartstap etter toppen: hvor mye fart du mister fra toppfarten til mål, mot perfekt (toppens sted er for flatt til å brukes)
+  const iTopV = Math.max(...ideal.pts.map((q) => q.v)) * 3.6;
+  const iEndV = ideal.pts[ideal.pts.length - 1].v * 3.6;
+  const idealLossPct = iTopV > 0 ? (100 * (iTopV - iEndV)) / iTopV : 0;
+  const lossPct = r.topKmh !== null && r.exitKmh !== null && r.topKmh > 0 ? (100 * (r.topKmh - r.exitKmh)) / r.topKmh : null;
+  sc.push({ key: 'top', label: 'Fartstap etter toppen', value: lossPct === null ? 0 : clamp100(100 - (100 * Math.max(0, lossPct - idealLossPct)) / 4),
+    actual: lossPct === null ? '–' : `${lossPct.toFixed(1)} % ned fra toppfart til mål`, perfect: `${idealLossPct.toFixed(1)} %`,
+    note: 'Hvor mye fart du mister mellom toppfarten og mål, mot perfekt utførelse. Lavere er bedre.' });
   // 5. Holde farten gjennom 200 (fall fra streken til mål; økning teller som perfekt)
   const drop = r.dropPct ?? 0;
   sc.push({ key: 'hold', label: 'Tempo gjennom 200m', value: clamp100(100 - ((drop - 3) / 12) * 100),
