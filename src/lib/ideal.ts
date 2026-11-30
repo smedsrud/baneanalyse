@@ -352,6 +352,36 @@ export function kjValueMap(r: Rider, L: number, pr: Profile, x0: number, v0: num
   return out;
 }
 
+/**
+ * Hva watt-fallet koster: spiller av faktisk watt, men fra fromX og ut 200m holdes minst holdW.
+ * Gir tid spart (s) og ekstra energi som kreves (kJ). Fysikkmodell, ikke et mål på hva du orker.
+ */
+export function holdPowerGain(r: Rider, L: number, pr: Profile, x0: number, v0: number, powerAtX: (x: number) => number, fromX: number, holdW: number): { gainS: number; extraKJ: number } {
+  const ds = 0.5;
+  const run = (hold: boolean) => {
+    let x = x0, v = Math.max(1, v0), t200 = 0, extra = 0;
+    while (x > -L) {
+      const p0 = Math.max(0, powerAtX(x));
+      const p = hold && x <= fromX ? Math.max(p0, holdW) : p0;
+      const dh = x > 0 ? heightAt(x - ds, pr) - heightAt(x, pr) : 0;
+      const dt = ds / v;
+      if (x <= 0) t200 += dt;
+      extra += (p - p0) * dt;
+      v = step(r, v, p, dh, ds);
+      x -= ds;
+    }
+    return { t200, extra };
+  };
+  const a = run(false), b = run(true);
+  return { gainS: a.t200 - b.t200, extraKJ: b.extra / 1000 };
+}
+
+/** Watt i perfekt utførelse ved x m før streken. */
+export function idealWattAt(ideal: IdealResult, x: number): number | null {
+  for (const q of ideal.pts) if (q.x <= x) return q.p;
+  return null;
+}
+
 /** W′ brukt (kJ) i perfekt utførelse fram til x m før streken. */
 export function idealUsedAt(ideal: IdealResult, x: number): number {
   const p = ideal.pts;

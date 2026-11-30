@@ -5,6 +5,8 @@
   import ScoreSpider from './ScoreSpider.svelte';
   import ScoreBars from './ScoreBars.svelte';
   import KjMap from './KjMap.svelte';
+  import WattMap from './WattMap.svelte';
+  let map = $state<'kj' | 'watt'>('kj');
 
   let { report, title, onjump, best = false, fastest = false }: { report: F200Report; title: string; onjump?: () => void; best?: boolean; fastest?: boolean } = $props();
   const r = $derived(report);
@@ -47,7 +49,11 @@
     <div class="headline">
       {#each r.headline as line}<p>{line}</p>{/each}
     </div>
-    <KjMap report={r} />
+    <div class="tabs maptabs" role="tablist" aria-label="Kart">
+      <button role="tab" aria-selected={map === 'kj'} class:sel={map === 'kj'} onclick={() => (map = 'kj')}>Energi (kJ)</button>
+      <button role="tab" aria-selected={map === 'watt'} class:sel={map === 'watt'} onclick={() => (map = 'watt')}>Watt</button>
+    </div>
+    {#if map === 'kj'}<KjMap report={r} />{:else}<WattMap report={r} />{/if}
   {/if}
   {#if r.summary.length}
     <details class="summary">
@@ -146,6 +152,7 @@
   .headline p:last-child { margin: 0; }
   .muted { color: var(--text-secondary); font-size: 12px; margin: 6px 0; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 10px; border-bottom: 1px solid var(--grid); padding-bottom: 8px; }
+  .maptabs { border-bottom: 0; margin: 8px 0 0; padding-bottom: 0; }
   .tabs button { padding: 3px 10px; font-size: 13px; }
   .tabs button.sel, .seg button.sel { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .splithead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

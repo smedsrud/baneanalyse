@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, type ValueSeg, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, holdPowerGain, idealWattAt, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -166,6 +166,10 @@ export interface F200Report {
   valueMap: ValueSeg[] | null;
   /** W′ brukt (kJ) fram til hvert punkt, deg mot perfekt. x = meter før startstreken. */
   usedCurve: { x: number; you: number; ideal: number }[] | null;
+  /** Watt langs banen, deg mot perfekt. */
+  wattCurve: { x: number; you: number; ideal: number | null }[] | null;
+  /** Hva watt-fallet etter beste 10 s koster, mot å holde snittwatten fra beste 10 s inn til mål. */
+  fade: { fromX: number; holdW: number; gainS: number; extraKJ: number } | null;
   /** Sted i banen (f.eks. "sving 3") for meter før startstreken. */
   placeAt: (x: number) => string;
   /** Korte setninger øverst: hva som kan spares og hvor kreftene lønner seg. */
@@ -365,6 +369,8 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   const placeAt = (x: number) => placeName(track, (((L - x) % L) + L) % L);
   let valueMap: ValueSeg[] | null = null;
   let usedCurve: { x: number; you: number; ideal: number }[] | null = null;
+  let wattCurve: { x: number; you: number; ideal: number | null }[] | null = null;
+  let fade: F200Report['fade'] = null;
   if (ideal && ftp && o.profile) {
     const x0 = where(a0).meters;
     const bins = Math.ceil((x0 + L) / 0.5) + 2;
@@ -376,6 +382,18 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     let prevW = ftp;
     const pX = sum.map((sv, k) => { if (cnt[k]) prevW = sv / cnt[k]; return prevW; });
     valueMap = kjValueMap(ideal.rider, L, o.profile, x0, kmhAt(a0) ?? 5, (x) => pX[Math.min(bins - 1, Math.max(0, Math.round((x0 - x) / 0.5)))]);
+    const pAt = (x: number) => pX[Math.min(bins - 1, Math.max(0, Math.round((x0 - x) / 0.5)))];
+    const sm = (x: number) => { let s = 0; for (let d = -5; d <= 5; d++) s += pAt(x + d * 0.5); return s / 11; };
+    wattCurve = [];
+    for (let x = Math.min(260, x0); x >= -L; x -= 2) wattCurve.push({ x, you: sm(x), ideal: idealWattAt(ideal, x) });
+    const b10 = bestWin(10);
+    if (b10) {
+      const fx = where(b10.t1).meters;
+      if (fx > -L + 20) {
+        const hr = holdPowerGain(ideal.rider, L, o.profile, x0, kmhAt(a0) ?? 5, pAt, fx, b10.w);
+        fade = { fromX: fx, holdW: b10.w, gainS: hr.gainS, extraKJ: hr.extraKJ };
+      }
+    }
     usedCurve = [];
     for (let t = a0; t <= e200 + 1e-6; t += 0.25) {
       const x = where(t).meters;
@@ -406,7 +424,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     rollPeakW: rollStart !== null ? max(pw, rollStart, 0)?.v ?? null : null,
     approachExtra: lapExtra ? lapExtra.slice(seg.lapFrom, j) : null,
     checks: [],
-    valueMap, usedCurve, placeAt, headline: [],
+    valueMap, usedCurve, wattCurve, fade, placeAt, headline: [],
   };
 
   const R = F200_RULES, c = r.checks;
@@ -518,11 +536,12 @@ function headlineF200(r: F200Report): string[] {
     }
     if (best && best.d > 0.3 && id && id.gainS > 0.02) out.push(`Her brukte du energien tidligere enn perfekt: ca ${best.d.toFixed(1)} kJ for tidlig mellom ${atX(best.a)} og ${atX(best.b)} (${r.placeAt((best.a + best.b) / 2)}).`);
   }
+  if (r.fade && r.fade.gainS > 0.005) out.push(`Watt-fallet etter beste 10 s koster ca ${(r.fade.gainS * 100).toFixed(0)} hundredeler. Å holde ${Math.round(r.fade.holdW)} W fra ${atX(r.fade.fromX)} til mål tilsvarer ca ${r.fade.extraKJ.toFixed(1)} kJ ekstra (modellregning, ikke et mål på hva du orker).`);
   const vm = r.valueMap?.filter((v) => v.hsPerKJ !== null && v.fromX <= 150) ?? [];
   if (vm.length > 3) {
     const hi = vm.reduce((m, v) => (v.hsPerKJ! > m.hsPerKJ! ? v : m));
     const lo = vm.reduce((m, v) => (v.hsPerKJ! < m.hsPerKJ! ? v : m));
-    out.push(`Energi er mest verdt ${atX(hi.fromX)} til ${atX(hi.toX)} (${r.placeAt((hi.fromX + hi.toX) / 2)}): 1 kJ ekstra der gir ca ${hi.hsPerKJ!.toFixed(0)} hundredeler raskere 200. Minst verdt på slutten (${atX(lo.fromX)} til ${atX(lo.toX)}): ca ${lo.hsPerKJ!.toFixed(0)}. Poenget: spar kreftene til de mest verdifulle meterne.`);
+    out.push(`Energi er mest verdt ${atX(hi.fromX)} til ${atX(hi.toX)} (${r.placeAt((hi.fromX + hi.toX) / 2)}): 1 kJ ekstra der gir ca ${hi.hsPerKJ!.toFixed(0)} hundredeler raskere 200. Minst verdt på slutten (${atX(lo.fromX)} til ${atX(lo.toX)}): ca ${lo.hsPerKJ!.toFixed(0)}.`);
   }
   return out;
 }
