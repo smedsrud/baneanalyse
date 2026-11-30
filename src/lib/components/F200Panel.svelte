@@ -6,7 +6,8 @@
   import ScoreBars from './ScoreBars.svelte';
   import KjMap from './KjMap.svelte';
   import WattMap from './WattMap.svelte';
-  let map = $state<'kj' | 'watt'>('kj');
+  import HillMap from './HillMap.svelte';
+  let map = $state<'kj' | 'watt' | 'hill'>('kj');
 
   let { report, title, onjump, best = false, fastest = false }: { report: F200Report; title: string; onjump?: () => void; best?: boolean; fastest?: boolean } = $props();
   const r = $derived(report);
@@ -52,8 +53,9 @@
     <div class="tabs maptabs" role="tablist" aria-label="Kart">
       <button role="tab" aria-selected={map === 'kj'} class:sel={map === 'kj'} onclick={() => (map = 'kj')}>Energi (kJ)</button>
       <button role="tab" aria-selected={map === 'watt'} class:sel={map === 'watt'} onclick={() => (map = 'watt')}>Watt</button>
+      {#if r.hill}<button role="tab" aria-selected={map === 'hill'} class:sel={map === 'hill'} onclick={() => (map = 'hill')}>Bakken</button>{/if}
     </div>
-    {#if map === 'kj'}<KjMap report={r} />{:else}<WattMap report={r} />{/if}
+    {#if map === 'kj'}<KjMap report={r} />{:else if map === 'watt'}<WattMap report={r} />{:else}<HillMap report={r} />{/if}
   {/if}
   {#if r.summary.length}
     <details class="summary">

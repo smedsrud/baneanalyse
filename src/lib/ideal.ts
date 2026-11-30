@@ -310,6 +310,41 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   };
 }
 
+/**
+ * Sammenligner to måter å ta bakken opp på, for samme fart ved streken:
+ * (fall) vente med full gass til toppen av bakken er tatt (den vanlige perfekte utførelsen),
+ * (hold) kunne starte full gass allerede ved foten av bakken og gjennom den. Holde farten opp bakken uten full gass
+ * går ikke: det krever langt mer enn maksimal sprintwatt.
+ * Begge velger best mulig opptrapping og hoppunkt. Gir W′ brukt før streken (kJ) og fartskurve.
+ */
+export interface HillCase { wkj: number; jumpX: number; pts: { x: number; kmh: number }[] }
+export function hillCompare(r: Rider, pr: Profile, x0: number, v0: number, targetV: number): { fall: HillCase; hold: HillCase } | null {
+  const hiX = Math.min(x0, pr.upTo), loX = Math.max(0, pr.diveTo);
+  const windStarts = [pr.upFrom * 1.5, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
+  const wMax = r.cp + 0.5 * (r.pmax - r.cp);
+  const solve = (hold: boolean): HillCase | null => {
+    let best: { jx: number; k: number; pW: number; wX: number; ramp: boolean; used: number } | null = null;
+    for (const ramp of [false, true]) for (const windX of windStarts) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 50) {
+      if (pW === r.cp && (windX !== windStarts[0] || ramp)) continue;
+      for (let jx = loX; jx <= (hold ? Math.min(x0, pr.upFrom + 30) : hiX); jx += 5) {
+        if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < targetV) continue;
+        let a = 0, b = 1;
+        for (let i = 0; i < 16; i++) {
+          const mid = (a + b) / 2;
+          if (approach(r, pr, x0, v0, jx, mid, false, pW, windX, ramp).v < targetV) a = mid; else b = mid;
+        }
+        const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX, ramp);
+        if (!best || ap.used < best.used - 50) best = { jx, k: b, pW, wX: windX, ramp, used: ap.used };
+      }
+    }
+    if (!best) return null;
+    const ap = approach(r, pr, x0, v0, best.jx, best.k, true, best.pW, best.wX, best.ramp);
+    return { wkj: ap.used / 1000, jumpX: best.jx, pts: ap.pts.map((q) => ({ x: q.x, kmh: q.v * 3.6 })) };
+  };
+  const fall = solve(false), hold = solve(true);
+  return fall && hold ? { fall, hold } : null;
+}
+
 /** Hva en ekstra kJ er verdt i én strekning av tilløp og 200: hundredeler av 200m-tiden spart per kJ. */
 export interface ValueSeg {
   /** Meter før startstreken (negativ = inne i 200). fromX > toX. */

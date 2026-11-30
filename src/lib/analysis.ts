@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, holdPowerGain, idealWattAt, type ValueSeg, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, type HillCase, holdPowerGain, idealWattAt, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -170,6 +170,8 @@ export interface F200Report {
   wattCurve: { x: number; you: number; ideal: number | null }[] | null;
   /** Hva watt-fallet etter beste 10 s koster, mot å holde snittwatten fra beste 10 s inn til mål. */
   fade: { fromX: number; holdW: number; gainS: number; extraKJ: number } | null;
+  /** To måter å ta bakken på for samme fart ved streken. */
+  hill: { fall: HillCase; hold: HillCase } | null;
   /** Sted i banen (f.eks. "sving 3") for meter før startstreken. */
   placeAt: (x: number) => string;
   /** Korte setninger øverst: hva som kan spares og hvor kreftene lønner seg. */
@@ -371,6 +373,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let usedCurve: { x: number; you: number; ideal: number }[] | null = null;
   let wattCurve: { x: number; you: number; ideal: number | null }[] | null = null;
   let fade: F200Report['fade'] = null;
+  let hill: F200Report['hill'] = null;
   if (ideal && ftp && o.profile) {
     const x0 = where(a0).meters;
     const bins = Math.ceil((x0 + L) / 0.5) + 2;
@@ -394,6 +397,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         fade = { fromX: fx, holdW: b10.w, gainS: hr.gainS, extraKJ: hr.extraKJ };
       }
     }
+    hill = hillCompare(ideal.rider, o.profile, x0, kmhAt(a0) ?? 5, ideal.targetKmh / 3.6);
     usedCurve = [];
     for (let t = a0; t <= e200 + 1e-6; t += 0.25) {
       const x = where(t).meters;
@@ -424,7 +428,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     rollPeakW: rollStart !== null ? max(pw, rollStart, 0)?.v ?? null : null,
     approachExtra: lapExtra ? lapExtra.slice(seg.lapFrom, j) : null,
     checks: [],
-    valueMap, usedCurve, wattCurve, fade, placeAt, headline: [],
+    valueMap, usedCurve, wattCurve, fade, hill, placeAt, headline: [],
   };
 
   const R = F200_RULES, c = r.checks;
@@ -537,6 +541,10 @@ function headlineF200(r: F200Report): string[] {
     if (best && best.d > 0.3 && id && id.gainS > 0.02) out.push(`Her brukte du energien tidligere enn perfekt: ca ${best.d.toFixed(1)} kJ for tidlig mellom ${atX(best.a)} og ${atX(best.b)} (${r.placeAt((best.a + best.b) / 2)}).`);
   }
   if (r.fade && r.fade.gainS > 0.005) out.push(`Watt-fallet etter beste 10 s koster ca ${(r.fade.gainS * 100).toFixed(0)} hundredeler. Å holde ${Math.round(r.fade.holdW)} W fra ${atX(r.fade.fromX)} til mål tilsvarer ca ${r.fade.extraKJ.toFixed(1)} kJ ekstra (modellregning, ikke et mål på hva du orker).`);
+  if (r.hill) {
+    const d = r.hill.hold.wkj - r.hill.fall.wkj;
+    out.push(d > 0.05 ? `Bakken: å vente med full gass til toppen er billigere. Å gå på allerede opp bakken koster ca ${d.toFixed(1)} kJ mer W′ for samme fart ved start.` : d < -0.05 ? `Bakken: å gå på med full gass allerede opp bakken sparer ca ${(-d).toFixed(1)} kJ W′ mot å vente til toppen, for samme fart ved start.` : `Bakken: å gå på med full gass tidligere enn ${Math.round(r.hill.fall.jumpX)} m før start gir ingenting. Modellen velger å vente til etter bakken.`);
+  }
   const vm = r.valueMap?.filter((v) => v.hsPerKJ !== null && v.fromX <= 150) ?? [];
   if (vm.length > 3) {
     const hi = vm.reduce((m, v) => (v.hsPerKJ! > m.hsPerKJ! ? v : m));
