@@ -115,7 +115,7 @@ export function buildReport(x: ReportInput): string {
         id ? n1(idealKmhAt(id, m)) : '', id && r.balApproach !== null ? n1(r.balApproach - idealUsedAt(id, m)) : '']);
     }
     out.push(`\n### Rådata (1 s)`);
-    out.push('Tid er sekunder relativt til starten av den tidtatte 200-en. Fart fra ' + (x.speedSource ?? 'ukjent') + '. Watt har ca 0,5–1 s forsinkelse mot fart.');
+    out.push('Tid er sekunder relativt til starten av den tidtatte 200m. Fart fra ' + (x.speedSource ?? 'ukjent') + '. Watt har ca 0,5–1 s forsinkelse mot fart.');
     out.push('```csv\nt_s,m_for_streken,kmh,watt,kadens,wprime_kj,kmh_perfekt,wprime_kj_perfekt\n' + rows.map((q) => q.join(',')).join('\n') + '\n```');
   }
 

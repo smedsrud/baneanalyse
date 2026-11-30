@@ -77,7 +77,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200-en), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Perfekt hopp fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Perfekt hopp fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   {:else}
     <div class="splithead">

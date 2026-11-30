@@ -1,18 +1,18 @@
 /**
- * Fysikkmodell av en perfekt utført F200 for denne rytteren: samme fart ved startstreken, så fersk som mulig på 200-en.
+ * Fysikkmodell av en perfekt utført F200 for denne rytteren: samme fart ved startstreken, så fersk som mulig på 200m.
  *
  * Bevegelseslikning langs svart strek, i steg på 0,5 m:
  *   m·v·dv/ds = η·P/v − ½·ρ·CdA·v² − Crr·m·g − m·g·dh/ds
- * - CdA (luftmotstand) anslås fra den tidtatte 200-en, med snitt over hele 200-en (watt henger 0,5–1 s etter farten,
+ * - CdA (luftmotstand) anslås fra den tidtatte 200m, med snitt over hele 200m (watt henger 0,5–1 s etter farten,
  *   så sekund-for-sekund brukes ikke).
  * - Sprintwatt faller med tiden i full innsats, ikke med energien (sprint under 60 s er begrenset av mekanisk belastning,
  *   jf. kommentaren til PMC7966696, og eksponentielt fall etter under 3 s, Applied Sciences 2021):
  *     Pmaks(τ) = CP + (Pmax − CP) · e^(−τ/τf), τ = tid siden hoppet startet.
  * - Perfekt tilløp: terskelwatt, opp i banen mellom 0,65 og 0,45 runde før streken, dykk mellom 0,2 og 0,05 runde
  *   før (høyde H gir gratis fart). Hopp med full innsats (en andel k av Pmaks(τ)). Hoppunkt og k velges slik at farten
- *   ved streken blir den samme som i virkeligheten, og slik at 200-tiden blir best.
- * - På 200-en: faktisk watt, skalert med hvor fersk rytteren er: Pmaks(τ perfekt) / Pmaks(τ faktisk).
- *   Gevinsten i tid er forskjellen mellom to simuleringer av 200-en (skalert og ikke), så feil i modellen slår mindre ut.
+ *   ved streken blir den samme som i virkeligheten, og slik at 200m-tiden blir best.
+ * - På 200m: faktisk watt, skalert med hvor fersk rytteren er: Pmaks(τ perfekt) / Pmaks(τ faktisk).
+ *   Gevinsten i tid er forskjellen mellom to simuleringer av 200m (skalert og ikke), så feil i modellen slår mindre ut.
  * Tallene er modellanslag. De er best til å sammenligne forsøk og se hvor innsatsen bør komme.
  */
 
@@ -155,8 +155,8 @@ export interface IdealResult {
 export interface Profile { upFrom: number; upTo: number; diveFrom: number; diveTo: number; H: number }
 
 /**
- * Lager profilen fra banegeometrien. Gjelder baner der den tidtatte 200-en starter på start/mål (som Asker).
- * På en 250 m-bane starter 200-en ved 200 m-streken, 50 m etter start/mål, og profilen må forskyves.
+ * Lager profilen fra banegeometrien. Gjelder baner der den tidtatte 200m starter på start/mål (som Asker).
+ * På en 250 m-bane starter 200m ved 200 m-streken, 50 m etter start/mål, og profilen må forskyves.
  */
 export function f200Profile(c: { length: number; straight: number; finishAt: number }, R: number, H: number): Profile {
   const L = c.length, S = c.straight, bend = Math.PI * R;
@@ -213,7 +213,7 @@ function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, 
   return { v, used, tau, avgW: tau > 0 ? work / tau : r.cp, pts };
 }
 
-/** 200-en fra streken med fart v0 og watt powerAt(tid etter streken) · scale(tid). Gir tid og W′ brukt. */
+/** 200m fra streken med fart v0 og watt powerAt(tid etter streken) · scale(tid). Gir tid og W′ brukt. */
 function flying(r: Rider, L: number, v0: number, powerAt: (t: number) => number, scale: (t: number) => number, usedStart: number, keep: boolean, actualCadF: (t: number) => number = () => 1) {
   const ds = 0.5;
   let x = 0, v = v0, t = 0, used = usedStart;
@@ -253,7 +253,7 @@ export function replayApproach(r: Rider, pr: Profile, x0: number, v0: number, po
 /**
  * Perfekt utførelse med samme fart ved streken.
  * x0, v0: start av tilløpet (m før streken, m/s). targetV: faktisk fart ved streken (m/s).
- * powerAt: faktisk watt på 200-en, som funksjon av tid etter streken.
+ * powerAt: faktisk watt på 200m, som funksjon av tid etter streken.
  * actualJumpS: hvor lenge rytteren faktisk hadde vært i full innsats ved streken (s).
  */
 export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number, powerAt: (t: number) => number, actualJumpS: number, actualCadF: (t: number) => number = () => 1): IdealResult | null {
@@ -280,7 +280,7 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
           if (approach(r, pr, x0, v0, jx, mid, false, pW, windX, ramp).v < tv) a = mid; else b = mid;
         }
         const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX, ramp);
-        // Minst mulig W′ før streken. Ved likt: kortest hopp (ferskest på 200-en).
+        // Minst mulig W′ før streken. Ved likt: kortest hopp (ferskest på 200m).
         if (!best || ap.used < best.used - 50 || (Math.abs(ap.used - best.used) <= 50 && jx < best.jumpX)) best = { jumpX: jx, k: b, pW, wX: windX, ramp, used: ap.used };
       }
     }
@@ -310,7 +310,7 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   };
 }
 
-/** Hva en ekstra kJ er verdt i én strekning av tilløp og 200: hundredeler av 200-tiden spart per kJ. */
+/** Hva en ekstra kJ er verdt i én strekning av tilløp og 200: hundredeler av 200m-tiden spart per kJ. */
 export interface ValueSeg {
   /** Meter før startstreken (negativ = inne i 200). fromX > toX. */
   fromX: number;
@@ -321,7 +321,7 @@ export interface ValueSeg {
 /**
  * Verdien av en ekstra kJ langs banen, rundt det rytteren faktisk gjorde.
  * Spiller av faktisk watt som funksjon av plass i banen (powerAtX, meter før streken), gjennom samme bevegelseslikning
- * som den perfekte utførelsen. Så legges 40 W til i én strekning om gangen, og tiden på 200-en måles på nytt.
+ * som den perfekte utførelsen. Så legges 40 W til i én strekning om gangen, og tiden på 200m måles på nytt.
  * Svaret er hvor mange hundredeler en ekstra kJ gir akkurat der. Tallene er modellanslag og best til å sammenligne steder.
  * Det sier hvor en kJ er verdt mest, ikke hvor mye du orker å gi: sprintwatt faller med tiden i full innsats.
  */
@@ -372,7 +372,7 @@ export function idealWkj(ideal: IdealResult, a: number, b: number): number {
 }
 
 /**
- * CdA fra den tidtatte 200-en: η·∫P dt + (KE inn − KE ut) − rulling = ½·ρ·CdA·∫v³ dt.
+ * CdA fra den tidtatte 200m: η·∫P dt + (KE inn − KE ut) − rulling = ½·ρ·CdA·∫v³ dt.
  * speedAt i m/s, powerAt i W. Begrenset til et rimelig område.
  */
 export function estimateCdA(massKg: number, t0: number, t1: number, speedAt: (t: number) => number | null, powerAt: (t: number) => number | null, dist: number): number | null {

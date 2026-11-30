@@ -6,7 +6,7 @@
 
   const W = 680, H = 262, padL = 44, padR = 14;
   const X_MAX = 260; // meter før streken som vises til venstre
-  const X_MIN = -200; // slutten av 200-en
+  const X_MIN = -200; // slutten av 200m
   const iw = W - padL - padR;
   const xs = (x: number) => padL + ((X_MAX - x) / (X_MAX - X_MIN)) * iw;
 
@@ -60,7 +60,7 @@
     for (const c of cur) { const dd = Math.abs(c.x - hoverX); if (dd < d) { d = dd; q = c; } }
     return { x: hoverX, v, q };
   });
-  const atX = (x: number) => (x >= 0 ? `${Math.round(x)} m før streken` : `${Math.round(-x)} m inn i 200-en`);
+  const atX = (x: number) => (x >= 0 ? `${Math.round(x)} m før streken` : `${Math.round(-x)} m inn i 200m`);
 </script>
 
 {#if segs.length && cur.length}
@@ -92,7 +92,7 @@
       {#each ticks as t}
         <text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{t}</text>
       {/each}
-      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start (negativt = inne i 200-en)</text>
+      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start (negativt = inne i 200m)</text>
       <text x={padL - 6} y={ys(0) + 3} class="tick" text-anchor="end">0</text>
       <text x={padL - 6} y={ys(ymax / 1.08) + 3} class="tick" text-anchor="end">{(ymax / 1.08).toFixed(0)}</text>
 
@@ -109,7 +109,7 @@
         {#if hover.v?.hsPerKJ != null}1 kJ ekstra her gir ca {hover.v.hsPerKJ.toFixed(0)} hundredeler raskere 200.{/if}
         {#if hover.q}Du har brukt {hover.q.you.toFixed(1)} kJ, perfekt {hover.q.ideal.toFixed(1)} kJ.{/if}
       {:else}
-        Hold markøren over figuren for tall. Fargen viser hvor mye raskere 200-en blir hvis du hadde brukt 1 kJ ekstra akkurat der. Skraveringen er energi du brukte tidligere enn i perfekt utførelse, altså før den var mest verdt. Modellanslag.
+        Hold markøren over figuren for tall. Fargen viser hvor mye raskere 200m blir hvis du hadde brukt 1 kJ ekstra akkurat der. Skraveringen er energi du brukte tidligere enn i perfekt utførelse, altså før den var mest verdt. Modellanslag.
       {/if}
     </p>
   </div>
