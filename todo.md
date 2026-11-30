@@ -1,0 +1,47 @@
+# TODO
+
+## Testdag: strategi på F200 (samme gir hele dagen)
+
+Gir: 60/14 hele økten. Ikke bytt underveis. Noter hjulomkrets og tåre-/dekktrykk i dagens notat.
+
+Lap-trykk: etter hver F200, ved 2. passering av start/mål etter målgang. Ikke trykk før løpet. Appen kobler lapp til VinkSite-passering i etterkant.
+
+Rekkefølge (ett valg endres om gangen, 2 løp per variant, hvil til watten er tilbake):
+
+| # | Variant | Hva som endres |
+|---|---|---|
+| 1–2 | A: «som vanlig» | Referanse. Gjør som du pleier. |
+| 3–4 | B: sen start | Full gass først på toppen/ved dykket, ikke i bakken. |
+| 5–6 | C: tidlig start | Full gass allerede ved foten av bakken. |
+| 7–8 | D: rolig opptrapping | Jevn, lavere watt opp bakken, så full gass. |
+| 9–10 | A igjen | Kontroll: er du like rask som i #1–2? Viser trøtthet/støy. |
+
+Etter hvert løp, skriv på telefonen eller rope inn:
+- Hvordan føltes bena (0–10)?
+- Linjevalg (svart / litt opp / langt opp)?
+- Hvor tok du av, ca meter eller «i dykket»?
+
+Dag-etterpå:
+- Last ned VinkSite-CSV og Karoo-FIT samme dag.
+- Slå dem sammen (se `/home/claude/w/n/build.py`-oppskriften i chat-historikken) og last inn i appen.
+
+## Gir-test (egen dag, etter strategidagen)
+- 14T og 15T, ev. 13T. Samme strategi (velg beste fra strategidagen).
+- To maks-innsatser per gir, for å måle optimal kadens i stedet for å anta 125 rpm.
+
+## Appen: åpne punkter
+- [ ] Sjekk høyde ved dykkstart (ca 3,5 m) mot virkelig bane.
+- [ ] Kalibrering: mpr uten å anta at raskeste runder er 200 m.
+- [ ] Rullemotstand i svingene (ca 4 % ekstra arbeid ender i dag opp i CdA).
+- [ ] Hjulomkrets/rollout som parameter, målt med full vekt på sykkelen.
+- [ ] Modellen når ikke faktisk fart ved start på F200 1 (59,7 mot 59,3 km/t). Sjekk CdA og sprintkurve.
+- [ ] Rad «Tempo gjennom 200m» og «Fartstap etter toppen» måler nesten det samme. Slå sammen?
+- [ ] Tabell med uskalert distanse per runde.
+- [ ] Gir-sammenligning 13T/14T/15T som visning.
+- [ ] Samle F200-visningen i færre faner.
+- [ ] Gjennomgå resten av den utfyllende teksten, fortsatt teknisk.
+
+## Annet
+- [ ] Squat-test (fri stang med sikring) etter sykdom, regn om 5/3/1.
+- [ ] Neste 4×4: 315 W, +5 W-regelen.
+- [ ] Melding til VinkSite/Velodromen om live-feed, API, tidsoppløsning og fotocelle.
