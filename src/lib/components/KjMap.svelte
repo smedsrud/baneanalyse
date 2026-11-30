@@ -66,7 +66,7 @@
 {#if segs.length && cur.length}
   <div class="kjmap">
     <svg viewBox="0 0 {W} {H}" role="img" aria-label="Hvor en ekstra kJ er verdt mest langs banen, og kJ brukt mot perfekt" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
-      <text x={padL} y="12" class="cap">Hvor en ekstra kJ er verdt mest <tspan class="dim">(mørkere = mer verdt)</tspan></text>
+      <text x={padL} y="12" class="cap">Hvor energi er mest verdt <tspan class="dim">(mørkere = 1 kJ ekstra gir raskere tid)</tspan></text>
       {#each segs as s}
         <rect x={xs(s.fromX)} y="20" width={Math.max(0.5, xs(s.toX) - xs(s.fromX)) + 0.4} height="30" class="val" style:opacity={alpha(s.hsPerKJ)} />
       {/each}
@@ -77,22 +77,22 @@
         {#if b - a > 70}<text x={(a + b) / 2} y="66" class="place" text-anchor="middle">{nice(p.label)}</text>{/if}
       {/each}
 
-      <text x={padL} y="88" class="cap">kJ brukt over terskel (W′) <tspan class="dim">fram til hvert punkt</tspan></text>
+      <text x={padL} y="88" class="cap">Energi brukt over terskel (W′) <tspan class="dim">totalt fram til hvert punkt</tspan></text>
       <path d={gap} class="gapfill" />
       <path d={line('ideal')} class="ideal" />
       <path d={line('you')} class="you" />
 
       <line x1={xs(0)} y1="20" x2={xs(0)} y2={y1} class="start" />
-      <text x={xs(0) + 4} y={y1 - 4} class="mark">Startstreken</text>
+      <text x={xs(0) + 4} y={y1 - 4} class="mark">Start</text>
       {#if jumpX !== null && jumpX <= X_MAX}
         <line x1={xs(jumpX)} y1={y0} x2={xs(jumpX)} y2={y1} class="jump" />
-        <text x={xs(jumpX) + 4} y={y0 + 10} class="mark">Perfekt spurtstart</text>
+        <text x={xs(jumpX) + 4} y={y0 + 10} class="mark">Perfekt: full gass herfra</text>
       {/if}
 
       {#each ticks as t}
         <text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{t}</text>
       {/each}
-      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før streken (negativt = inne i 200-en)</text>
+      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start (negativt = inne i 200-en)</text>
       <text x={padL - 6} y={ys(0) + 3} class="tick" text-anchor="end">0</text>
       <text x={padL - 6} y={ys(ymax / 1.08) + 3} class="tick" text-anchor="end">{(ymax / 1.08).toFixed(0)}</text>
 
@@ -101,15 +101,15 @@
       {/if}
     </svg>
     <div class="legend">
-      <span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Perfekt</span><span><i class="sw gapc"></i>Brukt for mye</span>
+      <span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Perfekt</span><span><i class="sw gapc"></i>Brukt tidligere enn perfekt</span>
     </div>
     <p class="read">
       {#if hover}
         <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}).
-        {#if hover.v?.hsPerKJ != null}En ekstra kJ her gir ca {hover.v.hsPerKJ.toFixed(1)} hundredeler på 200-en.{/if}
+        {#if hover.v?.hsPerKJ != null}1 kJ ekstra her gir ca {hover.v.hsPerKJ.toFixed(0)} hundredeler raskere 200.{/if}
         {#if hover.q}Du har brukt {hover.q.you.toFixed(1)} kJ, perfekt {hover.q.ideal.toFixed(1)} kJ.{/if}
       {:else}
-        Hold markøren over figuren for tall. Verdien er hvor mye 200-tiden går ned for hver ekstra kJ du bruker akkurat der. Modellanslag.
+        Hold markøren over figuren for tall. Fargen viser hvor mye raskere 200-en blir hvis du hadde brukt 1 kJ ekstra akkurat der. Skraveringen er energi du brukte tidligere enn i perfekt utførelse, altså før den var mest verdt. Modellanslag.
       {/if}
     </p>
   </div>
