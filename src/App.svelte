@@ -109,8 +109,10 @@
   let wSizeSet = $state<number | null>(saved.wSizeKj ?? null);
   /** FTP satt av brukeren, null = fra FIT-fila eller anslått fra økta. */
   let ftpSet = $state<number | null>(saved.ftp ?? null);
+  /** Beste kadens for sprintwatt (rpm), satt av rytteren. */
+  let cadOptSet = $state<number>(saved.cadOpt ?? 115);
   $effect(() => {
-    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet });
+    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet });
     try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
   });
   /** Fastnav: utveksling per bolk (kan byttes mellom bolker), og fart fra kadens med den. */
@@ -162,7 +164,7 @@
   const wbalView = $derived(wbalViews[blockIdx] ?? null);
   /** Høyeste watt i økta. */
   /** Watt mot kadens: beste kadens for sprintwatt, tilpasset økta. */
-  const cadFit = $derived(rawRide && detection?.ftp ? fitCadence(rawRide.samples, detection.ftp) : null);
+  const cadFit = $derived(rawRide && detection?.ftp ? fitCadence(rawRide.samples, detection.ftp, cadOptSet) : null);
   /** Beste wattsnitt (1–30 s) i økta, for sprintmodellen. */
   const rideMmp = $derived(rawRide ? meanMax(rawRide.samples.map((s) => s.power ?? 0)) : null);
   const ridePmax = $derived(rawRide ? Math.max(0, ...rawRide.samples.map((s) => s.power ?? 0)) : null);
@@ -829,9 +831,14 @@
                   <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt, anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ.{#if wSizeSet !== null} <button class="link" onclick={() => (wSizeSet = null)}>Anslå fra økta</button>{/if}</p>
                 </div>
               </div>
+              <div class="dials">
+                <div class="col">
+                  <label><span class="lab">Beste kadens for sprintwatt</span><Wheel bind:value={cadOptSet} min={90} max={150} unit="rpm" label="Beste kadens" /></label>
+                  <p class="muted">Kadensen der du har mest sprintwatt. Under den har du mindre kraft, så tungt gir krever en tidligere opptrapping. Kjenner du den ikke: høyeste kadens du når i en full spurt på ditt vanlige gir er et greit utgangspunkt, beste kadens ligger gjerne litt under den.</p>
+                </div>
+              </div>
               {#if cadFit}
-                <p class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span></p>
-                <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for ideell innsats på F200, så tyngre gir og lav kadens gir lavere sprintwatt.</p>
+                <p class="muted">Watt mot kadens: topp ca {Math.round(cadFit.peak)} W ved {cadFit.cadOpt} rpm, tilpasset høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}).</p>
               {/if}
             </fieldset>
 

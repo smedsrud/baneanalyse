@@ -66,6 +66,10 @@
   {#if r.phases.length}
     <section class="phases" aria-label="Faser">
       <h3>Fasene</h3>
+      {#if r.losses && r.idealPlan}
+        {@const gap = r.lapTime - r.losses.fromP2}
+        <p class="idealrun">Din ideelle F200 med samme energi som du brukte: <b>{r.losses.fromP2.toFixed(2)} s</b>. Den ville {r.idealPlan}. Du kjørte {r.lapTime.toFixed(2)} s{gap > 0.01 ? `, ${gap.toFixed(2)} s fra planen. Her er hvor tiden gikk:` : ', like raskt eller raskere enn planen. Fasene viser hva som fortsatt kan forbedres.'}</p>
+      {/if}
       <ol>
         {#each r.phases as ph, i (ph.key)}
           <li class="ph {ph.status}">
@@ -74,6 +78,7 @@
               <b>{ph.label}</b>
               <span class="st"><i aria-hidden="true">{ph.status === 'ok' ? '✓' : ph.status === 'warn' ? '!' : '✕'}</i>{ph.status === 'ok' ? 'Bra' : ph.status === 'warn' ? 'Kan forbedres' : 'Feil'}</span>
             </div>
+            {#if ph.lossS != null}<p class="loss">{ph.lossS < 0.01 ? 'Ingen tid tapt her' : `Tapt her: ${ph.lossS.toFixed(2)} s`}</p>{/if}
             <p>{ph.text}</p>
             <dl>
               <div><dt>Hvor</dt><dd>{sm(ph.x0)} → {sm(ph.x1)} m</dd></div>
@@ -208,6 +213,8 @@
   .bad .st { color: var(--status-critical); }
   .st i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid currentColor; font-size: 10px; }
   .ph p { margin: 6px 0 8px; font-size: 13px; line-height: 1.45; }
+  .ph p.loss { margin: 4px 0 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .idealrun { font-size: 14px; line-height: 1.5; margin: 0 0 10px; max-width: 90ch; }
   .ph dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin: 0; }
   .ph dt { font-size: 11px; color: var(--text-secondary); }
   .ph dd { margin: 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }

@@ -66,7 +66,7 @@ const cadFactor = (r: Rider, v: number) => (r.mpr && r.cadOpt ? cadFactorAt((v *
  * mot P(c) = Ptopp · x·(2 − x), som en kurve over alle punktene. Beste kadens er foreløpig en typisk verdi (125 rpm).
  * Gir beste kadens, toppwatt der, og punktene som ble brukt.
  */
-export function fitCadence(samples: { cadence: number | null; power: number | null }[], cp: number) {
+export function fitCadence(samples: { cadence: number | null; power: number | null }[], cp: number, cadOptSet?: number | null) {
   const bins = new Map<number, number>();
   for (const s of samples) {
     const c = s.cadence ?? 0, p = s.power ?? 0;
@@ -79,9 +79,9 @@ export function fitCadence(samples: { cadence: number | null; power: number | nu
   // Beste kadens kan ikke bestemmes uten maksinnsatser både godt under og godt over toppen. Inntil da brukes
   // en typisk verdi for sprintere (ca 125 rpm, Dorel mfl. 2005, Douglas mfl. 2021). Høyden på kurven settes slik at
   // den ligger over alt rytteren har vist (punkter ved høy kadens kommer ofte sent i spurten, når rytteren er sliten).
-  const cadOpt = CAD_OPT_DEFAULT;
+  const cadOpt = cadOptSet ?? CAD_OPT_DEFAULT;
   const peak = Math.max(...pts.map((q) => q.p / cadFactorAt(q.c, cadOpt)));
-  return { cadOpt, peak, points: pts, assumed: true };
+  return { cadOpt, peak, points: pts, assumed: cadOptSet == null };
 }
 
 /** Typisk beste kadens for sprintwatt (rpm). */
@@ -167,6 +167,10 @@ export interface IdealResult {
   wkjFlying: number;
   /** Anslått tidsgevinst på 200 (s) og 200-tid. */
   gainS: number;
+  /** Modellens tid for 200m slik du kjørte (samme innsats og fart inn), grunnlaget for gainS. */
+  baseTime200: number;
+  /** Rytterens innsats på 200m (andel av det rytteren kunne gitt). */
+  effort: number;
   time200: number;
   pts: SimPoint[];
 }
@@ -335,7 +339,8 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   // Full gass tidligst på toppen og senest ut av sving 4 (alle sylindre ut av svingen)
   const hiX = Math.min(x0, pr.upTo), loX = Math.min(hiX, Math.max(0, pr.bendOut ?? pr.diveTo));
   // Opptrappingen kan starte fra en halv runde før bakken til toppen
-  const windStarts = [...new Set([pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo, ...(r.windFromX !== undefined ? [r.windFromX] : [])].map((x) => Math.min(x0, x)))].sort((a, b) => b - a);
+  // Opptrappingen kan starte fra en hel runde før bakken (lang og jevn) til toppen
+  const windStarts = [...new Set([pr.upFrom + L, pr.upFrom + (3 * L) / 4, pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo, ...(r.windFromX !== undefined ? [r.windFromX] : [])].map((x) => Math.min(x0, x)))].sort((a, b) => b - a);
   const windX0 = windStarts[0];
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
   // Rytterens egen opptrapping, og modellens egen fra samme sted (når den er kjent)
@@ -421,7 +426,7 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
     rider: r, profile: pr, windW: bb.pW, windX: bb.wX, windRamp: bb.ramp, windOwn: bb.own, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
     topCad: r.mpr ? ((ap.pts.find((q) => q.x <= pr.upTo)?.v ?? 0) * 60) / r.mpr : null,
     entryKmh: ap.v * 3.6, maxEntryKmh: vmax * 3.6, targetKmh: want * 3.6, targetCapped: capped, wkjBefore: ap.used / 1000, wkjFlying: (fl.used - ap.used) / 1000,
-    gainS: Math.max(0, base.t - fl.t), time200: fl.t,
+    gainS: Math.max(0, base.t - fl.t), time200: fl.t, baseTime200: base.t, effort,
     pts: [...ap.pts, ...fl.pts],
   };
 }
@@ -629,4 +634,12 @@ export function fitDrag(massKg: number, legs: { work: number; dKE: number; dPE: 
   const cdA = (sar * sbb - sab * sbr) / det, crr = (saa * sbr - sab * sar) / det;
   if (!(cdA > 0.12 && cdA < 0.7 && crr > 0.001 && crr < 0.04)) return null;
   return { cdA, crr };
+}
+
+/**
+ * Beste mulige 200m fra streken med gitt fart og tid i full innsats: full innsats hele veien (andel 1).
+ * Brukes til å se hva som var mulig på 200m med farten og friskheten rytteren faktisk hadde ved streken.
+ */
+export function bestFromLine(r: Rider, L: number, v0: number, tauLine: number, p0: number): number {
+  return flying(r, L, v0, 1, tauLine, 0, false, p0).t;
 }
