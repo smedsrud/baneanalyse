@@ -271,6 +271,8 @@
   const pos = $derived(view?.positionAt(cursor) ?? null);
   const speedNow = $derived(view ? valueAt(view.speed[0], cursor) : null);
   const powerNow = $derived(view?.power[0] ? valueAt(view.power[0], cursor) : null);
+  const cadNow = $derived(view?.cadence[0] ? valueAt(view.cadence[0], cursor) : null);
+  const hrNow = $derived(view?.hr[0] ? valueAt(view.hr[0], cursor) : null);
   const laterals = $derived(view?.lapDist && refDist ? lapLaterals(view.lapDist, refDist, track.length, toHeight) : null);
   /** Høyde i banen fra distanse per runde (0 uten data fra sykkelcomputeren). */
   const lineAt = (t: number) => (laterals && block ? dataLateralAt(block, laterals, t) : 0);
@@ -731,7 +733,7 @@
         <div class="player" class:land={landscape} bind:clientWidth={pw} bind:clientHeight={ph}>
           <div class="stagebox">
             {#if mode3d}
-              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {marks} wattMax={ridePmax ?? 1000} fill />
+              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} {lateral} {marks} wattMax={ridePmax ?? 1000} fill />
             {:else}
               <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {marks} wattMax={ridePmax ?? 1000} fill />
             {/if}

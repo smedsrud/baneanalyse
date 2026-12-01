@@ -7,7 +7,7 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false }: {
+  let { config, meters, active = true, watt = null, cadence = null, hr = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
     /** Spor bak rytteren, farget etter watt. */
     trail?: TrailPoint[];
@@ -16,10 +16,16 @@
     wattMax?: number;
     /** Fyll hele høyden til forelderen (avspilleren i fullskjerm). */
     fill?: boolean;
+    /** Kadens (rpm) og puls (bpm) nå, til HUD-en i rytterkameraet. */
+    cadence?: number | null;
+    hr?: number | null;
   } = $props();
 
   let host: HTMLDivElement;
   let follow = $state(false);
+  /** Vis kameraets posisjon og mål på skjermen når adressen har ?kamera (for å finne en god standardvinkel). */
+  const showCam = typeof location !== 'undefined' && new URLSearchParams(location.search).has('kamera');
+  let camText = $state('');
 
   // Oppdateres fra props, leses i render-løkka
   let curMeters = 0;
@@ -256,8 +262,8 @@
     controls.maxDistance = 250;
     resetView = () => {
       follow = false;
-      // Høy skjerm (portrett): se banen fra langsiden og høyere opp, så langsiden går oppover og banen fyller høyden
-      if (camera.aspect < 0.9) camera.position.set(47, 92, 0);
+      // Høy skjerm (portrett): se banen fra langsiden, litt på skrå, så langsidene går oppover og banen fyller høyden
+      if (camera.aspect < 0.9) camera.position.set(80, 62, 0);
       else camera.position.set(0, 55, 70);
       controls.target.set(0, 0, 0);
       controls.update();
@@ -272,10 +278,9 @@
       camera.updateProjectionMatrix();
       // Snudd telefon: start oversikten på nytt i riktig retning
       if (fill && wasTall !== camera.aspect < 0.9 && !follow) resetView();
-      // Wattallet på gulvet leses fra kameraet: snudd og mindre når banen står på høykant
-      const tall = camera.aspect < 0.9;
-      floor.rotation.set(-Math.PI / 2, 0, tall ? Math.PI / 2 : 0);
-      floor.scale.setScalar(tall ? 0.5 : 1);
+      // Wattallet ligger langs langsidene og fyller infield, også når banen står på høykant
+      floor.rotation.set(-Math.PI / 2, 0, 0);
+      floor.scale.setScalar(camera.aspect < 0.9 ? 1.15 : 1);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(host);
@@ -299,6 +304,7 @@
       rider.position.copy(tg.point(d, s));
       for (const m of riderMats) m.color.copy(curActive ? riderColor : new THREE.Color('#999999'));
 
+      floor.visible = !follow;
       if (follow) {
         // Rytterkamera: på styret, i retningen rytteren kjører, og vippet med doseringen
         rider.visible = false;
@@ -320,6 +326,10 @@
         controls.update();
       }
       wasFollow = follow;
+      if (showCam && (raf & 7) === 0) {
+        const c = camera.position, t = controls.target, f = (v: number) => v.toFixed(1);
+        camText = `kamera ${f(c.x)}, ${f(c.y)}, ${f(c.z)} · mål ${f(t.x)}, ${f(t.y)}, ${f(t.z)} · ${camera.aspect < 0.9 ? 'portrett' : 'liggende'}`;
+      }
       renderer.render(scene, camera);
 
     };
@@ -344,6 +354,17 @@
 
 <div class="wrap" class:fill>
   <div class="canvas" bind:this={host}></div>
+  {#if showCam}<div class="camtxt">{camText}</div>{/if}
+  {#if follow}
+    <!-- HUD i rytterkameraet: watt stort foran rytteren, kadens og puls mindre under -->
+    <div class="hud" aria-live="off">
+      <div class="hw"><b>{watt === null ? '–' : Math.round(watt)}</b><span>W</span></div>
+      <div class="hsub">
+        <div><b>{cadence === null ? '–' : Math.round(cadence)}</b><span>rpm</span></div>
+        <div><b>{hr === null ? '–' : Math.round(hr)}</b><span>bpm</span></div>
+      </div>
+    </div>
+  {/if}
   <div class="tools">
     <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
     <button onclick={() => resetView()}>Oversikt</button>
@@ -357,6 +378,15 @@
   .wrap.fill .canvas { border-radius: 0; }
   .canvas { width: 100%; border-radius: 8px; overflow: hidden; touch-action: none; }
   .canvas :global(canvas) { display: block; }
+  .hud { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%); z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    color: #fff; text-shadow: 0 2px 10px rgb(0 0 0 / 0.7), 0 0 2px rgb(0 0 0 / 0.8); font-variant-numeric: tabular-nums; }
+  .hud b { font-weight: 800; font-style: italic; letter-spacing: -0.01em; }
+  .hud span { font-size: 12px; font-weight: 600; opacity: 0.85; margin-left: 3px; }
+  .hw b { font-size: clamp(44px, 12vmin, 88px); line-height: 1; }
+  .hw span { font-size: 16px; }
+  .hsub { display: flex; gap: 18px; }
+  .hsub b { font-size: clamp(20px, 5vmin, 34px); }
+  .camtxt { position: absolute; left: 10px; bottom: 10px; z-index: 3; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.7); color: #fff; font: 12px ui-monospace, monospace; user-select: all; }
   .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
