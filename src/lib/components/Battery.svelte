@@ -10,7 +10,7 @@
     level: number | null;
     /** Watt over terskel nå (negativ = lader). */
     drainW?: number | null;
-    /** Tapping per runde: nivå (kJ) ved start og slutt av runden. */
+    /** Tapping per runde: nivå (kJ) ved start/mål og slutt av runden. */
     sections?: { label: string; from: number; to: number }[];
     /** Overskrift over batteriet, f.eks. "Deg" eller "Ideell innsats". */
     title?: string;

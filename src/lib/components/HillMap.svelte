@@ -23,7 +23,7 @@
 {#if h && pr && all.length}
   <div class="hm">
     <svg viewBox="0 0 {W} {H}" role="img" aria-label="Fart i tilløpet: vente til toppen mot å gå på opp bakken">
-      <text x={padL} y="12" class="cap">Fart i tilløpet <tspan class="dim">(km/t, samme fart ved start)</tspan></text>
+      <text x={padL} y="12" class="cap">Fart i tilløpet <tspan class="dim">(km/t, samme fart ved start/mål)</tspan></text>
       {#each gridY as g}
         <line x1={padL} x2={W - padR} y1={ys(g)} y2={ys(g)} class="grid" />
         <text x={padL - 6} y={ys(g) + 3} class="tick" text-anchor="end">{g}</text>
@@ -38,7 +38,7 @@
       <path d={path(h.hold.pts)} class="hold" />
       <path d={path(h.fall.pts)} class="fall" />
       {#each ticks as t}<text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{t}</text>{/each}
-      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start</text>
+      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start/mål</text>
     </svg>
     <div class="legend">
       <span><i class="sw fall"></i>Vent til toppen: {h.fall.wkj.toFixed(1)} kJ W′, full gass fra {Math.round(h.fall.jumpX)} m</span>
@@ -46,8 +46,8 @@
       <span><i class="sw hold"></i>Gå på opp bakken: {h.hold.wkj.toFixed(1)} kJ W′, full gass fra {Math.round(h.hold.jumpX)} m</span>
     </div>
     <p class="read">
-      {#if d > 0.05}Å gå på allerede opp bakken koster {d.toFixed(1)} kJ mer for samme fart ved start.
-      {:else if d < -0.05}Å gå på allerede opp bakken sparer {(-d).toFixed(1)} kJ for samme fart ved start.
+      {#if d > 0.05}Å gå på allerede opp bakken koster {d.toFixed(1)} kJ mer for samme fart ved start/mål.
+      {:else if d < -0.05}Å gå på allerede opp bakken sparer {(-d).toFixed(1)} kJ for samme fart ved start/mål.
       {:else}Modellen finner ingen gevinst i å gå på tidligere: begge linjene er like fordi beste valg er å vente til etter bakken. {/if}
       Å holde farten helt uten å gå på ville krevd mer enn maksimal sprintwatt, så det er ikke et alternativ.
       Begge variantene velger selv beste opptrapping og tidspunkt for full gass.
@@ -55,18 +55,18 @@
     {#if r.dive}
       <h4>Hvor lav kan farten ut av sving 4 være?</h4>
       <table class="dt">
-        <thead><tr><th>Fart ut av sving 4</th><th>Maks fart ved start</th><th>W′ for å nå målet</th><th>Full gass fra</th></tr></thead>
+        <thead><tr><th>Fart ut av sving 4</th><th>Maks fart ved start/mål</th><th>W′ for å nå målet</th><th>Full gass fra</th></tr></thead>
         <tbody>
           {#each r.dive.rows as row}
             <tr class:me={r.dive.actualKmh !== null && Math.abs(row.startKmh - r.dive.actualKmh) < 1}>
               <td>{row.startKmh} km/t</td><td>{row.maxKmh.toFixed(1)} km/t</td>
-              {#if row.wkj !== null}<td>{row.wkj.toFixed(1)} kJ</td><td>{Math.round(row.jumpX ?? 0)} m før start</td>
+              {#if row.wkj !== null}<td>{row.wkj.toFixed(1)} kJ</td><td>{Math.round(row.jumpX ?? 0)} m før start/mål</td>
               {:else}<td colspan="2">når ikke målet</td>{/if}
             </tr>
           {/each}
         </tbody>
       </table>
-      <p class="read">Mål: {r.dive.targetKmh.toFixed(1)} km/t ved start (det modellen når fra din fart ut av sving 4{r.dive.actualKmh !== null ? `, ca ${r.dive.actualKmh.toFixed(0)} km/t, uthevet` : ''}). Maks fart ved start er med full gass hele dykket.</p>
+      <p class="read">Mål: {r.dive.targetKmh.toFixed(1)} km/t ved start/mål (det modellen når fra din fart ut av sving 4{r.dive.actualKmh !== null ? `, ca ${r.dive.actualKmh.toFixed(0)} km/t, uthevet` : ''}). Maks fart ved start/mål er med full gass hele dykket.</p>
     {/if}
   </div>
 {/if}

@@ -111,8 +111,10 @@
   let ftpSet = $state<number | null>(saved.ftp ?? null);
   /** Beste kadens for sprintwatt (rpm), satt av rytteren. */
   let cadOptSet = $state<number>(saved.cadOpt ?? 115);
+  /** Maks puls (bpm), satt av rytteren. Finnes ikke i FIT-fila (der står bare høyeste puls i økta). */
+  let maxHrSet = $state<number | null>(saved.maxHr ?? null);
   $effect(() => {
-    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet });
+    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet, maxHr: maxHrSet });
     try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
   });
   /** Fastnav: utveksling per bolk (kan byttes mellom bolker), og fart fra kadens med den. */
@@ -164,6 +166,8 @@
   const wbalView = $derived(wbalViews[blockIdx] ?? null);
   /** Høyeste watt i økta. */
   /** Watt mot kadens: beste kadens for sprintwatt, tilpasset økta. */
+  /** Høyeste puls i økta (hjelp til å sette maks puls). */
+  const sessionMaxHr = $derived(rawRide ? Math.max(0, ...rawRide.samples.map((s) => s.hr ?? 0)) || null : null);
   const cadFit = $derived(rawRide && detection?.ftp ? fitCadence(rawRide.samples, detection.ftp, cadOptSet) : null);
   /** Beste wattsnitt (1–30 s) i økta, for sprintmodellen. */
   const rideMmp = $derived(rawRide ? meanMax(rawRide.samples.map((s) => s.power ?? 0)) : null);
@@ -210,7 +214,7 @@
   /**
    * Hvor i banen rytteren lå, per runde: snittet for hver hele runde, i meter fra svart strek langs dekket.
    * Regnet fra hvor lang runden var (kadens × utveksling) mot en runde på svart. Ingen verdi i rullestarten
-   * før første passering, der rundelengden ikke finnes. x = meter før startstreken (start og slutt på runden).
+   * før første passering, der rundelengden ikke finnes. x = meter før start/mål (start og slutt på runden).
    */
   function laneOf(r: (typeof f200s)[number]): { x0: number; x1: number; m: number }[] | null {
     const deck = deckAll[r.segment.block];
@@ -539,14 +543,13 @@
   const sign = (ms: number) => `${ms >= 0 ? '+' : '−'}${Math.abs(ms / 1000).toFixed(1)}`;
   const w = (x: number | null | undefined) => (x == null ? '–' : Math.round(x).toString());
   const blockTypes = (i: number) => [...new Set(efforts.filter((s) => s.block === i).map((s) => s.type))];
-  const dayName = $derived(timing?.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Oslo' }) : '');
   const sprints = $derived(efforts.filter((s) => s.type === 'sprint'));
   /** Bolker uten F200 eller intervall (de ligger allerede under sine egne overskrifter). */
   const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo')) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? intervals?.rows.find((x) => x.segment.id === screen.id) ?? null : null);
   const barTitle = $derived(
-    screen.name === 'found' ? 'Funnet i økta'
+    screen.name === 'found' ? ''
     : screen.name === 'f200' ? (curF200 ? segmentLabel(curF200.segment) : 'F200')
     : screen.name === 'interval' ? (curInterval ? segmentLabel(curInterval.segment) : 'Intervall')
     : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
@@ -554,7 +557,7 @@
   );
   const barSub = $derived(
     screen.name === 'f200' && curF200 ? fmtClock(timing!.blocks[curF200.segment.block].startMs + curF200.segment.t0 * 1000)
-    : screen.name === 'found' ? dayName : '',
+    : '',
   );
 </script>
 
@@ -569,8 +572,12 @@
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
     <button class="brand" onclick={() => nav('#/funnet')} aria-label="Til oversikten"><span class="mk"><Logo /></span></button>
     <div class="title"><b>{barTitle}</b>{#if barSub}<small>{barSub}</small>{/if}</div>
-    <button class="icon" onclick={downloadReport} aria-label="Last ned rapport" title="Rapport (Markdown) for å dele med Claude">⤓</button>
-    <button class="icon" class:on={screen.name === 'settings'} onclick={() => nav('#/innstillinger')} aria-label="Innstillinger" title="Justering og utstyr">⚙</button>
+    <button class="icon" onclick={downloadReport} aria-label="Last ned rapport" title="Rapport (Markdown) for å dele med Claude">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+    </button>
+    <button class="icon" class:on={screen.name === 'settings'} onclick={() => nav('#/innstillinger')} aria-label="Innstillinger" title="Justering og utstyr">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+    </button>
   </header>
   {#if reportNote}<p class="toast" role="status">{reportNote}</p>{/if}
 
@@ -599,7 +606,7 @@
                 <summary>Sammenlign F200</summary>
                 <div class="tw">
                   <table>
-                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
+                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
                     <tbody>
                       {#each f200s as r (r.segment.id)}
                         <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
@@ -685,7 +692,7 @@
             <div><span>Runder</span><b>{x.laps}</b></div>
             <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>% variasjon i rundetid</small></div>
             <div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>
-            {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
+            {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{maxHrSet ? `, ${Math.round((100 * x.avgHr) / maxHrSet)} % av maks` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
             {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
           </div>
           <IntervalPanel report={intervals} onjump={play} />
@@ -726,7 +733,7 @@
                       <div><span>Fart</span><strong>{card.r.kmh.toFixed(1)}</strong></div>
                     </div>
                     {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av ideell innsats{card.r.ideal ? ` · hopp med ideell innsats ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
-                    {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start, i {card.r.accelPlace}</small>{/if}
+                    {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start/mål, i {card.r.accelPlace}</small>{/if}
                   {:else}
                     <b>{card.title}</b>
                     <div class="cardrow">
@@ -833,6 +840,10 @@
               </div>
               <div class="dials">
                 <div class="col">
+                  <label><span class="lab">Maks puls</span><Wheel bind:value={() => maxHrSet ?? sessionMaxHr ?? 190, (v) => (maxHrSet = v)} min={140} max={220} unit="bpm" label="Maks puls" /></label>
+                  <p class="muted">{maxHrSet === null ? 'Ikke satt.' : 'Satt av deg.'} FIT-fila har bare høyeste puls i økta{sessionMaxHr ? ` (${sessionMaxHr} bpm)` : ''}, ikke din maks. Brukes til å vise puls som andel av maks.</p>
+                </div>
+                <div class="col">
                   <label><span class="lab">Beste kadens for sprintwatt</span><Wheel bind:value={cadOptSet} min={90} max={150} unit="rpm" label="Beste kadens" /></label>
                   <p class="muted">Kadensen der du har mest sprintwatt. Under den har du mindre kraft, så tungt gir krever en tidligere opptrapping. Kjenner du den ikke: høyeste kadens du når i en full spurt på ditt vanlige gir er et greit utgangspunkt, beste kadens ligger gjerne litt under den.</p>
                 </div>
@@ -897,6 +908,7 @@
   .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 4px; background: var(--stripes); }
   .bar .icon { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; font-size: 20px; border: 0; border-radius: 10px; background: transparent; color: var(--brand-cream); }
   .bar .icon:hover, .bar .icon.on { background: #222; }
+  .bar .icon svg { fill: none; stroke: var(--brand-cream); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .bar .back { font-size: 30px; line-height: 1; padding-bottom: 4px; }
   .brand { flex: none; border: 0; background: none; padding: 0; display: flex; }
   .brand:hover { background: none; }

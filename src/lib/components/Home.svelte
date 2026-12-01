@@ -51,10 +51,11 @@
         </div>
         <label class="pick">{timingFile ? 'Bytt' : 'Velg'}<input type="file" accept=".csv,.fit" onchange={pick} /></label>
       </div>
+      <div class="plus" aria-hidden="true">+</div>
       <div class="slot" class:ok={rideFile}>
         <span class="ico" aria-hidden="true">{rideFile ? '✓' : '2'}</span>
         <div class="txt">
-          <b>Sykkeldata <span class="opt">valgfri</span></b>
+          <b>Sykkeldata</b>
           <small>{rideFile ? `${rideFile.name} · ${size(rideFile)}` : 'FIT inkl. watt, kadens, HR'}</small>
         </div>
         {#if rideFile}<button class="x" onclick={() => (rideFile = null)} aria-label="Fjern fila fra sykkelcomputeren">×</button>{/if}
@@ -63,7 +64,7 @@
       <label class="many">eller slipp begge filene her, eller <u>velg flere på en gang</u><input type="file" accept=".csv,.fit" multiple onchange={pick} /></label>
     </div>
 
-    <button class="btn-primary go" disabled={!timingFile} onclick={() => timingFile && onanalyze(timingFile, rideFile)}>Analyser</button>
+    <button class="btn-primary go" disabled={!timingFile || !rideFile} onclick={() => timingFile && rideFile && onanalyze(timingFile, rideFile)}>Analyser</button>
     {#if note}<p class="err">{note}</p>{/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
 
@@ -90,7 +91,7 @@
   .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .txt b { font-size: 15px; }
   .txt small { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .opt { font-weight: 400; font-size: 12px; color: var(--text-secondary); }
+  .plus { align-self: center; display: grid; place-items: center; width: 30px; height: 30px; margin: -4px 0; border-radius: 50%; background: var(--text-primary); color: var(--surface-1); font-size: 22px; font-weight: 700; line-height: 1; }
   .pick { flex: none; position: relative; overflow: hidden; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--grid-strong); background: var(--surface-1); font-size: 14px; cursor: pointer; }
   .pick input, .many input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .pick:focus-within, .many:focus-within { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }

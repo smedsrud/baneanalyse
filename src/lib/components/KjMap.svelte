@@ -7,7 +7,7 @@
   const r = $derived(report);
 
   const W = 680, padL = 44, padR = 14;
-  // Tilløpet fra 700 m før streken (eller fra du kom inn på banen, hvis det er kortere), til slutten av 200m
+  // Tilløpet fra 700 m før start/mål (eller fra du kom inn på banen, hvis det er kortere), til slutten av 200m
   const X_MAX = $derived(Math.min(700, Math.max(260, Math.ceil(Math.max(0, ...(report.usedCurve ?? []).map((q) => q.x)) / 10) * 10)));
   const X_MIN = -200; // slutten av 200m
   const iw = W - padL - padR;
@@ -45,8 +45,8 @@
   const line = (k: 'you' | 'ideal' | 'youTot' | 'idealTot') => cur.map((q, i) => `${i ? 'L' : 'M'}${xs(q.x).toFixed(1)} ${ys(rel(q)[k]).toFixed(1)}`).join(' ');
   /** Din W′ som flate fra 0. */
   const wArea = $derived(cur.length ? `${line('you')} L${xs(cur[cur.length - 1].x).toFixed(1)} ${ys(0)} L${xs(cur[0].x).toFixed(1)} ${ys(0)} Z` : '');
-  // Aksen: minus før streken, pluss inne i 200m
-  // Hele runder: hver gang du passerer start/mål før 200m (200, 400, 600 … m før streken)
+  // Aksen: minus før start/mål, pluss inne i 200m
+  // Hele runder: hver gang du passerer start/mål før 200m (200, 400, 600 … m før start/mål)
   const L = 200;
   const laps = $derived(Array.from({ length: Math.floor(X_MAX / L) }, (_, i) => (i + 1) * L).filter((x) => x <= X_MAX));
 
@@ -86,7 +86,7 @@
     const ln = laneCur.find((c) => hoverX! <= c.a && hoverX! >= c.b) ?? null;
     return { x: hoverX, v, q, ln };
   });
-  const atX = (x: number) => (x >= 0 ? `−${Math.round(x)} m (før streken)` : `${Math.round(-x)} m inn i 200m`);
+  const atX = (x: number) => (x >= 0 ? `−${Math.round(x)} m (før start/mål)` : `${Math.round(-x)} m inn i 200m`);
 </script>
 
 {#if segs.length && cur.length}
@@ -136,7 +136,7 @@
       {#each ticks as t}
         <text x={xs(t)} y={axisY + 14} class="tick" text-anchor="middle">{lab(t)}</text>
       {/each}
-      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter fra start (minus = før streken)</text>
+      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter fra start (minus = før start/mål)</text>
       <text x={padL - 6} y={ys(0) + 3} class="tick" text-anchor="end">0</text>
       <text x={padL - 6} y={ys(ymax / 1.08) + 3} class="tick" text-anchor="end">{(ymax / 1.08).toFixed(0)}</text>
 
@@ -161,7 +161,7 @@
 {/if}
 
 <style>
-  .kjmap { margin: 10px 0 4px; }
+  .kjmap { margin: 4px 0 2px; }
   svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   .cap { font-size: 12px; font-weight: 600; fill: var(--text-primary, currentColor); }
   .dim { font-weight: 400; fill: var(--text-secondary); }

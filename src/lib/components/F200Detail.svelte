@@ -15,14 +15,14 @@
   const eqs = (kj: number | null, w: number | null) => (kj === null || w === null || cp === null || w <= cp + 20 || kj < 0.05 ? null : `≈ ${((kj * 1000) / (w - cp)).toFixed(1)} s på ${Math.round(w)} W`);
   const r = $derived(report);
   const id = $derived(r.ideal);
-  const at = (m: number) => (m >= 0 ? `${Math.round(m)} m før start` : `${Math.round(-m)} m etter start`);
+  const at = (m: number) => (m >= 0 ? `${Math.round(m)} m før start/mål` : `${Math.round(-m)} m etter start/mål`);
   let half = $state(true);
   const splits = $derived(half ? r.splitsHalf : r.splitsLap);
   const hasW = $derived(splits.some((x) => x.wkj !== null));
   const hasIdeal = $derived(splits.some((x) => x.idealWkj !== null));
   const maxBar = $derived(Math.max(0.001, ...splits.flatMap((x) => [hasW ? x.wkj ?? 0 : x.kj ?? 0, x.idealWkj ?? 0])));
   const pct = (kj: number | null) => (kj === null || !r.balSize ? '–' : `${Math.round((kj / r.balSize) * 100)} %`);
-  /** Meter fra startstreken: minus før streken, pluss inne i 200m. */
+  /** Meter fra start/mål: minus før start/mål, pluss inne i 200m. */
   const sm = (m: number) => (m > 0.5 ? `−${Math.round(m)}` : `${Math.round(-m)}`);
   const span = (x: { fromM: number; toM: number }) => `${sm(x.fromM)} → ${sm(x.toM)} m`;
   const w = (x: number | null) => (x === null ? '–' : Math.round(x).toString());
@@ -111,12 +111,12 @@
       <div><span>Snittfart</span><b><Roll value={r.kmh} digits={1} /></b><small>km/t</small></div>
       {#if r.gearInches}<div><span>Utveksling</span><b><Roll value={r.gearInches} digits={1} /><small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
       <div><span>Maks / snitt på 200</span><b><Roll value={r.maxW} /><small> / {w(r.avgW)}</small></b><small>W</small></div>
-      {#if r.balStart !== null}<div><span>W′ igjen ved start</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
-      <div><span>Fartsøkning</span><b>{r.accelMeters === null ? '–' : Math.round(r.accelMeters)}</b><small>m før start{r.accelPlace ? `, ${r.accelPlace}` : ''}</small></div>
+      {#if r.balStart !== null}<div><span>W′ igjen ved start/mål</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
+      <div><span>Fartsøkning</span><b>{r.accelMeters === null ? '–' : Math.round(r.accelMeters)}</b><small>m før start/mål{r.accelPlace ? `, ${r.accelPlace}` : ''}</small></div>
       <div><span>Toppfart</span><b><Roll value={r.topKmh} digits={1} /></b><small>km/t{r.topMeters !== null ? `, ${at(r.topMeters)}` : ''}</small></div>
       <div><span>Toppwatt</span><b><Roll value={r.peakW} /></b><small>W{r.peakMeters !== null ? `, ${at(r.peakMeters)}` : ''}</small></div>
-      {#if r.best5}<div><span>Beste 5 s</span><b><Roll value={r.best5.w} /></b><small>W, {Math.round(r.best5.mFrom)}→{Math.round(r.best5.mTo)} m før start</small></div>{/if}
-      {#if r.best10}<div><span>Beste 10 s</span><b><Roll value={r.best10.w} /></b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start</small></div>{/if}
+      {#if r.best5}<div><span>Beste 5 s</span><b><Roll value={r.best5.w} /></b><small>W, {Math.round(r.best5.mFrom)}→{Math.round(r.best5.mTo)} m før start/mål</small></div>{/if}
+      {#if r.best10}<div><span>Beste 10 s</span><b><Roll value={r.best10.w} /></b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start/mål</small></div>{/if}
     </div>
   </section>
 
@@ -144,7 +144,7 @@
         <button class:sel={!half} aria-pressed={!half} onclick={() => (half = false)}>Runde</button>
       </div>
     </div>
-    <p class="explain">{#if hasW}<b>W′ kJ</b> er energien over terskelwatt ({r.ideal ? Math.round(r.ideal.rider.cp) : 'FTP'} W), den som tømmes i en sprint. Den er 0,0 der du ligger under terskel, selv om du tråkker. <b>kJ totalt</b> er all energi.{/if} <b>Ideell innsats</b> er samme fart ved streken med minst mulig W′, fra fysikkmodellen. Meter er regnet fra startstreken langs svart strek, minus før streken.</p>
+    <p class="explain">{#if hasW}<b>W′ kJ</b> er energien over terskelwatt ({r.ideal ? Math.round(r.ideal.rider.cp) : 'FTP'} W), den som tømmes i en sprint. Den er 0,0 der du ligger under terskel, selv om du tråkker. <b>kJ totalt</b> er all energi.{/if} <b>Ideell innsats</b> er samme fart ved start/mål med minst mulig W′, fra fysikkmodellen. Meter er regnet fra start/mål langs svart strek, minus før start/mål.</p>
     {#if hasIdeal}<div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Ideell innsats</span><span>Fet rad = 200m</span></div>{/if}
     <div class="tw">
       <table class="splits">
@@ -185,7 +185,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp med ideell innsats fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp med ideell innsats fra toppen: {Math.round(id.jumpX)} m før start/mål ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   </section>
 </div>
@@ -204,7 +204,7 @@
   .vis { border: 1px solid var(--grid); border-radius: 14px; padding: 12px; }
   .phases { border: 0; padding: 0; }
   .phases ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
-  .ph { border-top: 1px solid var(--grid); padding: 10px 2px 4px; }
+  .ph { border: 1px solid var(--grid-strong); border-radius: 12px; padding: 10px 12px 8px; background: var(--surface-1); }
   .phtop { display: flex; align-items: center; gap: 8px; }
   .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-2); }
   .phtop b { flex: 1; font-size: 15px; }
@@ -266,6 +266,8 @@
   .bar.you { background: var(--series-1); }
   .bar.ideal { background: var(--text-secondary); opacity: 0.55; }
   @media (max-width: 600px) {
+    /* Grafikken får hele bredden på mobil: ingen ramme og polstring rundt */
+    .vis { border: 0; padding: 0; border-radius: 0; }
     .play { width: 100%; justify-content: center; }
     .time b { font-size: 38px; }
   }

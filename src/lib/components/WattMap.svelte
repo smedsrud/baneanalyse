@@ -24,7 +24,7 @@
     }
     return d;
   };
-  // Aksen: minus før streken, pluss inne i 200m
+  // Aksen: minus før start/mål, pluss inne i 200m
   const ticks = $derived.by(() => {
     const st = X_MAX - X_MIN > 520 ? 100 : 50;
     const out: number[] = [];
@@ -47,7 +47,7 @@
     for (const c of cur) { const dd = Math.abs(c.x - hoverX); if (dd < d) { d = dd; q = c; } }
     return q;
   });
-  const atX = (x: number) => (x >= 0 ? `−${Math.round(x)} m (før streken)` : `${Math.round(-x)} m inn i 200m`);
+  const atX = (x: number) => (x >= 0 ? `−${Math.round(x)} m (før start/mål)` : `${Math.round(-x)} m inn i 200m`);
 </script>
 
 {#if cur.length}
@@ -70,7 +70,7 @@
       <path d={path('ideal')} class="ideal" />
       <path d={path('you')} class="you" />
       {#each ticks as t}<text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{lab(t)}</text>{/each}
-      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter fra start (minus = før streken)</text>
+      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter fra start (minus = før start/mål)</text>
       {#if hover}<line x1={xs(hover.x)} y1={y0} x2={xs(hover.x)} y2={y1} class="cursor" />{/if}
     </svg>
     <div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Ideell innsats</span><span><i class="sw hz"></i>Beste 10 s (snitt)</span></div>
@@ -85,7 +85,7 @@
 {/if}
 
 <style>
-  .wm { margin: 10px 0 4px; }
+  .wm { margin: 4px 0 2px; }
   svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   .cap { font-size: 12px; font-weight: 600; fill: var(--text-primary, currentColor); }
   .dim { font-weight: 400; fill: var(--text-secondary); }
