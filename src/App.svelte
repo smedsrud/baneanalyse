@@ -11,12 +11,15 @@
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
   import { f200Report, intervalReport } from './lib/analysis';
-  import { fly, fade } from 'svelte/transition';
-  import { onMount } from 'svelte';
+  import { fly } from 'svelte/transition';
+  import { onMount, tick as settle, untrack } from 'svelte';
+  import logo from './assets/logo.jpg';
+  import Home from './lib/components/Home.svelte';
+  import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
   import Track3D from './lib/components/Track3D.svelte';
   import Chart from './lib/components/Chart.svelte';
-  import F200Panel from './lib/components/F200Panel.svelte';
+  import F200Detail from './lib/components/F200Detail.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal, minW0, wbalSeries } from './lib/wbal';
@@ -39,21 +42,48 @@
   let playing = $state(false);
   let rate = $state(1);
   let mode3d = $state(true);
-  let tab = $state<'analysis' | 'laps' | 'settings'>('analysis');
-  /** Åpen F200 (detaljside), null = oversikt. Speiles i adressefeltet (#f200=…) så lenker virker. */
-  let openF200 = $state<string | null>(null);
   const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dur = reduceMotion ? 0 : 220;
-  function readHash() {
-    const m = /f200=([^&]+)/.exec(location.hash);
-    openF200 = m ? decodeURIComponent(m[1]) : null;
+
+  /**
+   * Skjermer, speilet i adressefeltet så tilbakeknappen og lenker virker:
+   * #/ start · #/funnet · #/f200/<id> · #/intervall/<id> · #/spill/<bolk> · #/innstillinger
+   */
+  type Route =
+    | { name: 'home' } | { name: 'found' } | { name: 'settings' }
+    | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'play'; block: number };
+  function parseHash(h: string): Route {
+    const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+    if (p[0] === 'funnet') return { name: 'found' };
+    if (p[0] === 'innstillinger') return { name: 'settings' };
+    if (p[0] === 'f200' && p[1]) return { name: 'f200', id: p[1] };
+    if (p[0] === 'intervall' && p[1]) return { name: 'interval', id: p[1] };
+    if (p[0] === 'spill') return { name: 'play', block: Number(p[1]) || 0 };
+    return { name: 'home' };
   }
-  onMount(() => { readHash(); window.addEventListener('hashchange', readHash); return () => window.removeEventListener('hashchange', readHash); });
-  function openDetail(id: string | null) {
-    openF200 = id;
-    try { history.replaceState(null, '', id ? `#f200=${encodeURIComponent(id)}` : location.pathname + location.search); } catch { /* ingen historikk */ }
+  let route = $state<Route>(typeof location !== 'undefined' ? parseHash(location.hash) : { name: 'home' });
+  /** Skjermen som vises: uten data går alt til start. */
+  const screen = $derived<Route>(timing ? route : { name: 'home' });
+  const screenKey = $derived(screen.name + ('id' in screen ? screen.id : 'block' in screen ? screen.block : ''));
+  /** Rulleposisjon per skjerm, så tilbake havner der du var. */
+  const scrollAt = new Map<string, number>();
+  function show(hash: string) {
+    scrollAt.set(screenKey, window.scrollY);
+    route = parseHash(hash);
+    settle().then(() => window.scrollTo(0, scrollAt.get(screenKey) ?? 0));
   }
-  let bannerOpen = $state(true);
+  function onHash() {
+    if (JSON.stringify(parseHash(location.hash)) !== JSON.stringify(route)) show(location.hash);
+  }
+  onMount(() => { window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash); });
+  function nav(hash: string) {
+    if (location.hash === hash) return;
+    location.hash = hash;
+    show(hash);
+  }
+  /** Skjermen avspillingen ble åpnet fra, for tilbakeknappen. */
+  let playFrom = $state('#/funnet');
+  const parent = $derived(screen.name === 'play' ? playFrom : screen.name === 'found' ? '#/' : '#/funnet');
   // Fastnav-utveksling og hjulomkrets (brukes for rå fart når farten kommer fra kadens)
   let chainring = $state(60);
   let cog = $state(15);
@@ -286,48 +316,81 @@
       alignNote += `. Lap-trykkene alene gir ${sign(presses)} s, så sensordataene er logget ca ${Math.abs((a.offsetMs - presses) / 1000).toFixed(1)} s ${a.offsetMs > presses ? 'etter' : 'før'} trykkene`;
   }
 
-  async function loadTimingFile(buf: ArrayBuffer | string, name: string) {
-    timing = typeof buf === 'string' ? parseVinkCsv(buf, name) : parseVinkFit(buf, name);
-    selectBlock(0);
-    bannerOpen = true;
+  /** Innlasting og analyse med fremdrift: «Laster inn», så «Analyserer», så oversikten. */
+  let loading = $state<{ p: number; label: string; sub: string } | null>(null);
+  const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  async function progressTo(p: number, ms: number) {
+    if (!loading) return;
+    const from = loading.p, t0 = performance.now(), d = reduceMotion ? 0 : ms;
+    for (;;) {
+      const k = d ? Math.min(1, (performance.now() - t0) / d) : 1;
+      loading.p = from + (p - from) * (1 - (1 - k) ** 2);
+      if (k >= 1) break;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
   }
-  async function onTiming(e: Event) {
+  interface Input { timing: { data: ArrayBuffer | string; name: string }; ride: { data: ArrayBuffer; name: string } | null; demo?: boolean }
+  async function analyze(read: () => Promise<Input>) {
     error = '';
-    const f = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (!f) return;
+    loading = { p: 0, label: 'Laster inn', sub: 'Leser filene' };
     try {
-      await loadTimingFile(f.name.toLowerCase().endsWith('.csv') ? await f.text() : await f.arrayBuffer(), f.name);
-      runAlign();
-    } catch (err) { error = String(err); }
-  }
-  async function onRide(e: Event) {
-    error = '';
-    const f = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (!f) return;
-    try {
-      const buf = await f.arrayBuffer();
-      if (isVinkFit(buf)) throw new Error('Dette ser ut som en VinkSite-fil. Velg den under Tidtaking.');
-      rawRide = parseRideFit(buf, f.name);
-      bannerOpen = true;
-      runAlign();
-    } catch (err) { error = String(err); }
-  }
-
-  async function loadTestData() {
-    error = '';
-    try {
-      const [v, k] = await Promise.all([
-        fetch('demo/2026-11-29_Asker.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra tidtakingen'); return r.arrayBuffer(); }),
-        fetch('demo/2026-11-29_ride.fit').then((r) => { if (!r.ok) throw new Error('Fant ikke eksempelfil fra sykkelcomputer'); return r.arrayBuffer(); }),
-      ]);
-      // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), hjulsensor, puls og lap-trykk
-      await loadTimingFile(v, '2026-11-29_Asker.fit');
-      chainring = 60; cog = 15; circMm = 2095;
-      let r = parseRideFit(k, 'Økt 2026-11-29 14:58.fit');
-      if (!r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
+      const [inp] = await Promise.all([read(), progressTo(0.3, 450)]);
+      loading.sub = `Tidtaking: ${inp.timing.name}`;
+      await nextFrame();
+      const t = typeof inp.timing.data === 'string' ? parseVinkCsv(inp.timing.data, inp.timing.name) : parseVinkFit(inp.timing.data, inp.timing.name);
+      await progressTo(0.42, 250);
+      let r: Ride | null = null;
+      if (inp.ride) {
+        loading.sub = `Sykkelcomputer: ${inp.ride.name}`;
+        await nextFrame();
+        if (isVinkFit(inp.ride.data)) throw new Error('Fila fra sykkelcomputeren ser ut som en VinkSite-fil.');
+        r = parseRideFit(inp.ride.data, inp.ride.name);
+        if (inp.demo && !r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
+      }
+      await progressTo(0.5, 250);
+      loading.label = 'Analyserer';
+      loading.sub = r ? 'Synkroniserer med tidtakingen' : 'Rundetider';
+      await nextFrame();
+      timing = t;
       rawRide = r;
+      align = null;
+      selectBlock(0);
       runAlign();
-    } catch (err) { error = String(err); }
+      await progressTo(0.65, 300);
+      loading.sub = 'Finner intervaller og F200';
+      await nextFrame();
+      void detection; void intervals;
+      await progressTo(0.8, 300);
+      if (r) {
+        loading.sub = 'Sammenligner med perfekt utførelse';
+        await nextFrame();
+        void f200s;
+      }
+      await progressTo(1, 350);
+      loading.sub = 'Ferdig';
+      await new Promise((res) => setTimeout(res, reduceMotion ? 0 : 250));
+      loading = null;
+      nav('#/funnet');
+    } catch (err) {
+      loading = null;
+      error = String(err instanceof Error ? err.message : err);
+      nav('#/');
+    }
+  }
+  function analyzeFiles(tf: File, rf: File | null) {
+    analyze(async () => ({
+      timing: { data: tf.name.toLowerCase().endsWith('.csv') ? await tf.text() : await tf.arrayBuffer(), name: tf.name },
+      ride: rf ? { data: await rf.arrayBuffer(), name: rf.name } : null,
+    }));
+  }
+  function loadTestData() {
+    // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), hjulsensor, puls og lap-trykk
+    chainring = 60; cog = 15; circMm = 2095;
+    analyze(async () => {
+      const get = (u: string, what: string) => fetch(u).then((r) => { if (!r.ok) throw new Error(`Fant ikke eksempelfil fra ${what}`); return r.arrayBuffer(); });
+      const [v, k] = await Promise.all([get('demo/2026-11-29_Asker.fit', 'tidtakingen'), get('demo/2026-11-29_ride.fit', 'sykkelcomputer')]);
+      return { timing: { data: v, name: '2026-11-29_Asker.fit' }, ride: { data: k, name: 'Økt 2026-11-29 14:58.fit' }, demo: true };
+    });
   }
 
   function selectBlock(i: number) {
@@ -349,8 +412,26 @@
     windowLaps = LAP_CHOICES.find((n) => n >= need) ?? 0;
     winLap = first;
     cursor = s.t0;
-    tab = 'analysis';
   }
+  /** Spill av et segment på banen (starter avspillingen). */
+  function play(s: Segment) {
+    playFrom = location.hash || '#/funnet';
+    goTo(s);
+    nav(`#/spill/${s.block}`);
+    settle().then(() => { if (!playing) togglePlay(); });
+  }
+  /** Åpne en hel bolk i avspilleren. */
+  function playBlock(i: number) {
+    playFrom = location.hash || '#/funnet';
+    selectBlock(i);
+    windowLaps = 5;
+    nav(`#/spill/${i}`);
+  }
+  // Avspilleren åpnet fra en lenke: velg bolken i adressen. Stopp avspillingen når avspilleren lukkes.
+  $effect(() => {
+    if (screen.name === 'play' && timing?.blocks[screen.block] && screen.block !== untrack(() => blockIdx)) selectBlock(screen.block);
+    if (screen.name !== 'play') untrack(() => { playing = false; });
+  });
   function nudgeOffset(ms: number) { offsetMs += ms; }
 
   // Avspilling
@@ -374,7 +455,7 @@
   }
   function onKey(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement).tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || !view) return;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON' || !view || screen.name !== 'play') return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     const step = e.shiftKey ? 5 : 0.5;
     if (e.code === 'ArrowRight') { cursor = Math.min(view.t1, cursor + step); playing = false; }
@@ -413,375 +494,474 @@
   const sign = (ms: number) => `${ms >= 0 ? '+' : '−'}${Math.abs(ms / 1000).toFixed(1)}`;
   const w = (x: number | null | undefined) => (x == null ? '–' : Math.round(x).toString());
   const blockTypes = (i: number) => [...new Set(efforts.filter((s) => s.block === i).map((s) => s.type))];
+  const dayName = $derived(timing?.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Oslo' }) : '');
+  const sprints = $derived(efforts.filter((s) => s.type === 'sprint'));
+  const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
+  const curInterval = $derived(screen.name === 'interval' ? intervals?.rows.find((x) => x.segment.id === screen.id) ?? null : null);
+  const barTitle = $derived(
+    screen.name === 'found' ? 'Funnet i økta'
+    : screen.name === 'f200' ? (curF200 ? segmentLabel(curF200.segment) : 'F200')
+    : screen.name === 'interval' ? (curInterval ? segmentLabel(curInterval.segment) : 'Intervall')
+    : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
+    : screen.name === 'settings' ? 'Innstillinger' : '',
+  );
+  const barSub = $derived(
+    screen.name === 'f200' && curF200 ? fmtClock(timing!.blocks[curF200.segment.block].startMs + curF200.segment.t0 * 1000)
+    : screen.name === 'found' ? dayName : '',
+  );
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-<div class="app">
-  <header>
-    <h1>Baneanalyse Asker</h1>
-    <div class="files">
-      <label class="file">Tidtaking (VinkSite CSV/FIT)<input type="file" accept=".csv,.fit" onchange={onTiming} /></label>
-      <label class="file">Sykkelcomputer (FIT)<input type="file" accept=".fit" onchange={onRide} /></label>
-      <button onclick={loadTestData}>Prøv med eksempeldata (29.11)</button>
-      {#if timing && detection}<button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>{/if}
-    </div>
-    <div class="status">
-      {#if timing}<span>{timing.name}: {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</span>{/if}
-      {#if rawRide}
-        <span>{rawRide.name}:
-          {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'},
-          {rawRide.lapPresses.length} lap-trykk{ride?.hrSimulated ? ', puls simulert' : ''}</span>
-      {/if}
-      {#if reportNote}<span>{reportNote}</span>{/if}
-      {#if error}<span class="err">{error}</span>{/if}
-    </div>
+{#if loading}
+  <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
+{:else if screen.name === 'home'}
+  <Home onanalyze={analyzeFiles} ontest={loadTestData} {error} oncontinue={timing ? () => nav('#/funnet') : null} />
+{:else if timing && view && block && detection}
+  <header class="bar">
+    <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
+    <button class="brand" onclick={() => nav('#/funnet')} aria-label="Til oversikten"><img src={logo} alt="Track Performance" width="1100" height="271" /></button>
+    <div class="title"><b>{barTitle}</b>{#if barSub}<small>{barSub}</small>{/if}</div>
+    <button class="icon" onclick={downloadReport} aria-label="Last ned rapport" title="Rapport (Markdown) for å dele med Claude">⤓</button>
+    <button class="icon" class:on={screen.name === 'settings'} onclick={() => nav('#/innstillinger')} aria-label="Innstillinger" title="Justering og utstyr">⚙</button>
   </header>
+  {#if reportNote}<p class="toast" role="status">{reportNote}</p>{/if}
 
-  {#if timing && view && block && detection}
-    {#if bannerOpen && efforts.length}
-      <div class="found" role="status">
-        <span><b>Funnet:</b> {detection.summary}</span>
-        <div class="chips">
-          {#each efforts as s (s.id)}
-            <button class="chip {s.type}" class:best={s.id === bestF200} onclick={() => goTo(s)} title={s.id === bestF200 ? 'Best utførte F200' : undefined}>
-              {s.id === bestF200 ? '★ ' : ''}{segmentLabel(s)}
-              <small>{s.type === 'f200' ? `${fmtLap(timing.blocks[s.block].lapTimes[s.flyingLap!])} s` : fmtTime(s.t1 - s.t0)}</small>
-            </button>
-          {/each}
-        </div>
-        <button class="close" onclick={() => (bannerOpen = false)} aria-label="Skjul">×</button>
-      </div>
-    {/if}
+  {#key screenKey}
+    <main class="screen {screen.name}" in:fly={{ y: 12, duration: dur }}>
+      {#if screen.name === 'found'}
+        <p class="lead">{detection.summary}</p>
+        <p class="meta">{timing.blocks.length} {timing.blocks.length === 1 ? 'bolk' : 'bolker'}, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder{rawRide ? ` · ${rawRide.name}` : ' · uten sykkelcomputer'}</p>
 
-    <div class="blocks" role="tablist" aria-label="Bolker">
-      {#each timing.blocks as b, i}
-        <button role="tab" aria-selected={i === blockIdx} class:sel={i === blockIdx} onclick={() => selectBlock(i)}>
-          <span>{fmtClock(b.startMs)}</span>
-          <small>{b.lapTimes.length} r{#each blockTypes(i) as t}<i class="dot {t}" title={TYPE_LABEL[t]}></i>{/each}</small>
-        </button>
-      {/each}
-    </div>
+        {#if f200s.length}
+          <section class="group">
+            <h2><i class="dot f200"></i>F200 <small>{f200s.length}</small></h2>
+            <div class="cards">
+              {#each f200s as r (r.segment.id)}
+                <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
+                  <span class="ct">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<em class="star">★ Best utført</em>{/if}</span>
+                  <span class="big">{fmtLap(r.lapTime)}<small> s</small></span>
+                  <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av perfekt` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
+                  {#if r.headline[0] ?? r.missing[0]}<small class="desc">{r.headline[0] ?? r.missing[0]}</small>{/if}
+                  <span class="go" aria-hidden="true">›</span>
+                </button>
+              {/each}
+            </div>
+            {#if f200s.length > 1}
+              <details class="cmp">
+                <summary>Sammenlign F200</summary>
+                <div class="tw">
+                  <table>
+                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>Tømt på 200</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th>Fall</th></tr></thead>
+                    <tbody>
+                      {#each f200s as r (r.segment.id)}
+                        <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
+                          <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}</td>
+                          <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
+                          <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
+                          <td>{r.capacityPct !== null ? `${Math.round(r.capacityPct)} %` : '–'}</td>
+                          <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
+                          <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
+                          <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>
+                          <td>{r.ideal ? r.ideal.targetKmh.toFixed(1) : r.entryKmh?.toFixed(1) ?? '–'}</td>
+                          <td>{r.dropPct !== null ? `−${r.dropPct.toFixed(1)} %` : '–'}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+                <p class="muted">★ = best utført (høyest poeng mot perfekt utførelse). Raskeste tid er i fet skrift.</p>
+              </details>
+            {/if}
+          </section>
+        {/if}
 
-    <main class="stage">
-      <div class="left">
-        <div class="trackbox">
-          <div class="toolbar" role="group" aria-label="Visning">
-            <button class:sel={!mode3d} aria-pressed={!mode3d} onclick={() => (mode3d = false)}>2D</button>
-            <button class:sel={mode3d} aria-pressed={mode3d} onclick={() => (mode3d = true)}>3D</button>
-            <span class="sep"></span>
-            <span class="muted">{laterals ? 'Høyde i banen fra distanse per runde' : 'Last inn FIT fra sykkelcomputeren for høyde i banen'}</span>
+        {#if intervals}
+          <section class="group">
+            <h2><i class="dot interval"></i>Intervaller <small>{intervals.rows.length}</small></h2>
+            <div class="cards">
+              {#each intervals.rows as x (x.segment.id)}
+                <button class="card interval" onclick={() => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`)}>
+                  <span class="ct">{segmentLabel(x.segment)}</span>
+                  <span class="big">{fmtTime(x.duration)}</span>
+                  <span class="sub">{x.avgW !== null ? `${Math.round(x.avgW)} W · ` : ''}{x.kmh.toFixed(1)} km/t · {x.laps} runder</span>
+                  <span class="go" aria-hidden="true">›</span>
+                </button>
+              {/each}
+            </div>
+          </section>
+        {/if}
+
+        <section class="group">
+          <h2><i class="dot other"></i>Annet</h2>
+          <div class="cards">
+            {#each sprints as s (s.id)}
+              <button class="card sprint" onclick={() => play(s)}>
+                <span class="ct">{segmentLabel(s)}</span>
+                <span class="big">{fmtTime(s.t1 - s.t0)}</span>
+                <span class="sub">Spill av på banen</span>
+                <span class="go" aria-hidden="true">▶</span>
+              </button>
+            {/each}
+            {#each timing.blocks as b, i}
+              <button class="card block" onclick={() => playBlock(i)}>
+                <span class="ct">Bolk {i + 1} · {fmtClock(b.startMs)}</span>
+                <span class="big">{b.lapTimes.length}<small> runder</small></span>
+                <span class="sub">{blockTypes(i).length ? blockTypes(i).map((t) => TYPE_LABEL[t]).join(', ') : 'Rolig kjøring'}{#each blockTypes(i) as t}<i class="dot {t}"></i>{/each}</span>
+                <span class="go" aria-hidden="true">▶</span>
+              </button>
+            {/each}
           </div>
-          <div class="trackwrap">
-            {#if mode3d}
-              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
-            {:else}
-              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
-            {/if}
-            {#if wbalView}
-              <div class="battery">
-                <Battery title={idealBat ? 'Deg' : ''} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
-                {#if idealBat}<Battery title="Perfekt" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
+        </section>
+        {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
+
+      {:else if screen.name === 'f200'}
+        {#if curF200}
+          <F200Detail report={curF200} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
+        {:else}
+          <p class="muted">Fant ikke denne F200 i økta.</p>
+        {/if}
+
+      {:else if screen.name === 'interval'}
+        {#if curInterval && intervals}
+          {@const x = curInterval}
+          <div class="ihero">
+            <div class="time"><b>{fmtTime(x.duration)}</b></div>
+            <button class="btn-primary playbtn" onclick={() => play(x.segment)}><span aria-hidden="true">▶</span> Spill av på banen</button>
+          </div>
+          <div class="kpis">
+            {#if x.avgW !== null}<div><span>Snittwatt</span><b>{Math.round(x.avgW)}</b><small>W</small></div>{/if}
+            <div><span>Snittfart</span><b>{x.kmh.toFixed(1)}</b><small>km/t</small></div>
+            <div><span>Runder</span><b>{x.laps}</b></div>
+            <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>% variasjon i rundetid</small></div>
+            <div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>
+            {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
+            {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
+          </div>
+          <IntervalPanel report={intervals} onjump={play} />
+        {:else}
+          <p class="muted">Fant ikke dette intervallet i økta.</p>
+        {/if}
+
+      {:else if screen.name === 'play'}
+        <div class="player">
+          <div class="trackbox">
+            <div class="toolbar" role="group" aria-label="Visning">
+              <div class="seg">
+                <button class:sel={!mode3d} aria-pressed={!mode3d} onclick={() => (mode3d = false)}>2D</button>
+                <button class:sel={mode3d} aria-pressed={mode3d} onclick={() => (mode3d = true)}>3D</button>
               </div>
-            {/if}
-            {#if card}
-              <div class="card" aria-live="polite">
-                {#if card.kind === 'live'}
-                  <b>{card.title}</b><span class="big">{card.time.toFixed(1)} s</span>
-                {:else if card.kind === 'f200'}
-                  <b>{card.title}</b>
-                  <div class="cardrow">
-                    <div><span>Tid</span><strong>{fmtLap(card.r.lapTime)}</strong></div>
-                    <div><span>Maks</span><strong>{w(card.r.maxW)} W</strong></div>
-                    <div><span>Snitt</span><strong>{w(card.r.avgW)} W</strong></div>
-                    <div><span>Fart</span><strong>{card.r.kmh.toFixed(1)}</strong></div>
-                  </div>
-                  {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av perfekt{card.r.ideal ? ` · perfekt hopp ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
-                  {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start, i {card.r.accelPlace}</small>{/if}
-                {:else}
-                  <b>{card.title}</b>
-                  <div class="cardrow">
-                    <div><span>Tid</span><strong>{fmtTime(card.row.duration)}</strong></div>
-                    <div><span>Snitt</span><strong>{w(card.row.avgW)} W</strong></div>
-                    <div><span>Fart</span><strong>{card.row.kmh.toFixed(1)}</strong></div>
-                    <div><span>Fall</span><strong>{card.row.fadeKmh.toFixed(1)} %</strong></div>
-                  </div>
+              {#if timing.blocks.length > 1}
+                <select value={blockIdx} onchange={(e) => { const i = Number((e.currentTarget as HTMLSelectElement).value); selectBlock(i); history.replaceState(null, '', `#/spill/${i}`); route = { name: 'play', block: i }; }} aria-label="Bolk">
+                  {#each timing.blocks as b, i}<option value={i}>Bolk {i + 1} · {fmtClock(b.startMs)} · {b.lapTimes.length} r</option>{/each}
+                </select>
+              {/if}
+            </div>
+            <div class="trackwrap">
+              {#if mode3d}
+                <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
+              {:else}
+                <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
+              {/if}
+              {#if wbalView}
+                <div class="battery">
+                  <Battery title={idealBat ? 'Deg' : ''} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
+                  {#if idealBat}<Battery title="Perfekt" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
+                </div>
+              {/if}
+              {#if card}
+                <div class="tcard" aria-live="polite">
+                  {#if card.kind === 'live'}
+                    <b>{card.title}</b><span class="big">{card.time.toFixed(1)} s</span>
+                  {:else if card.kind === 'f200'}
+                    <b>{card.title}</b>
+                    <div class="cardrow">
+                      <div><span>Tid</span><strong>{fmtLap(card.r.lapTime)}</strong></div>
+                      <div><span>Maks</span><strong>{w(card.r.maxW)} W</strong></div>
+                      <div><span>Snitt</span><strong>{w(card.r.avgW)} W</strong></div>
+                      <div><span>Fart</span><strong>{card.r.kmh.toFixed(1)}</strong></div>
+                    </div>
+                    {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av perfekt{card.r.ideal ? ` · perfekt hopp ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
+                    {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start, i {card.r.accelPlace}</small>{/if}
+                  {:else}
+                    <b>{card.title}</b>
+                    <div class="cardrow">
+                      <div><span>Tid</span><strong>{fmtTime(card.row.duration)}</strong></div>
+                      <div><span>Snitt</span><strong>{w(card.row.avgW)} W</strong></div>
+                      <div><span>Fart</span><strong>{card.row.kmh.toFixed(1)}</strong></div>
+                      <div><span>Fall</span><strong>{card.row.fadeKmh.toFixed(1)} %</strong></div>
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+            <dl class="now">
+              <div><dt>Runde</dt><dd>{pos?.lap ?? '–'}<small> / {block.lapTimes.length}</small></dd></div>
+              <div><dt>Posisjon</dt><dd>{pos?.lap != null ? pos.meters.toFixed(0) : '–'}<small> m</small></dd></div>
+              <div><dt>Tid i runden</dt><dd>{pos?.lapTime != null ? pos.lapTime.toFixed(1) : '–'}<small> s</small></dd></div>
+              <div><dt>Fart</dt><dd>{speedNow != null ? speedNow.toFixed(1) : '–'}<small> km/t</small></dd></div>
+            </dl>
+            {#if trail.length}
+              <div class="wlegend">
+                <span>Watt</span><span class="ramp" style:background={wattGradient}></span><span class="ends">0–{Math.round(ridePmax ?? 0)} W</span>
+                {#if marks}
+                  <span class="mk"><i class="m5"></i>beste 5 s{marks.best5 ? ` ${Math.round(marks.best5.w)} W` : ''} (innenfor svart)</span>
+                  <span class="mk"><i class="m10"></i>beste 10 s{marks.best10 ? ` ${Math.round(marks.best10.w)} W` : ''} (utenfor)</span>
+                  <span class="mk"><b class="star">★</b>toppwatt{marks.peak ? ` ${Math.round(marks.peak.w)} W` : ''}</span>
                 {/if}
               </div>
             {/if}
+            {#if !laterals}<p class="muted">Last inn FIT fra sykkelcomputeren for høyde i banen.</p>{/if}
           </div>
-          {#if trail.length}
-            <div class="wlegend">
-              <span>Watt</span><span class="ramp" style:background={wattGradient}></span><span class="ends">0–{Math.round(ridePmax ?? 0)} W</span>
-              {#if marks}
-                <span class="mk"><i class="m5"></i>beste 5 s{marks.best5 ? ` ${Math.round(marks.best5.w)} W` : ''} (innenfor svart)</span>
-                <span class="mk"><i class="m10"></i>beste 10 s{marks.best10 ? ` ${Math.round(marks.best10.w)} W` : ''} (utenfor)</span>
-                <span class="mk"><b class="star">★</b>toppwatt{marks.peak ? ` ${Math.round(marks.peak.w)} W` : ''}</span>
-              {/if}
-            </div>
-          {/if}
-          <dl class="now">
-            <div><dt>Runde</dt><dd>{pos?.lap ?? '–'}<small> / {block.lapTimes.length}</small></dd></div>
-            <div><dt>Posisjon</dt><dd>{pos?.lap != null ? pos.meters.toFixed(0) : '–'}<small> m</small></dd></div>
-            <div><dt>Tid i runden</dt><dd>{pos?.lapTime != null ? pos.lapTime.toFixed(1) : '–'}<small> s</small></dd></div>
-            <div><dt>Fart</dt><dd>{speedNow != null ? speedNow.toFixed(1) : '–'}<small> km/t</small></dd></div>
-          </dl>
-        </div>
-      </div>
 
-      <div class="charts">
-        <div class="transport">
-          <button class="play" onclick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'}>{playing ? '❚❚' : '▶'}</button>
-          <select bind:value={rate} aria-label="Avspillingsfart">
-            {#each [0.25, 0.5, 1, 2, 4, 8] as r}<option value={r}>{r}×</option>{/each}
-          </select>
-          <input type="range" min={view.t0} max={view.t1} step="0.05" bind:value={cursor} oninput={scrub} aria-label="Tidspunkt" />
-          <span class="t">{fmtTime(cursor)} / {fmtTime(view.t1)}</span>
-          <select bind:value={windowLaps} aria-label="Runder i grafene">
-            {#each LAP_CHOICES as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
-            <option value={0}>Alle runder</option>
-          </select>
-        </div>
-        <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={150} />
-        <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={140} />
-        <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={90} />
-        {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={80} />{/if}
-        <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={95} showAxis />
-      </div>
-    </main>
+          <div class="transport">
+            <button class="pp" class:on={playing} onclick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'}>{playing ? '❚❚' : '▶'}</button>
+            <input type="range" min={view.t0} max={view.t1} step="0.05" bind:value={cursor} oninput={scrub} aria-label="Tidspunkt" />
+            <span class="t">{fmtTime(cursor)}<small> / {fmtTime(view.t1)}</small></span>
+            <select bind:value={rate} aria-label="Avspillingsfart">
+              {#each [0.25, 0.5, 1, 2, 4, 8] as r}<option value={r}>{r}×</option>{/each}
+            </select>
+            <select bind:value={windowLaps} aria-label="Runder i grafene">
+              {#each LAP_CHOICES as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
+              <option value={0}>Alle runder</option>
+            </select>
+          </div>
 
-    <div class="tabs" role="tablist" aria-label="Detaljer">
-      <button role="tab" aria-selected={tab === 'analysis'} class:sel={tab === 'analysis'} onclick={() => (tab = 'analysis')}>Analyse</button>
-      <button role="tab" aria-selected={tab === 'laps'} class:sel={tab === 'laps'} onclick={() => (tab = 'laps')}>Runder</button>
-      <button role="tab" aria-selected={tab === 'settings'} class:sel={tab === 'settings'} onclick={() => (tab = 'settings')}>Justering og utstyr</button>
-    </div>
+          <div class="charts">
+            <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={150} />
+            <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={140} />
+            <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={90} />
+            {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={80} />{/if}
+            <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={95} showAxis />
+          </div>
 
-    {#if tab === 'analysis'}
-      <section class="analysis">
-        {#if !efforts.length}<p class="muted">Ingen harde drag funnet. Økta ser ut som rolig kjøring.</p>{/if}
-        {#if f200s.length > 1}
-          <section class="cmp">
-            <h3>F200 sammenlignet</h3>
-            <div class="tw">
+          <details class="laps">
+            <summary>Rundetider i bolken ({block.lapTimes.length})</summary>
+            <div class="lapscroll">
               <table>
-                <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>Tømt på 200</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th>Fall</th></tr></thead>
+                <thead><tr><th>#</th><th>Rundetid</th><th>km/t</th>{#if lapExtra}<th title="Ekstra distanse i forhold til svart strek">+m</th>{/if}<th>Segment</th></tr></thead>
                 <tbody>
-                  {#each f200s as r (r.segment.id)}
-                    <tr class:bestrow={r.segment.id === bestF200} onclick={() => goTo(r.segment)}>
-                      <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}</td>
-                      <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
-                      <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
-                      <td>{r.capacityPct !== null ? `${Math.round(r.capacityPct)} %` : '–'}</td>
-                      <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
-                      <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
-                      <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>
-                      <td>{r.ideal ? r.ideal.targetKmh.toFixed(1) : r.entryKmh?.toFixed(1) ?? '–'}</td>
-                      <td>{r.dropPct !== null ? `−${r.dropPct.toFixed(1)} %` : '–'}</td>
+                  {#each block.lapTimes as lt, i}
+                    {@const seg = detection.segments.find((s) => s.block === blockIdx && s.type !== 'sprint' && i >= s.lapFrom && i <= s.lapTo)}
+                    <tr class:cur={pos?.lap === i + 1} class:slow={block.slowLaps[i]} onclick={() => jumpToLap(i)}>
+                      <td>{i + 1}</td><td>{fmtLap(lt)}</td><td>{((track.length / lt) * 3.6).toFixed(1)}</td>
+                      {#if lapExtra}<td class="extra">{lapExtra[i] >= 0 ? '+' : '−'}{Math.abs(lapExtra[i]).toFixed(1)}</td>{/if}
+                      <td class="segc">{seg ? segmentLabel(seg) : ''}</td>
                     </tr>
                   {/each}
                 </tbody>
               </table>
             </div>
-            <p class="muted">★ = best utført (høyest poeng mot perfekt utførelse). Raskeste tid er i fet skrift. Trykk på en rad for å spille av.</p>
-          </section>
-        {/if}
-        {#if f200s.length}
-          {@const cur = openF200 ? f200s.find((x) => x.segment.id === openF200) ?? null : null}
-          {#if cur}
-            {#key cur.segment.id}
-              <div in:fly={{ y: 14, duration: dur }} out:fade={{ duration: 0 }}>
-                <button class="back" onclick={() => openDetail(null)}>← Alle F200</button>
-                <F200Panel report={cur} best={cur.segment.id === bestF200} fastest={cur.segment.id === fastestF200} title="{segmentLabel(cur.segment)} · {fmtClock(timing.blocks[cur.segment.block].startMs + cur.segment.t0 * 1000)}" onjump={() => goTo(cur.segment)} />
-              </div>
-            {/key}
-          {:else}
-            <div class="f200cards" in:fade={{ duration: dur }}>
-              {#each f200s as r (r.segment.id)}
-                <button class="f200card" class:bestrow={r.segment.id === bestF200} onclick={() => { openDetail(r.segment.id); goTo(r.segment); }}>
-                  <b>{segmentLabel(r.segment)}</b>
-                  <span class="t">{fmtLap(r.lapTime)} s{r.scoreTotal !== null ? ` · ${r.scoreTotal} %` : ''}</span>
-                  <small>{r.headline[0] ?? r.missing[0] ?? ''}</small>
-                  <i class="go" aria-hidden="true">Detaljer →</i>
-                </button>
-              {/each}
-            </div>
-          {/if}
-        {/if}
-        {#if intervals}<IntervalPanel report={intervals} onjump={goTo} />{/if}
-        {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
-      </section>
-    {:else if tab === 'laps'}
-      <div class="laps">
-        <table>
-          <thead><tr><th>#</th><th>Rundetid</th><th>km/t</th>{#if lapExtra}<th title="Ekstra distanse i forhold til svart strek">+m</th>{/if}<th>Segment</th></tr></thead>
-          <tbody>
-            {#each block.lapTimes as lt, i}
-              {@const seg = detection.segments.find((s) => s.block === blockIdx && s.type !== 'sprint' && i >= s.lapFrom && i <= s.lapTo)}
-              <tr class:cur={pos?.lap === i + 1} class:slow={block.slowLaps[i]} onclick={() => jumpToLap(i)}>
-                <td>{i + 1}</td><td>{fmtLap(lt)}</td><td>{((track.length / lt) * 3.6).toFixed(1)}</td>
-                {#if lapExtra}<td class="extra">{lapExtra[i] >= 0 ? '+' : '−'}{Math.abs(lapExtra[i]).toFixed(1)}</td>{/if}
-                <td class="seg">{seg ? segmentLabel(seg) : ''}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {:else}
-      <section class="settings">
-        {#if rawRide}
-          <div class="row">
-            <span><b>Tidsforskyvning sykkelcomputer</b> {sign(offsetMs)} s</span>
-            <button onclick={() => nudgeOffset(-100)} aria-label="Forskyv −0,1 s">−0,1</button>
-            <button onclick={() => nudgeOffset(100)} aria-label="Forskyv +0,1 s">+0,1</button>
-            <button onclick={runAlign}>Auto</button>
-            {#if align}<span class="muted">{alignNote}. Sannsynlig {sign(align.rangeMs[0])} til {sign(align.rangeMs[1])} s.</span>
-            {:else if alignNote}<span class="muted">{alignNote}</span>{/if}
-          </div>
-          {#if gears}
+          </details>
+          <p class="hint">Mellomrom spiller av og pauser. Piltastene flytter 0,5 s, med Shift 5 s. Dra i grafene for å flytte.</p>
+        </div>
+
+      {:else if screen.name === 'settings'}
+        <section class="settings">
+          <div class="files">
+            <span><b>Tidtaking</b> {timing.name}: {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</span>
+            {#if rawRide}
+              <span><b>Sykkelcomputer</b> {rawRide.name}: {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}, {rawRide.lapPresses.length} lap-trykk{ride?.hrSimulated ? ', puls simulert' : ''}</span>
+            {/if}
             <div class="row">
-              <span><b>Fastnav</b> klinge</span><input type="number" min="30" max="70" bind:value={chainring} aria-label="Klinge" />
-              <span>omkrets</span><input type="number" min="2000" max="2200" bind:value={circMm} aria-label="Hjulomkrets mm" /><span>mm</span>
-              <span class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</span>
+              <button class="btn-primary" onclick={() => nav('#/')}>Ny analyse</button>
+              <button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>
             </div>
-            <div class="row gears">
-              {#each gears as g}
-                {@const c = cogOf(g.mpr)}
-                <span><b>Bolk {g.index + 1}</b> {g.mpr.toFixed(3)} m/omdr., {gearInches(g.mpr).toFixed(1)} gear inches ≈ {chainring}/{Math.round(c)} <small class="muted">(effektiv omkrets {Math.round((g.mpr * Math.round(c) / chainring) * 1000)} mm, fra {g.source})</small></span>
-              {/each}
+          </div>
+          {#if rawRide}
+            <h3>Synkronisering</h3>
+            <div class="row">
+              <span><b>Tidsforskyvning sykkelcomputer</b> {sign(offsetMs)} s</span>
+              <button onclick={() => nudgeOffset(-100)} aria-label="Forskyv −0,1 s">−0,1</button>
+              <button onclick={() => nudgeOffset(100)} aria-label="Forskyv +0,1 s">+0,1</button>
+              <button onclick={runAlign}>Auto</button>
             </div>
+            {#if align}<p class="muted">{alignNote}. Sannsynlig {sign(align.rangeMs[0])} til {sign(align.rangeMs[1])} s.</p>
+            {:else if alignNote}<p class="muted">{alignNote}</p>{/if}
+            {#if gears}
+              <h3>Utstyr</h3>
+              <div class="row">
+                <span><b>Fastnav</b> klinge</span><input type="number" min="30" max="70" bind:value={chainring} aria-label="Klinge" />
+                <span>omkrets</span><input type="number" min="2000" max="2200" bind:value={circMm} aria-label="Hjulomkrets mm" /><span>mm</span>
+              </div>
+              <p class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</p>
+              <div class="gears">
+                {#each gears as g}
+                  {@const c = cogOf(g.mpr)}
+                  <span><b>Bolk {g.index + 1}</b> {g.mpr.toFixed(3)} m/omdr., {gearInches(g.mpr).toFixed(1)} gear inches ≈ {chainring}/{Math.round(c)} <small class="muted">(effektiv omkrets {Math.round((g.mpr * Math.round(c) / chainring) * 1000)} mm, fra {g.source})</small></span>
+                {/each}
+              </div>
+            {/if}
+            <h3>Rytter</h3>
+            <div class="row">
+              <span><b>Vekt</b> rytter</span><input type="number" min="30" max="150" step="0.5" bind:value={riderKg} aria-label="Rytter kg" /><span>kg, sykkel</span>
+              <input type="number" min="4" max="20" step="0.1" bind:value={bikeKg} aria-label="Sykkel kg" /><span>kg = {(riderKg + bikeKg).toFixed(1)} kg</span>
+            </div>
+            <p class="muted">Brukes til bevegelsesenergi (fart lagret ved startstreken).</p>
+            <div class="row">
+              <span><b>W′ (anaerob kapasitet)</b></span>
+              <input type="number" min="5" max="60" step="0.5" value={wSizeKj} onchange={(e) => { const v = Number((e.currentTarget as HTMLInputElement).value); wSizeSet = v > 0 ? v : null; }} aria-label="W′ kJ" /><span>kJ</span>
+              {#if wSizeSet !== null}<button onclick={() => (wSizeSet = null)}>Anslå</button>{/if}
+            </div>
+            <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</p>
+            {#if cadFit}
+              <div class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span></div>
+              <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for perfekt F200, så tyngre gir og lav kadens gir lavere sprintwatt. Beste kadens kan bestemmes når økta har maksinnsatser både ved lav (ca 60–80) og høy kadens (over 120 rpm).</p>
+            {/if}
+            <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span></div>
+            <p class="muted">{ride?.ftp ? 'Fra FIT-fila' : 'Anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</p>
+          {:else}
+            <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>
           {/if}
-          <div class="row">
-            <span><b>Vekt</b> rytter</span><input type="number" min="30" max="150" step="0.5" bind:value={riderKg} aria-label="Rytter kg" /><span>kg, sykkel</span>
-            <input type="number" min="4" max="20" step="0.1" bind:value={bikeKg} aria-label="Sykkel kg" /><span>kg = {(riderKg + bikeKg).toFixed(1)} kg</span>
-            <span class="muted">Brukes til bevegelsesenergi (fart lagret ved startstreken).</span>
-          </div>
-          <div class="row">
-            <span><b>W′ (anaerob kapasitet)</b></span>
-            <input type="number" min="5" max="60" step="0.5" value={wSizeKj} onchange={(e) => { const v = Number((e.currentTarget as HTMLInputElement).value); wSizeSet = v > 0 ? v : null; }} aria-label="W′ kJ" /><span>kJ</span>
-            {#if wSizeSet !== null}<button onclick={() => (wSizeSet = null)}>Anslå</button>{/if}
-            <span class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</span>
-          </div>
-          {#if cadFit}
-            <div class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span>
-              <span class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for perfekt F200, så tyngre gir og lav kadens gir lavere sprintwatt. Beste kadens kan bestemmes når økta har maksinnsatser både ved lav (ca 60–80) og høy kadens (over 120 rpm).</span></div>
-          {/if}
-          <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span><span class="muted">{ride?.ftp ? 'fra FIT-fila' : 'anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</span></div>
-        {:else}
-          <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>
-        {/if}
-      </section>
-    {/if}
-    <p class="hint">Mellomrom spiller av og pauser. Piltastene flytter 0,5 s, med Shift 5 s. Dra i grafene for å flytte.</p>
-  {:else}
-    <p class="empty">Last inn tidtaking fra VinkSite (CSV eller FIT), og eventuelt FIT-fila fra sykkelcomputeren. Eller trykk «Prøv med eksempeldata». Dine egne filer leses bare på denne enheten og sendes ikke noe sted.</p>
-  {/if}
-</div>
+        </section>
+      {/if}
+    </main>
+  {/key}
+{/if}
 
 <style>
-  .app { max-width: 1500px; margin: 0 auto; padding: 12px 16px 24px; }
-  header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; }
-  h1 { font-size: 17px; margin: 0; }
-  .files { display: flex; flex-wrap: wrap; gap: 8px; }
-  .file { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 8px; border: 1px solid var(--grid-strong); border-radius: 6px; cursor: pointer; }
-  .file input { max-width: 180px; font-size: 12px; }
-  .status { display: flex; gap: 4px 14px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; }
-  .err { color: var(--status-critical); }
+  /* Appbar: svart med logoen og de tre stripene */
+  .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 8px max(6px, env(safe-area-inset-left, 0px));
+    min-height: var(--bar-h); box-sizing: border-box; background: var(--brand-ink); color: var(--brand-cream); }
+  .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 4px; background: var(--stripes); }
+  .bar .icon { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; font-size: 20px; border: 0; border-radius: 10px; background: transparent; color: var(--brand-cream); }
+  .bar .icon:hover, .bar .icon.on { background: #222; }
+  .bar .back { font-size: 30px; line-height: 1; padding-bottom: 4px; }
+  .brand { flex: none; border: 0; background: none; padding: 0; display: flex; }
+  .brand:hover { background: none; }
+  .brand img { height: 26px; width: auto; display: block; }
+  .title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; padding-left: 6px; }
+  .title b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title small { font-size: 12px; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 20; margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--brand-ink); color: var(--brand-cream); font-size: 13px; }
+
+  .screen { max-width: 1400px; margin: 0 auto; padding: 20px 16px calc(32px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
+  .screen.interval, .screen.settings { max-width: 1240px; }
+  .screen.f200 { max-width: 1680px; }
   .muted { color: var(--text-secondary); font-size: 13px; }
 
-  .found { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--highlight); font-size: 13px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
-  .chip { display: inline-flex; gap: 6px; align-items: baseline; border-left: 4px solid var(--series-1); }
-  .chip.f200 { border-left-color: var(--series-2); }
-  .chip.best { box-shadow: inset 0 0 0 1px var(--series-1); font-weight: 600; }
-  .cmp { grid-column: 1 / -1; border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
-  .back { margin: 4px 0 8px; }
-  .f200cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-  .f200card { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--grid); background: var(--surface-1); transition: transform 0.15s ease, box-shadow 0.15s ease; }
-  .f200card:hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); }
-  .f200card.bestrow { border-color: var(--series-1); }
-  .f200card .t { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .f200card small { color: var(--text-secondary); line-height: 1.35; }
-  .f200card .go { margin-top: auto; font-style: normal; color: var(--series-1); font-size: 13px; }
-  @media (prefers-reduced-motion: reduce) { .f200card { transition: none; } .f200card:hover { transform: none; } }
-  .cmp h3 { margin: 0 0 8px; font-size: 16px; }
-  .cmp .tw { overflow-x: auto; }
-  .cmp td:first-child { color: var(--text-primary); }
+  /* Funnet */
+  .lead { font-size: 20px; font-weight: 700; margin: 0; }
+  .meta { margin: 2px 0 6px; font-size: 13px; color: var(--text-secondary); }
+  .group { margin-top: 22px; }
+  .group h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin: 0 0 10px; }
+  .group h2 small { font-weight: 400; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+  .card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 14px 40px 14px 16px; border-radius: 14px;
+    border: 1px solid var(--grid); border-left: 5px solid var(--series-1); background: var(--surface-1); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .card:hover { background: var(--surface-1); transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); }
+  .card.f200 { border-left-color: var(--brand-red); }
+  .card.interval { border-left-color: var(--brand-cyan); }
+  .card.sprint { border-left-color: var(--series-7); }
+  .card.block { border-left-color: var(--grid-strong); }
+  .card.best { box-shadow: inset 0 0 0 1px var(--brand-yellow); border-color: var(--brand-yellow); border-left-color: var(--brand-red); }
+  .card .ct { font-size: 13px; font-weight: 600; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card .star { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: var(--brand-yellow); color: var(--brand-ink); }
+  .card .big { font-size: 30px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .card .big small { font-size: 14px; font-weight: 400; font-style: normal; color: var(--text-secondary); }
+  .card .sub { font-size: 13px; display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .card .desc { color: var(--text-secondary); font-size: 12px; line-height: 1.35; margin-top: 4px; }
+  .card .go { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--text-secondary); }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--series-1); }
+  .dot.f200 { background: var(--brand-red); }
+  .dot.interval, .dot.tempo { background: var(--brand-cyan); }
+  .dot.sprint { background: var(--series-7); }
+  .dot.other { background: var(--grid-strong); }
+  .cmp { margin-top: 12px; border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; }
+  .cmp summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  .tw { overflow-x: auto; margin-top: 8px; }
   .cmp tr.bestrow { background: var(--highlight); font-weight: 600; }
   .cmp td.fast { font-weight: 700; }
-  .chip.sprint { border-left-color: var(--series-7); }
-  .chip small { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-  .close { border: none; background: none; font-size: 18px; line-height: 1; padding: 0 4px; }
 
-  .blocks { display: flex; gap: 4px; overflow-x: auto; margin: 10px 0; padding-bottom: 4px; }
-  .blocks button { display: flex; flex-direction: column; align-items: center; padding: 3px 10px; font-variant-numeric: tabular-nums; }
-  .blocks button small { color: var(--text-secondary); font-size: 11px; display: inline-flex; gap: 3px; align-items: center; }
-  .blocks button.sel, .toolbar button.sel, .tabs button.sel { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
-  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--series-1); }
-  .dot.f200 { background: var(--series-2); }
-  .dot.sprint { background: var(--series-7); }
+  /* Intervall */
+  .ihero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .ihero .time b { font-size: 44px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; }
+  .playbtn { display: inline-flex; gap: 8px; align-items: center; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpis div { display: flex; flex-direction: column; }
+  .kpis span { font-size: 12px; color: var(--text-secondary); }
+  .kpis b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .kpis small { color: var(--text-secondary); font-size: 12px; }
 
-  /* Bane og grafer side om side */
-  .stage { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  .trackbox { background: var(--surface-2); border-radius: 10px; padding: 10px; }
-  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
-  .toolbar .sep { width: 10px; }
-  .toolbar button { padding: 2px 9px; }
-  .toolbar button:disabled { opacity: 0.45; cursor: default; }
+  /* Avspilling: banen øverst, grafene under */
+  .screen.play { padding-top: 12px; max-width: 1100px; }
+  .player { display: flex; flex-direction: column; gap: 10px; }
+  .trackbox { background: var(--surface-2); border-radius: 14px; padding: 10px; width: 100%; max-width: max(440px, calc((100svh - 400px) / 0.6)); margin: 0 auto; box-sizing: border-box; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+  .seg { display: flex; gap: 4px; }
+  .seg button { padding: 3px 12px; }
+  .seg button.sel { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
+  @media (prefers-color-scheme: dark) { .seg button.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
+  .toolbar select { max-width: 60%; }
   .trackwrap { position: relative; }
   .battery { position: absolute; left: 8px; top: 8px; display: flex; gap: 2px; padding: 6px 4px; border-radius: 8px; background: color-mix(in srgb, var(--surface-1) 85%, transparent); border: 1px solid var(--grid); }
-  .card { position: absolute; right: 8px; bottom: 8px; max-width: min(340px, 70%); background: color-mix(in srgb, var(--surface-1) 92%, transparent);
-    border: 1px solid var(--grid-strong); border-left: 4px solid var(--series-2); border-radius: 8px; padding: 8px 12px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
-  .card b { display: block; font-size: 13px; }
-  .card .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tcard { position: absolute; right: 8px; bottom: 8px; max-width: min(340px, 70%); background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+    border: 1px solid var(--grid-strong); border-left: 4px solid var(--brand-red); border-radius: 8px; padding: 8px 12px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  .tcard b { display: block; font-size: 13px; }
+  .tcard .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .cardrow { display: flex; gap: 14px; margin: 4px 0; }
   .cardrow div { display: flex; flex-direction: column; }
   .cardrow span { color: var(--text-secondary); font-size: 11px; }
   .cardrow strong { font-size: 17px; font-variant-numeric: tabular-nums; }
-  .card small { color: var(--text-secondary); }
-  .card .pct { display: inline; font-size: 13px; color: var(--series-1); }
+  .tcard small { color: var(--text-secondary); }
+  .tcard .pct { display: inline; font-size: 13px; color: var(--series-1); }
   .wlegend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
   .wlegend .ramp { display: inline-block; width: 90px; height: 8px; border-radius: 4px; }
   .wlegend .mk { display: inline-flex; align-items: center; gap: 5px; }
   .wlegend .m5 { display: inline-block; width: 16px; height: 0; border-top: 3px solid var(--marker-5); }
   .wlegend .m10 { display: inline-block; width: 16px; height: 0; border-top: 3px dashed var(--marker-10); }
   .wlegend .star { color: var(--marker-star); font-size: 14px; }
-  .now { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 0; }
+  .now { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 0; }
   .now div { min-width: 0; }
   .now dt { font-size: 12px; color: var(--text-secondary); }
   .now dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .now small { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
-  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; background: var(--surface-2); border-radius: 10px; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; }
-  .transport input[type='range'] { flex: 1 1 160px; min-width: 0; }
-  .play { width: 40px; }
-  .t { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 100px; }
+  .transport { position: sticky; top: calc(var(--bar-h) + 4px + env(safe-area-inset-top, 0px)); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
+    background: color-mix(in srgb, var(--surface-2) 94%, transparent); backdrop-filter: blur(6px); border-radius: 14px; }
+  .transport input[type='range'] { flex: 1 1 160px; min-width: 0; accent-color: var(--brand-red); }
+  .pp { width: 48px; height: 40px; border-radius: 10px; font-size: 16px; background: var(--brand-red); color: #fff; border-color: var(--brand-red); }
+  .pp:hover { background: #d92a30; }
+  .t { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; }
+  .t small { font-weight: 400; color: var(--text-secondary); }
   .charts { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .laps { border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; }
+  .laps summary { cursor: pointer; font-weight: 600; }
+  .lapscroll { max-height: 420px; overflow-y: auto; margin-top: 6px; }
+  .hint { font-size: 12px; color: var(--text-secondary); }
+  @media (hover: none) { .hint { display: none; } }
 
-  .tabs { display: flex; gap: 4px; margin: 18px 0 10px; border-bottom: 1px solid var(--grid); padding-bottom: 8px; }
-  .analysis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; }
-  .settings { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
-  .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-variant-numeric: tabular-nums; }
-  .settings input { width: 60px; padding: 2px 4px; }
-  .settings .gears { gap: 4px 18px; }
-
-  .laps { max-height: 420px; overflow-y: auto; border: 1px solid var(--grid); border-radius: 10px; max-width: 520px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  th { position: sticky; top: 0; background: var(--surface-1); text-align: right; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
-  td { text-align: right; padding: 3px 10px; }
-  th:first-child, td:first-child { text-align: left; color: var(--text-secondary); }
-  td.seg { text-align: left; color: var(--text-secondary); }
+  th { position: sticky; top: 0; background: var(--surface-1); text-align: right; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  td { text-align: right; padding: 4px 10px; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  td.segc { text-align: left; color: var(--text-secondary); }
   tbody tr { cursor: pointer; }
   tbody tr:hover { background: var(--surface-2); }
   td.extra { color: var(--text-secondary); }
   tr.cur { background: var(--highlight); }
   tr.slow td { color: var(--text-secondary); font-style: italic; }
 
-  .hint, .empty { font-size: 12px; color: var(--text-secondary); }
-  .empty { margin-top: 40px; font-size: 14px; }
+  /* Innstillinger */
+  .settings { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .settings h3 { margin: 18px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
+  .settings .files { display: flex; flex-direction: column; gap: 4px; }
+  .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .settings p.muted { margin: 0; font-size: 12px; max-width: 80ch; }
+  .settings input { width: 64px; padding: 4px 6px; }
+  .settings .gears { display: flex; flex-direction: column; gap: 4px; }
 
-  @media (max-width: 1000px) {
-    .stage { grid-template-columns: 1fr; }
-  }
   @media (max-width: 600px) {
     .now { grid-template-columns: repeat(2, 1fr); }
+    .now dd { font-size: 19px; }
+    .brand img { height: 20px; }
+    .lead { font-size: 18px; }
+    .screen.play { padding-left: 8px; padding-right: 8px; }
+    .trackbox { padding: 6px; }
+    .battery { transform: scale(0.72); transform-origin: top left; }
+    .tcard { position: static; max-width: none; margin-top: 6px; box-shadow: none; }
+    .transport select { flex: 1; }
+    .playbtn { width: 100%; justify-content: center; }
   }
+  @media (max-width: 380px) { .brand { display: none; } }
 </style>

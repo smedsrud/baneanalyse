@@ -30,6 +30,14 @@
   --marker-5: var(--series-7);
   --marker-10: var(--series-3);
   --marker-star: var(--text-primary);
+  /* Merkevare fra logoen (Track Performance): svart, kremhvit og tre retrostriper */
+  --brand-ink: #000000;
+  --brand-cream: #efe5d3;
+  --brand-red: #f2333a;
+  --brand-yellow: #f7c22b;
+  --brand-cyan: #1fc2ef;
+  --stripes: linear-gradient(var(--brand-red) 0 33.3%, var(--brand-yellow) 33.3% 66.6%, var(--brand-cyan) 66.6% 100%);
+  --bar-h: 52px;
 
   font-family: system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   font-size: 14px;
@@ -81,3 +89,13 @@ button, select, input[type='number'] {
   cursor: pointer;
 }
 button:hover { background: var(--surface-2); }
+
+/* Hovedhandling: svart med kremhvit tekst (lys), kremhvit med svart tekst (mørk) */
+.btn-primary { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); font-weight: 600; padding: 10px 18px; border-radius: 10px; font-size: 15px; }
+.btn-primary:hover { background: #262626; }
+.btn-primary:disabled { opacity: 0.4; cursor: default; }
+@media (prefers-color-scheme: dark) {
+  .btn-primary { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); }
+  .btn-primary:hover { background: #fff6e6; }
+}
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }

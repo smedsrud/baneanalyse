@@ -2,7 +2,19 @@
   import type { Score } from '../analysis';
   let { scores }: { scores: Score[] } = $props();
 
-  const W = 340, H = 290, cx = W / 2, cy = H / 2 + 4, R = 98;
+  const W = 400, H = 300, cx = W / 2, cy = H / 2 + 4, R = 98;
+  /** Lange etiketter på to linjer, så de får plass innenfor figuren. */
+  function lines(t: string): string[] {
+    if (t.length <= 13) return [t];
+    const w = t.split(' ');
+    let best = [t], score = Infinity;
+    for (let i = 1; i < w.length; i++) {
+      const a = w.slice(0, i).join(' '), b = w.slice(i).join(' ');
+      const m = Math.max(a.length, b.length);
+      if (m < score) { score = m; best = [a, b]; }
+    }
+    return best;
+  }
   const n = $derived(scores.length);
   const ang = (i: number) => -Math.PI / 2 + (2 * Math.PI * i) / n;
   const pt = (i: number, v: number) => ({ x: cx + Math.cos(ang(i)) * R * (v / 100), y: cy + Math.sin(ang(i)) * R * (v / 100) });
@@ -27,8 +39,11 @@
       <circle cx={p.x} cy={p.y} r="4" class="dot" />
       <circle cx={p.x} cy={p.y} r="14" class="hit" role="presentation"
         onpointerenter={() => (hover = i)} onpointerleave={() => (hover = null)} />
-      <text x={l.x} y={l.y - 5} class="lab" text-anchor={Math.abs(l.x - cx) < 8 ? 'middle' : l.x > cx ? 'start' : 'end'}>{s.label}</text>
-      <text x={l.x} y={l.y + 9} class="val" text-anchor={Math.abs(l.x - cx) < 8 ? 'middle' : l.x > cx ? 'start' : 'end'}>{s.value}</text>
+      {@const ls = lines(s.label)}
+      {@const anchor = Math.abs(l.x - cx) < 8 ? 'middle' : l.x > cx ? 'start' : 'end'}
+      {@const top = l.y < cy - 20 ? l.y - 5 - (ls.length - 1) * 12 : l.y - 5}
+      <text x={l.x} y={top} class="lab" text-anchor={anchor}>{#each ls as line, k}<tspan x={l.x} dy={k ? 12 : 0}>{line}</tspan>{/each}</text>
+      <text x={l.x} y={top + (ls.length - 1) * 12 + 14} class="val" text-anchor={anchor}>{s.value}</text>
     {/each}
   </svg>
   <div class="legend">
@@ -42,7 +57,7 @@
 </div>
 
 <style>
-  .spider { position: relative; max-width: 420px; margin: 0 auto; }
+  .spider { position: relative; max-width: 480px; margin: 0 auto; }
   svg { width: 100%; height: auto; display: block; overflow: visible; }
   .ring { fill: none; stroke: var(--grid); stroke-width: 1; }
   .axis { stroke: var(--grid); stroke-width: 1; }

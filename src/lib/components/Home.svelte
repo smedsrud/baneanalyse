@@ -1,0 +1,106 @@
+<script lang="ts">
+  import logo from '../../assets/logo.jpg';
+  import { isVinkFit } from '../parse/vinksite';
+
+  let { onanalyze, ontest, oncontinue = null, error = '' }: {
+    onanalyze: (timing: File, ride: File | null) => void;
+    ontest: () => void;
+    /** Data er allerede lastet: vis snarvei tilbake til analysen. */
+    oncontinue?: (() => void) | null;
+    error?: string;
+  } = $props();
+
+  let timingFile = $state<File | null>(null);
+  let rideFile = $state<File | null>(null);
+  let note = $state('');
+  let over = $state(false);
+
+  /** Sorterer filene: CSV og VinkSite-FIT er tidtaking, annen FIT er sykkelcomputer. */
+  async function take(files: FileList | File[] | null | undefined) {
+    note = '';
+    for (const f of files ?? []) {
+      const n = f.name.toLowerCase();
+      if (n.endsWith('.csv')) timingFile = f;
+      else if (n.endsWith('.fit')) {
+        try { if (isVinkFit(await f.arrayBuffer())) timingFile = f; else rideFile = f; }
+        catch { note = `Kunne ikke lese ${f.name}`; }
+      } else note = `${f.name}: bruk .csv eller .fit`;
+    }
+  }
+  const pick = (e: Event) => { take((e.currentTarget as HTMLInputElement).files); (e.currentTarget as HTMLInputElement).value = ''; };
+  function drop(e: DragEvent) { e.preventDefault(); over = false; take(e.dataTransfer?.files); }
+  const size = (f: File) => (f.size > 1e6 ? `${(f.size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1e3))} kB`);
+</script>
+
+<div class="home">
+  <div class="hero">
+    <img src={logo} alt="Track Performance" width="1100" height="271" />
+    <p>Baneanalyse for sprint og intervaller, Asker velodrom 200 m</p>
+  </div>
+
+  <div class="form">
+    <div class="drop" class:over role="group" aria-label="Filer"
+      ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={() => (over = false)} ondrop={drop}>
+      <div class="slot" class:ok={timingFile}>
+        <span class="ico" aria-hidden="true">{timingFile ? '✓' : '1'}</span>
+        <div class="txt">
+          <b>Tidtaking</b>
+          <small>{timingFile ? `${timingFile.name} · ${size(timingFile)}` : 'VinkSite, CSV eller FIT'}</small>
+        </div>
+        <label class="pick">{timingFile ? 'Bytt' : 'Velg'}<input type="file" accept=".csv,.fit" onchange={pick} /></label>
+      </div>
+      <div class="slot" class:ok={rideFile}>
+        <span class="ico" aria-hidden="true">{rideFile ? '✓' : '2'}</span>
+        <div class="txt">
+          <b>Sykkelcomputer <span class="opt">valgfri</span></b>
+          <small>{rideFile ? `${rideFile.name} · ${size(rideFile)}` : 'FIT med watt, kadens og puls'}</small>
+        </div>
+        {#if rideFile}<button class="x" onclick={() => (rideFile = null)} aria-label="Fjern fila fra sykkelcomputeren">×</button>{/if}
+        <label class="pick">{rideFile ? 'Bytt' : 'Velg'}<input type="file" accept=".fit" onchange={pick} /></label>
+      </div>
+      <label class="many">eller slipp begge filene her, eller <u>velg flere på en gang</u><input type="file" accept=".csv,.fit" multiple onchange={pick} /></label>
+    </div>
+
+    <button class="btn-primary go" disabled={!timingFile} onclick={() => timingFile && onanalyze(timingFile, rideFile)}>Analyser</button>
+    {#if note}<p class="err">{note}</p>{/if}
+    {#if error}<p class="err" role="alert">{error}</p>{/if}
+
+    <div class="or"><span>eller</span></div>
+    <button class="test" onclick={ontest}>Prøv med eksempeldata <small>29.11: 3 intervaller og 3 F200</small></button>
+    {#if oncontinue}<button class="test" onclick={oncontinue}>Tilbake til analysen →</button>{/if}
+
+    <p class="priv">Filene leses bare på denne enheten og sendes ikke noe sted.</p>
+  </div>
+</div>
+
+<style>
+  .home { min-height: 100svh; display: flex; flex-direction: column; }
+  .hero { background: var(--brand-ink); color: var(--brand-cream); padding: max(28px, env(safe-area-inset-top, 0px)) 16px 22px; text-align: center; position: relative; }
+  .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--stripes); }
+  .hero img { display: block; width: min(560px, 92%); height: auto; margin: 0 auto; }
+  .hero p { margin: 14px 0 4px; font-size: 14px; letter-spacing: 0.02em; opacity: 0.85; }
+
+  .form { width: min(520px, 100%); box-sizing: border-box; margin: 0 auto; padding: 26px 16px 32px; display: flex; flex-direction: column; gap: 12px; }
+  .drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px dashed var(--grid-strong); border-radius: 14px; transition: border-color 0.15s, background 0.15s; }
+  .drop.over { border-color: var(--brand-cyan); background: var(--highlight); }
+  .slot { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+  .ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; border: 2px solid var(--grid-strong); color: var(--text-secondary); }
+  .slot.ok .ico { background: var(--status-good); border-color: var(--status-good); color: #fff; }
+  .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .txt b { font-size: 15px; }
+  .txt small { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt { font-weight: 400; font-size: 12px; color: var(--text-secondary); }
+  .pick { flex: none; position: relative; overflow: hidden; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--grid-strong); background: var(--surface-1); font-size: 14px; cursor: pointer; }
+  .pick input, .many input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .pick:focus-within, .many:focus-within { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
+  .x { border: 0; background: none; font-size: 20px; line-height: 1; padding: 4px 6px; color: var(--text-secondary); }
+  .many { position: relative; text-align: center; font-size: 12px; color: var(--text-secondary); padding: 4px; cursor: pointer; }
+  .go { width: 100%; padding: 14px; font-size: 16px; }
+  .or { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12px; margin: 4px 0; }
+  .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--grid); }
+  .test { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; border-radius: 10px; font-size: 15px; }
+  .test small { color: var(--text-secondary); font-size: 12px; }
+  .err { color: var(--status-critical); font-size: 13px; margin: 0; }
+  .priv { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
+  @media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
+</style>
