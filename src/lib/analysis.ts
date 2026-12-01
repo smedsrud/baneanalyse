@@ -8,7 +8,7 @@ import { type TrackConfig, placeName, radius } from './track';
 import { gearInches } from './gear';
 /** Blå strek, meter fra svart langs dekket (målt i Asker, lik hele veien rundt). */
 const BLUE_M = 2.35;
-import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, diveTable, type DiveRow, type HillCase, holdPowerGain, idealWattAt, idealTotalAt, fitDrag, bestFromLine, type ValueSeg, type IdealResult } from './ideal';
+import { estimateCdA, flyingActual, idealF200, fitSprint, fitSprintEnvelope, fatigueWeight, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, diveTable, type DiveRow, type HillCase, holdPowerGain, idealWattAt, idealTotalAt, fitDrag, bestFromLine, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -371,10 +371,37 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   if (cdA && ftp && o.wbalSize && o.massKg && entry && wkjApproach !== null && prof) {
     // Sprintmodell fra dine beste wattsnitt i treningen (1–15 s). Uten dem: målt topp og standard fall.
     const fit = o.mmp ? fitSprint(ftp, o.mmp) : null;
-    const pmax = fit?.pmax ?? Math.max(o.pmax ?? 0, peak?.v ?? 0);
-    const tauF = fit?.tauF ?? PHYS.tauF;
+    let pmax = fit?.pmax ?? Math.max(o.pmax ?? 0, peak?.v ?? 0);
+    // Grensen for full innsats er felles for hele treningen (fra beste wattsnitt), ikke fra hver F200
+    const fullW = ftp + 0.5 * (pmax - ftp);
+    let tauF = fit?.tauF ?? PHYS.tauF;
+    // Kalibrer sprintkurven på denne F200-en: en øvre grense over watten i full innsats (justert for kadens),
+    // mot trettheten fram til hvert punkt. Watt mellom terskel og full innsats sliter også (fatigueWeight).
+    // To runder, fordi grensen for full innsats avhenger av Pmaks.
+    let tau0 = 0;
+    for (let it = 0; it < 1; it++) {
+      const full = fullW, pts: { tau: number; p: number }[] = [];
+      // Hoppet: siste sammenhengende periode over grensen for full innsats før start/mål (tåler 2 s dupp)
+      let tj = s200;
+      while (tj > a0 && (mean(pw, tj - 1, tj) ?? 0) < full) tj -= 0.5;
+      for (let gap = 0, tt = tj; tt > a0; tt -= 0.5) { if ((mean(pw, tt - 1, tt) ?? 0) >= full) { tj = tt; gap = 0; } else if ((gap += 0.5) > 2) break; }
+      let dose = 0;
+      for (let tt = a0; tt < e200; tt += 0.5) {
+        const pm = mean(pw, tt - 1, tt) ?? 0;
+        // Fra hoppet til mål er alt full innsats, også når watten faller under grensen mot slutten (ikke siste sekund: der slipper man)
+        if (tt >= tj && tt <= e200 - 1) {
+          const cad = view.cadence[0] ? valueAt(view.cadence[0], tt) : null;
+          const cf = o.cadOpt && cad ? cadFactorAt(cad, o.cadOpt) : 1;
+          pts.push({ tau: dose, p: pm / Math.max(0.5, cf) });
+        }
+        dose += 0.5 * fatigueWeight({ cp: ftp, pmax, fullW }, pm);
+      }
+      const env = fitSprintEnvelope(ftp, pts);
+      if (!env) break;
+      pmax = env.pmax; tauF = env.tauF; tau0 = env.tau0;
+    }
     // Faktisk tid i full innsats ved start/mål: siste sammenhengende periode over CP + halve veien til toppwatt
-    const lim = ftp + 0.5 * (pmax - ftp);
+    const lim = fullW;
     // Tåler korte dupp (opptil 2 s) under grensen
     const hi = (t: number) => (mean(pw, t - 1, t) ?? 0) >= lim;
     let t = s200;
@@ -422,8 +449,21 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     // Der din opptrapping startet, og watten du holdt før den (modellen prøver både din og egen opptrapping derfra)
     const windFromX = tW < s200 - 1 ? where(tW).meters : undefined;
     const holdW = Math.min(ftp, mean(pw, tP1, tW) ?? ftp);
-    const rider0 = { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA: drag?.cdA ?? cdA, crr: drag?.crr, tauF, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined, baseAt, stretchAt, windFromX, holdW };
+    const rider0 = { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA: drag?.cdA ?? cdA, crr: drag?.crr, tauF, tau0, fullW, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined, baseAt, stretchAt, windFromX, holdW };
     const targetV = (sm(s200) ?? entry) / 3.6, powerAt = (t: number) => valueAt(pw, s200 + t) ?? 0, jumpS = s200 - tj;
+    // Trettheten ved start/mål: full innsats teller fullt, watt mellom terskel og full innsats delvis (samme regel som modellen)
+    let doseS = 0;
+    for (let tt = a0; tt < s200; tt += 0.5) doseS += 0.5 * fatigueWeight({ cp: ftp, pmax, fullW }, mean(pw, tt - 1, tt) ?? 0);
+    // Luftmotstand i sprintstilling, kalibrert på denne 200m: dine faktiske watt fra farten ved start/mål skal gi din faktiske tid.
+    // Da sammenlignes modellens plan og din kjøring med samme fysikk. Tilløpet beholder luftmotstanden fra tilløpet.
+    {
+      let lo = 0.1, hi = 0.5;
+      const T = (c: number) => flyingActual({ ...rider0, cdA: c }, L, targetV, powerAt);
+      if (T(lo) < lapTime && T(hi) > lapTime) {
+        for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (T(mid) > lapTime) hi = mid; else lo = mid; }
+        Object.assign(rider0, { cdaBase: rider0.cdA, cdA: (lo + hi) / 2 });
+      }
+    }
     // Faktisk kadens på 200m, så modellens watt skaleres med forskjellen i kadens
     const cadF = (t: number) => (o.cadOpt && view.cadence[0] ? cadFactorAt(valueAt(view.cadence[0], s200 + t) ?? o.cadOpt, o.cadOpt) : 1);
     // Samme W′ før start/mål som du brukte: modellen fordeler den samme energien best mulig og velger selv farten inn
@@ -431,14 +471,14 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     // A. Din ideelle F200: modellen planlegger alt selv fra første passering (holder igjen under terskel, egen opptrapping,
     //    full gass senest ut av sving 4). Sprintkurven og watt mot kadens gjør den personlig.
     const riderA = { ...rider0, baseAt: () => holdW, windFromX: undefined, holdW: undefined };
-    ideal = idealF200(riderA, L, prof!, where(tM).meters, kmhAt(tM) ?? 5, targetV, powerAt, jumpS, cadF, budget);
+    ideal = idealF200(riderA, L, prof!, where(tM).meters, kmhAt(tM) ?? 5, targetV, powerAt, doseS, cadF, budget, jumpS);
     // B. Gitt utførelsen: beste mulige fra der du var da opptrappingen startet, med energien du hadde igjen
     const usedW = (over(tM, tW) ?? 0) * 1000;
     cond3 = ideal && tW > tM + 2 && tW < s200 - 1 && budget - usedW > 0
-      ? idealF200(riderA, L, prof!, where(tW).meters, kmhAt(tW) ?? 5, targetV, powerAt, jumpS, cadF, budget - usedW)
+      ? idealF200(riderA, L, prof!, where(tW).meters, kmhAt(tW) ?? 5, targetV, powerAt, doseS, cadF, budget - usedW, jumpS)
       : null;
     // Og fra streken: full innsats på 200m med farten og friskheten du hadde
-    lineBest = ideal ? bestFromLine(ideal.rider, L, (entry ?? 0) / 3.6, jumpS, valueAt(pw, s200) ?? ftp) : null;
+    lineBest = ideal ? bestFromLine(ideal.rider, L, (entry ?? 0) / 3.6, doseS, valueAt(pw, s200) ?? ftp) : null;
   }
 
   const missing: string[] = [];
@@ -457,7 +497,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let capW: number | null = null;
   if (ideal) {
     let sum = 0, n = 0;
-    for (let t = s200; t < e200; t += 0.25) { sum += pCap(ideal.rider, t - (s200 - ideal.actualJumpS)); n++; }
+    for (let t = s200; t < e200; t += 0.25) { sum += pCap(ideal.rider, t - s200 + ideal.actualDoseS); n++; }
     capW = n ? sum / n : null;
   }
 
@@ -610,7 +650,11 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       const fromP3 = cond3 ? rel(cond3.time200) : null;
       const fromLine = lineBest !== null ? rel(lineBest) : null;
       const pos = (x: number | null) => (x === null ? null : Math.max(0, x));
-      return { fromP2, fromP3, fromLine, p2: fromP3 !== null ? pos(fromP3 - fromP2) : null, p3: fromP3 !== null && fromLine !== null ? pos(fromLine - fromP3) : null, p4: fromLine !== null ? pos(lapTime - fromLine) : null };
+      let p2 = fromP3 !== null ? pos(fromP3 - fromP2) : null, p3 = fromP3 !== null && fromLine !== null ? pos(fromLine - fromP3) : null, p4 = fromLine !== null ? pos(lapTime - fromLine) : null;
+      // Tapene per fase kan ikke til sammen være mer enn hele avstanden til din ideelle F200
+      const gap = Math.max(0, lapTime - fromP2), sum = (p2 ?? 0) + (p3 ?? 0) + (p4 ?? 0);
+      if (sum > gap && sum > 0) { const k = gap / sum; p2 = p2 === null ? null : p2 * k; p3 = p3 === null ? null : p3 * k; p4 = p4 === null ? null : p4 * k; }
+      return { fromP2, fromP3, fromLine, p2, p3, p4 };
     })() : null,
   };
 
@@ -747,21 +791,35 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     }
     // 3: når sprinten starter er avgjørende. Vurderes gitt det du hadde da opptrappingen startet (følgefeil fra fase 2 trekkes ikke inn her).
     {
-      const c = r.cond3, id = ideal;
-      const accel200 = r.topAt !== null && r.topAt > 2;
-      const long = c ? c.actualJumpS - c.jumpS : id ? id.actualJumpS - id.jumpS : 0;
-      const early = c ? c.actualJumpS >= c.jumpS - 0.5 : true;
+      const c = r.cond3, id = ideal, ref = c ?? id;
+      // Toppfarten inne i 200 teller bare når farten faktisk økte noe (mer enn 1,5 %)
+      const accel200 = r.topAt !== null && r.topAt > 2 && r.topKmh !== null && r.entryKmh !== null && r.topKmh > r.entryKmh * 1.015;
+      // Havner modellens hopp på siste lovlige punkt (ut av sving 4), er planen ikke god nok til å si «for tidlig»
+      const atLimit = !!ref && ref.jumpX <= (prof?.bendOut ?? 29) + 5;
+      const long = ref && !atLimit ? ref.actualJumpS - ref.jumpS : 0;
+      const early = ref && !atLimit ? ref.actualJumpS >= ref.jumpS - 0.5 : true;
       const late = accel200 && !early, heavy = accel200 && early;
-      const plan = (x: IdealResult) => `${x.windW > ftp + 20 ? `${x.windRamp ? `øke jevnt mot ${Math.round(x.windW)} W` : `holde ${Math.round(x.windW)} W`} fra ${at(x.windX)}, ` : ''}og gi full gass ${at(x.jumpX)}`;
-      ph3.text = `Du startet økningen ${at(ph3.x0)} og var i full innsats ${f1(c?.actualJumpS ?? id?.actualJumpS ?? null)} s før start/mål. `
+      // Hoppet merkbart senere enn planen, uten at toppfarten havnet inne i 200
+      const lateJump = !accel200 && !!ref && !atLimit && ref.actualJumpS < ref.jumpS - 1;
+      const jumpAt = (x: IdealResult) => (prof && Math.abs(x.jumpX - prof.upTo) <= 6 ? `fra toppen inn i sving 3 (rundt ${Math.round(x.jumpX)} m før start/mål)` : at(x.jumpX));
+      const plan = (x: IdealResult) => `${x.windW > ftp + 20 ? `${x.windRamp ? `øke jevnt mot ${Math.round(x.windW)} W` : `holde ${Math.round(x.windW)} W`} fra ${at(x.windX)}, ` : ''}og gi full gass ${jumpAt(x)}`;
+      // Målt: kom du over toppen med mye lavere kadens enn planen, blir hoppet tungt
+      const lowTop = r.topCadActual !== null && ref?.topCad != null && r.topCadActual < ref.topCad - 8;
+      const accelTxt = accel200 ? `Toppfarten kom først ${f1(r.topAt)} s inne i 200m (${f1(r.entryKmh)} → ${f1(r.topKmh)} km/t), så farten ved start/mål var lavere enn den kunne vært.` : '';
+      const topTxt = lowTop ? ` Du kom over toppen med ${Math.round(r.topCadActual!)} rpm mot ${Math.round(ref!.topCad!)} rpm i planen: med for lite fart over toppen blir hoppet tungt.` : '';
+      ph3.text = `Du startet økningen ${at(ph3.x0)} og var i full innsats ${f1(ref?.actualJumpS ?? null)} s før start/mål. `
         + (c ? `Med farten og energien du hadde der, var det beste å ${plan(c)}. ` : '')
-        + (late ? 'Toppfarten kom inne i 200m: sprinten startet for sent.'
-          : heavy ? `${long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn nødvendig, og` : 'Du'} akselererte likevel fortsatt inne i 200m (toppfart ${f1(r.topKmh)} km/t etter start/mål). Det tyder på tungt gir eller for lav fart inn i sprinten.`
-          : long > 1.5 ? `Du gikk full gass for tidlig: ${f1(long)} s lenger enn nødvendig, og det koster watt på 200m.` : 'Timingen er god.');
-      ph3.status = late || long > 3 ? 'bad' : heavy || long > 1.5 ? 'warn' : 'ok';
+        + (late ? `${accelTxt} Sprinten startet for sent: planen hadde ${f1(ref!.jumpS)} s i full innsats før start/mål.${topTxt}`
+          : heavy ? `${long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn planen. ` : ''}${accelTxt}${topTxt}`
+          : long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn planen, og det koster watt på 200m.${topTxt}`
+          : lateJump ? `Du gikk full gass ${f1(ref!.jumpS - ref!.actualJumpS)} s senere enn planen (${f1(ref!.actualJumpS)} mot ${f1(ref!.jumpS)} s før start/mål). Et hopp fra toppen gir mer fart ved start/mål for samme energi.${topTxt}`
+          : `Timingen er god.${topTxt}`);
+      ph3.status = late || long > 3 ? 'bad' : heavy || long > 1.5 || lowTop || lateJump ? 'warn' : 'ok';
       ph3.short = late ? 'Sprinten mot start/mål startet for sent, og toppfarten kom først inne i 200 m'
-        : heavy ? 'Du akselererte fortsatt inne i 200 m. Det tyder på tungt gir eller for lav fart inn i sprinten'
-        : long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn nødvendig, og manglet krefter på 200 m`
+        : lowTop ? `Du kom over toppen med for lite fart (${Math.round(r.topCadActual!)} rpm), så hoppet ble tungt`
+        : heavy ? 'Toppfarten kom først inne i 200 m, så farten ved start/mål var for lav'
+        : long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn planen, og manglet krefter på 200 m`
+        : lateJump ? `Du gikk full gass ${f1(ref!.jumpS - ref!.actualJumpS)} s senere enn planen; et hopp fra toppen gir mer fart ved start/mål`
         : 'Sprinten mot start/mål kunne vært fordelt bedre';
       r.idealPlan = id ? plan(id) : null;
     }
@@ -789,15 +847,15 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       ph3.status = byLoss(ph3.lossS);
       ph4.status = byLoss(ph4.lossS);
       // Fase 3 uten tap: ikke kall timingen feil selv om full innsats var lengre enn modellens
-      if ((ph3.lossS ?? 0) <= 0.02) ph3.text = ph3.text.replace(/Du gikk full gass for tidlig:[^.]*\.[^.]*\./, 'Ingen tid tapt på timingen.').replace('Timingen er god.', 'Ingen tid tapt på timingen.');
+      if ((ph3.lossS ?? 0) <= 0.02) ph3.text = ph3.text.replace(/Du gikk full gass [^.]* tidligere enn planen, og det koster watt på 200m\./, 'Ingen tid tapt på timingen.').replace('Timingen er god.', 'Ingen tid tapt på timingen.');
       // Fase 2 med tap: forklar at utgangspunktet inn mot opptrappingen kostet tid
       if ((ph2.lossS ?? 0) > 0.04) {
         const lateStart = ideal && ideal.windW > ftp + 20 && ideal.windX > ph3.x0 + 15;
-        ph2.short = lateStart ? `Opptrappingen mot spurten startet ${Math.round(ideal!.windX - ph3.x0)} m senere enn i din ideelle F200`
+        ph2.short = lateStart ? `Opptrappingen kom sent og brått (${Math.round(ph3.x0)} m før start/mål); en lengre og jevnere opptrapping gir mer fart for samme energi`
           : (ph2.wkj ?? 0) > 0.4 ? `Du brukte mer watt enn nødvendig før spurten (${f1(ph2.wkj)} kJ over terskel mens du bygget fart)`
           : 'Du hadde for lite fart eller høyde inn mot spurten';
         ph2.text = ph2.text.replace(' Riktig utført.', '') + (lateStart
-          ? ` Du startet opptrappingen ${Math.round(ideal!.windX - ph3.x0)} m senere enn i din ideelle F200 (${at(ideal!.windX)}). Det kostet ca ${ph2.lossS!.toFixed(2)} s.`
+          ? ` Du startet opptrappingen ${at(ph3.x0)}. Din ideelle F200 bruker samme energi på en lengre og jevnere opptrapping, fra ${at(ideal!.windX)}, og får mer fart ut av den. Det kostet ca ${ph2.lossS!.toFixed(2)} s.`
           : ` Utgangspunktet inn mot opptrappingen kostet ca ${ph2.lossS!.toFixed(2)} s: for lav fart eller for lite høyde å dykke fra, sammenlignet med din ideelle F200.`);
       }
     }
