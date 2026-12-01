@@ -43,8 +43,8 @@
     <div class="meta">
       {#if best}<span class="badge best">★ Best utført</span>{/if}
       {#if fastest}<span class="badge">Raskest</span>{/if}
-      {#if r.scoreTotal !== null}<span class="score"><b>{r.scoreTotal} %</b> av perfekt</span>{/if}
-      <span>{r.kmh.toFixed(1)} km/t{id && id.gainS > 0.02 ? ` · perfekt ca ${(r.lapTime - id.gainS).toFixed(2)} s` : ''}</span>
+      {#if r.scoreTotal !== null}<span class="score"><b>{r.scoreTotal} %</b> av estimert maks</span>{/if}
+      <span>{r.kmh.toFixed(1)} km/t{id && id.gainS > 0.02 ? ` · estimert maks ca ${(r.lapTime - id.gainS).toFixed(2)} s` : ''}</span>
     </div>
     {#if onplay}<button class="btn-primary play" onclick={onplay}><span aria-hidden="true">▶</span> Spill av på banen</button>{/if}
   </div>
@@ -53,7 +53,7 @@
 
   {#if r.missing.length}
     <div class="missing" role="status">
-      <b>{r.ideal ? 'Merk' : 'Ingen vurdering mot perfekt for denne 200 m'}</b>
+      <b>{r.ideal ? 'Merk' : 'Ingen vurdering mot estimert maks for denne 200 m'}</b>
       <ul>{#each r.missing as m}<li>{m}</li>{/each}</ul>
     </div>
   {/if}
@@ -69,8 +69,8 @@
   <section>
     <h3>Nøkkeltall</h3>
     <div class="kpis">
-      {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b>{r.scoreTotal}<small> %</small></b><small>av perfekt</small></div>{/if}
-      <div><span>Tid 200 m</span><b>{fmtLap(r.lapTime)}</b><small>s{id && id.gainS > 0.02 ? `, perfekt ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
+      {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b>{r.scoreTotal}<small> %</small></b><small>av estimert maks</small></div>{/if}
+      <div><span>Tid 200 m</span><b>{fmtLap(r.lapTime)}</b><small>s{id && id.gainS > 0.02 ? `, estimert maks ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
       <div><span>Snittfart</span><b>{r.kmh.toFixed(1)}</b><small>km/t</small></div>
       {#if r.gearInches}<div><span>Utveksling</span><b>{r.gearInches.toFixed(1)}<small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
       <div><span>Maks / snitt på 200</span><b>{w(r.maxW)}<small> / {w(r.avgW)}</small></b><small>W</small></div>
@@ -89,7 +89,7 @@
       {#each r.summary as line}<p>{line}</p>{/each}
     </section>
   {:else if !id}
-    <p class="muted">Vurdering mot perfekt utførelse krever watt, fart (fra hjul eller kadens), terskelwatt og vekt.</p>
+    <p class="muted">Vurdering mot estimert maks krever watt, fart (fra hjul eller kadens), terskelwatt og vekt.</p>
   {/if}
 
   {#if r.hill}
@@ -101,7 +101,7 @@
 
   {#if r.scores.length}
     <section>
-      <h3>Poeng mot perfekt</h3>
+      <h3>Poeng mot estimert maks</h3>
       <ScoreBars scores={r.scores} />
     </section>
   {/if}
@@ -114,15 +114,15 @@
         <button class:sel={!half} aria-pressed={!half} onclick={() => (half = false)}>Runde</button>
       </div>
     </div>
-    {#if hasIdeal}<div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Perfekt</span></div>{/if}
+    {#if hasIdeal}<div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Estimert maks</span></div>{/if}
     <div class="tw">
       <table class="splits">
         <thead>
           <tr>
             <th>Strekning</th><th>Hvor</th>
-            <th title="W′ brukt: kJ over terskelwatt">{hasW ? 'W′ kJ' : 'kJ'}{hasIdeal ? ' deg / perfekt' : ''}</th><th></th>
+            <th title="W′ brukt: kJ over terskelwatt">{hasW ? 'W′ kJ' : 'kJ'}{hasIdeal ? ' deg / estimert maks' : ''}</th><th></th>
             {#if hasIdeal}<th>Diff</th>{/if}
-            <th>km/t ut{hasIdeal ? ' deg / perfekt' : ''}</th><th>kJ totalt</th><th>Snitt W</th>
+            <th>km/t ut{hasIdeal ? ' deg / estimert maks' : ''}</th><th>kJ totalt</th><th>Snitt W</th>
           </tr>
         </thead>
         <tbody>
@@ -145,7 +145,7 @@
         </tbody>
       </table>
     </div>
-    <p class="muted">{hasW ? 'W′ kJ er det som brukes over terskelwatt. kJ totalt er all energi. ' : ''}Perfekt = samme fart ved streken med minst mulig innsats, fra fysikkmodellen. Meter er regnet bakover fra startstreken langs svart strek.</p>
+    <p class="muted">{hasW ? 'W′ kJ er det som brukes over terskelwatt. kJ totalt er all energi. ' : ''}Estimert maks = samme fart ved streken med minst mulig innsats, fra fysikkmodellen. Meter er regnet bakover fra startstreken langs svart strek.</p>
   </section>
 
   <section>
@@ -155,7 +155,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Perfekt hopp fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp i estimert maks fra toppen: {Math.round(id.jumpX)} m før streken ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   </section>
 </div>

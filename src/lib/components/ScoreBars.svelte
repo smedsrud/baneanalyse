@@ -10,7 +10,7 @@
       <div class="track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow={s.value} aria-label={s.label}>
         <span class="fill" style:width="{s.value}%"></span>
       </div>
-      <div class="sub">Deg: {s.actual} · Perfekt: {s.perfect}</div>
+      <div class="sub">Deg: {s.actual} · Estimert maks: {s.perfect}</div>
     </li>
   {/each}
 </ul>

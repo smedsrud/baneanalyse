@@ -24,7 +24,7 @@
   };
   const ticks = [250, 200, 150, 100, 50, 0, -50, -100, -150, -200];
   const wt = $derived([0, 500, 1000, 1500].filter((w) => w < ymax));
-  const fade = $derived(r.fade);
+  const b10 = $derived(r.best10);
 
   let hoverX = $state<number | null>(null);
   function onmove(e: PointerEvent) {
@@ -43,16 +43,18 @@
 
 {#if cur.length}
   <div class="wm">
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Watt langs banen, deg mot perfekt" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
-      <text x={padL} y="12" class="cap">Watt langs banen <tspan class="dim">(deg mot perfekt)</tspan></text>
+    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Watt langs banen, deg mot estimert maks" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
+      <text x={padL} y="12" class="cap">Watt langs banen <tspan class="dim">(deg mot estimert maks)</tspan></text>
       {#each wt as w}
         <line x1={padL} x2={W - padR} y1={ys(w)} y2={ys(w)} class="grid" />
         <text x={padL - 6} y={ys(w) + 3} class="tick" text-anchor="end">{w}</text>
       {/each}
-      {#if fade}
-        <rect x={xs(fade.fromX)} y={y0} width={Math.max(0, xs(-200) - xs(fade.fromX))} height={y1 - y0} class="fadezone" />
-        <line x1={padL} x2={W - padR} y1={ys(fade.holdW)} y2={ys(fade.holdW)} class="hold" />
-        <text x={xs(fade.fromX) + 4} y={ys(fade.holdW) - 4} class="mark">Beste 10 s: {Math.round(fade.holdW)} W</text>
+      {#if b10}
+        {@const xa = xs(Math.min(X_MAX, b10.mFrom))}
+        {@const xb = xs(Math.max(X_MIN, b10.mTo))}
+        <rect x={xa} y={y0} width={Math.max(0, xb - xa)} height={y1 - y0} class="b10zone" />
+        <line x1={xa} x2={xb} y1={ys(b10.w)} y2={ys(b10.w)} class="hold" />
+        <text x={(xa + xb) / 2} y={y0 + 11} class="mark" text-anchor="middle">Beste 10 s: {Math.round(b10.w)} W</text>
       {/if}
       <line x1={xs(0)} y1={y0} x2={xs(0)} y2={y1} class="start" />
       <text x={xs(0) + 4} y={y1 - 4} class="mark">Start</text>
@@ -62,12 +64,12 @@
       <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start (negativt = inne i 200m)</text>
       {#if hover}<line x1={xs(hover.x)} y1={y0} x2={xs(hover.x)} y2={y1} class="cursor" />{/if}
     </svg>
-    <div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Perfekt</span><span><i class="sw hz"></i>Etter beste 10 s</span></div>
+    <div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Estimert maks</span><span><i class="sw hz"></i>Beste 10 s (snitt)</span></div>
     <p class="read">
       {#if hover}
-        <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}): du {Math.round(hover.you)} W{#if hover.ideal !== null}, perfekt {Math.round(hover.ideal)} W{/if}.
+        <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}): du {Math.round(hover.you)} W{#if hover.ideal !== null}, estimert maks {Math.round(hover.ideal)} W{/if}.
       {:else}
-        Hold markøren over figuren for watt. Den stiplede linjen er det modellen mener er best. Det skraverte feltet er etter beste 10 s: der kan du se hvor mye watten faller.
+        Hold markøren over figuren for watt. Den stiplede linjen er estimert maks fra modellen: watten trappes opp over et halvt sekund eller så, og faller jevnt med trettheten inne i 200m. Det skraverte feltet er dine beste 10 s, med snittet som strek.
       {/if}
     </p>
   </div>
@@ -79,8 +81,8 @@
   .cap { font-size: 12px; font-weight: 600; fill: var(--text-primary, currentColor); }
   .dim { font-weight: 400; fill: var(--text-secondary); }
   .grid { stroke: var(--grid); stroke-width: 1; }
-  .fadezone { fill: var(--status-warn); opacity: 0.12; }
-  .hold { stroke: var(--status-warn); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .b10zone { fill: var(--marker-10); opacity: 0.12; }
+  .hold { stroke: var(--marker-10); stroke-width: 1.5; stroke-dasharray: 4 3; }
   .ideal { fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-dasharray: 5 3; }
   .you { fill: none; stroke: var(--series-1); stroke-width: 2.5; }
   .start { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; }
@@ -91,7 +93,7 @@
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .sw { display: inline-block; width: 14px; height: 0; border-top: 3px solid var(--series-1); }
   .sw.ideal { border-top: 2px dashed var(--text-secondary); }
-  .sw.hz { height: 8px; border: 0; background: var(--status-warn); opacity: 0.3; border-radius: 2px; }
+  .sw.hz { height: 8px; border: 0; background: var(--marker-10); opacity: 0.35; border-radius: 2px; }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 2.6em; line-height: 1.4; }
   .read b { color: var(--text-primary, currentColor); }
 </style>

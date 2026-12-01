@@ -91,7 +91,7 @@
   /** Ekstra meter per runde → høyde i banen, fra 3D-modellen av banen (dosering og bredde). */
   const tg3 = new TrackGeometry(track, defaultParams(track));
   const toHeight = extraToLateral(tg3, lateralToOffset, FENCE);
-  /** Høydeprofil for perfekt F200: høyden ved vantet der dykket starter, fra 3D-modellen av banen. */
+  /** Høydeprofil for estimert maks F200: høyden ved vantet der dykket starter, fra 3D-modellen av banen. */
   const profile = (() => {
     const pr = f200Profile(track, radius(track), 0);
     const d = tg3.dFromMeters(track.length - pr.diveFrom);
@@ -212,7 +212,7 @@
     return { best5: band(r.best5), best10: band(r.best10), peak: r.peakT !== null && r.peakW !== null ? { m: m(r.peakT), w: r.peakW } : null };
   });
 
-  /** Perfekt utførelse under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
+  /** Estimert maks under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
   const idealBat = $derived.by(() => {
     if (!block) return null;
     const r = f200s.find((x) => x.segment.block === blockIdx && x.ideal && cursor >= x.t0 - 1 && cursor <= x.t1 + 25);
@@ -348,7 +348,7 @@
       void detection; void intervals;
       await progressTo(0.8, 300);
       if (r) {
-        loading.sub = 'Sammenligner med perfekt utførelse';
+        loading.sub = 'Sammenligner med estimert maks';
         await nextFrame();
         void f200s;
       }
@@ -397,7 +397,8 @@
     const need = last - first + 2;
     windowLaps = LAP_CHOICES.find((n) => n >= need) ?? 0;
     winLap = first;
-    cursor = s.t0;
+    // Start avspillingen ved første passering på start/mål. Rullestarten før den kan du spole tilbake til.
+    cursor = Math.max(s.t0, timing?.blocks[s.block]?.passings[0] ?? s.t0);
   }
   /** Spill av et segment på banen (starter avspillingen). */
   function play(s: Segment) {
@@ -434,7 +435,7 @@
     if (!view) return;
     playing = !playing;
     if (playing) {
-      if (cursor >= view.t1) cursor = view.t0;
+      if (cursor >= view.t1) cursor = block?.passings[0] ?? view.t0;
       last = 0;
       requestAnimationFrame(tick);
     }
@@ -529,7 +530,7 @@
                 <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
                   <span class="ct">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<em class="star">★ Best utført</em>{/if}</span>
                   <span class="big">{fmtLap(r.lapTime)}<small> s</small></span>
-                  <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av perfekt` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
+                  <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av estimert maks` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
                   {#if r.headline[0] ?? r.missing[0]}<small class="desc">{r.headline[0] ?? r.missing[0]}</small>{/if}
                   <span class="go" aria-hidden="true">›</span>
                 </button>
@@ -558,7 +559,7 @@
                     </tbody>
                   </table>
                 </div>
-                <p class="muted">★ = best utført (høyest poeng mot perfekt utførelse). Raskeste tid er i fet skrift.</p>
+                <p class="muted">★ = best utført (høyest poeng mot estimert maks). Raskeste tid er i fet skrift.</p>
               </details>
             {/if}
           </section>
@@ -654,12 +655,6 @@
               {:else}
                 <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {marks} wattMax={ridePmax ?? 1000} />
               {/if}
-              {#if wbalView}
-                <div class="battery">
-                  <Battery title={idealBat ? 'Deg' : ''} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
-                  {#if idealBat}<Battery title="Perfekt" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
-                </div>
-              {/if}
               {#if card}
                 <div class="tcard" aria-live="polite">
                   {#if card.kind === 'live'}
@@ -672,7 +667,7 @@
                       <div><span>Snitt</span><strong>{w(card.r.avgW)} W</strong></div>
                       <div><span>Fart</span><strong>{card.r.kmh.toFixed(1)}</strong></div>
                     </div>
-                    {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av perfekt{card.r.ideal ? ` · perfekt hopp ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
+                    {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av estimert maks{card.r.ideal ? ` · hopp i estimert maks ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
                     {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start, i {card.r.accelPlace}</small>{/if}
                   {:else}
                     <b>{card.title}</b>
@@ -686,6 +681,12 @@
                 </div>
               {/if}
             </div>
+            {#if wbalView}
+              <div class="battery">
+                <Battery title={idealBat ? 'Deg' : 'W′'} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
+                {#if idealBat}<Battery title="Estimert maks" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
+              </div>
+            {/if}
             <dl class="now">
               <div><dt>Runde</dt><dd>{pos?.lap ?? '–'}<small> / {block.lapTimes.length}</small></dd></div>
               <div><dt>Posisjon</dt><dd>{pos?.lap != null ? pos.meters.toFixed(0) : '–'}<small> m</small></dd></div>
@@ -794,7 +795,7 @@
             <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</p>
             {#if cadFit}
               <div class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span></div>
-              <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for perfekt F200, så tyngre gir og lav kadens gir lavere sprintwatt. Beste kadens kan bestemmes når økta har maksinnsatser både ved lav (ca 60–80) og høy kadens (over 120 rpm).</p>
+              <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for estimert maks på F200, så tyngre gir og lav kadens gir lavere sprintwatt. Beste kadens kan bestemmes når økta har maksinnsatser både ved lav (ca 60–80) og høy kadens (over 120 rpm).</p>
             {/if}
             <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span></div>
             <p class="muted">{ride?.ftp ? 'Fra FIT-fila' : 'Anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</p>
@@ -883,7 +884,7 @@
   @media (prefers-color-scheme: dark) { .seg button.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
   .toolbar select { max-width: 60%; }
   .trackwrap { position: relative; }
-  .battery { position: absolute; left: 8px; top: 8px; display: flex; gap: 2px; padding: 6px 4px; border-radius: 8px; background: color-mix(in srgb, var(--surface-1) 85%, transparent); border: 1px solid var(--grid); }
+  .battery { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-1); }
   .tcard { position: absolute; right: 8px; bottom: 8px; max-width: min(340px, 70%); background: color-mix(in srgb, var(--surface-1) 92%, transparent);
     border: 1px solid var(--grid-strong); border-left: 4px solid var(--brand-red); border-radius: 8px; padding: 8px 12px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
   .tcard b { display: block; font-size: 13px; }
@@ -945,7 +946,6 @@
     .lead { font-size: 18px; }
     .screen.play { padding-left: 8px; padding-right: 8px; }
     .trackbox { padding: 6px; }
-    .battery { transform: scale(0.72); transform-origin: top left; }
     .tcard { position: static; max-width: none; margin-top: 6px; box-shadow: none; }
     .transport select { flex: 1; }
     .playbtn { width: 100%; justify-content: center; }

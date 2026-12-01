@@ -65,7 +65,7 @@ export function buildReport(x: ReportInput): string {
   const best = x.f200s.length > 1 && scored.length ? scored.reduce((a, b) => (b.scoreTotal! > a.scoreTotal! || (b.scoreTotal === a.scoreTotal && b.lapTime < a.lapTime) ? b : a)) : null;
   if (x.f200s.length > 1) {
     out.push(`\n## F200 sammenlignet`);
-    out.push(table(['F200', 'Tid s', 'Gear inches', 'Toppwatt', 'Beste 5 s', 'Beste 10 s', 'Tømt på 200 %', 'Utførelse %', 'W′ før streken kJ', 'Full innsats før streken s', 'Siste økning m før', 'Fart ved streken', 'Fall %', 'Perfekt hopp m før'],
+    out.push(table(['F200', 'Tid s', 'Gear inches', 'Toppwatt', 'Beste 5 s', 'Beste 10 s', 'Tømt på 200 %', 'Utførelse %', 'W′ før streken kJ', 'Full innsats før streken s', 'Siste økning m før', 'Fart ved streken', 'Fall %', 'Hopp i estimert maks m før'],
       x.f200s.map((r) => [`${r === best ? '★ ' : ''}${segmentLabel(r.segment)}`, fmtLap(r.lapTime), n1(r.gearInches), n0(r.peakW), n0(r.best5?.w), n0(r.best10?.w), n0(r.capacityPct), r.scoreTotal ?? '', n1(r.wkjApproach), n1(r.ideal?.actualJumpS),
         n0(r.accelMeters), n1(r.ideal?.targetKmh ?? r.entryKmh), n1(r.dropPct), n0(r.ideal?.jumpX)])));
     if (best) out.push(`★ = best utført: ${segmentLabel(best.segment)}.`);
@@ -87,16 +87,16 @@ export function buildReport(x: ReportInput): string {
         r.rises.map((q) => [n0(q.meters), q.place, n1(q.fromKmh), n1(q.toKmh), n1(q.duration), n0(q.avgW), n1(q.wkj)])));
     }
     if (r.scores.length) {
-      out.push(`\n### Mot perfekt utførelse: ${r.scoreTotal} %`);
+      out.push(`\n### Mot estimert maks: ${r.scoreTotal} %`);
       out.push(r.summary.map((l) => `> ${l}`).join('\n>\n'));
       out.push('');
-      out.push(table(['Mål', 'Poeng', 'Deg', 'Perfekt'], r.scores.map((q) => [q.label, q.value, q.actual, q.perfect])));
+      out.push(table(['Mål', 'Poeng', 'Deg', 'Estimert maks'], r.scores.map((q) => [q.label, q.value, q.actual, q.perfect])));
     }
     if (id) {
-      out.push(`\nModell: CdA ${r.cdA?.toFixed(3)} m², CP ${n0(id.rider.cp)} W, sprintwatt ${n0(id.rider.pmax)} W fersk og fall τ ${n0(id.rider.tauF)} s (tilpasset beste snitt 1–15 s i økta), høyeste mulige fart ved streken ${n1(id.maxEntryKmh)} km/t, høydeprofil opp ${n0(id.profile.upFrom)}–${n0(id.profile.upTo)} m før, dykk ${n0(id.profile.diveFrom)}–${n0(id.profile.diveTo)} m før streken, ${n1(id.profile.H)} m, ρ 1,18, Crr 0,004, η 0,98. Perfekt hopp fra toppen ${n0(id.jumpX)} m før streken (${r.idealJumpPlace}), ${n1(id.jumpS)} s, snitt ${n0(id.jumpW)} W. Faktisk tid i full innsats før streken ${n1(id.actualJumpS)} s. Anslått gevinst ${id.gainS.toFixed(2)} s.${id.targetCapped ? ' Modellen nådde ikke helt den faktiske farten ved streken.' : ''}`);
+      out.push(`\nModell: CdA ${r.cdA?.toFixed(3)} m², CP ${n0(id.rider.cp)} W, sprintwatt ${n0(id.rider.pmax)} W fersk og fall τ ${n0(id.rider.tauF)} s (tilpasset beste snitt 1–15 s i økta), høyeste mulige fart ved streken ${n1(id.maxEntryKmh)} km/t, høydeprofil opp ${n0(id.profile.upFrom)}–${n0(id.profile.upTo)} m før, dykk ${n0(id.profile.diveFrom)}–${n0(id.profile.diveTo)} m før streken, ${n1(id.profile.H)} m, ρ 1,18, Crr 0,004, η 0,98. Hopp i estimert maks fra toppen ${n0(id.jumpX)} m før streken (${r.idealJumpPlace}), ${n1(id.jumpS)} s, snitt ${n0(id.jumpW)} W. Faktisk tid i full innsats før streken ${n1(id.actualJumpS)} s. Anslått gevinst ${id.gainS.toFixed(2)} s.${id.targetCapped ? ' Modellen nådde ikke helt den faktiske farten ved streken.' : ''}`);
     }
     out.push(`\n### Per halve runde`);
-    out.push(table(['Strekning', 'Hvor', 'W′ kJ', 'W′ kJ perfekt', 'kJ totalt', 'Snitt W', 'km/t inn', 'km/t ut', 'km/t ut perfekt'],
+    out.push(table(['Strekning', 'Hvor', 'W′ kJ', 'W′ kJ estimert maks', 'kJ totalt', 'Snitt W', 'km/t inn', 'km/t ut', 'km/t ut estimert maks'],
       r.splitsHalf.map((q) => [
         q.flying ? `200 m: ${n0(-q.fromM)}–${n0(-q.toM)}` : `${n0(q.fromM)}–${n0(Math.max(0, q.toM))} m før`, q.where,
         n1(q.wkj), n1(q.idealWkj), n1(q.kj), n0(q.avgW), n1(q.kmhIn), n1(q.kmhOut), n1(q.idealKmhOut),
@@ -116,7 +116,7 @@ export function buildReport(x: ReportInput): string {
     }
     out.push(`\n### Rådata (1 s)`);
     out.push('Tid er sekunder relativt til starten av den tidtatte 200m. Fart fra ' + (x.speedSource ?? 'ukjent') + '. Watt har ca 0,5–1 s forsinkelse mot fart.');
-    out.push('```csv\nt_s,m_for_streken,kmh,watt,kadens,wprime_kj,kmh_perfekt,wprime_kj_perfekt\n' + rows.map((q) => q.join(',')).join('\n') + '\n```');
+    out.push('```csv\nt_s,m_for_streken,kmh,watt,kadens,wprime_kj,kmh_estmaks,wprime_kj_estmaks\n' + rows.map((q) => q.join(',')).join('\n') + '\n```');
   }
 
   if (x.intervals) {

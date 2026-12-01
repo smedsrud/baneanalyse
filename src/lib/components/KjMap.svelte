@@ -31,7 +31,7 @@
   });
   const nice = (p: string) => (p === 'oppløpssiden' ? 'oppløp' : p === 'langsiden bak' ? 'langside bak' : p);
 
-  // W′ brukt: deg mot perfekt
+  // W′ brukt: deg mot estimert maks
   const cur = $derived((r.usedCurve ?? []).filter((q) => q.x <= X_MAX));
   const ymax = $derived(Math.max(0.5, ...cur.flatMap((q) => [q.you, q.ideal])) * 1.08);
   const y0 = 100, y1 = 232;
@@ -65,7 +65,7 @@
 
 {#if segs.length && cur.length}
   <div class="kjmap">
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Hvor en ekstra kJ er verdt mest langs banen, og kJ brukt mot perfekt" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
+    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Hvor en ekstra kJ er verdt mest langs banen, og kJ brukt mot estimert maks" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
       <text x={padL} y="12" class="cap">Hvor energi er mest verdt <tspan class="dim">(mørkere = 1 kJ ekstra gir raskere tid)</tspan></text>
       {#each segs as s}
         <rect x={xs(s.fromX)} y="20" width={Math.max(0.5, xs(s.toX) - xs(s.fromX)) + 0.4} height="30" class="val" style:opacity={alpha(s.hsPerKJ)} />
@@ -86,7 +86,7 @@
       <text x={xs(0) + 4} y={y1 - 4} class="mark">Start</text>
       {#if jumpX !== null && jumpX <= X_MAX}
         <line x1={xs(jumpX)} y1={y0} x2={xs(jumpX)} y2={y1} class="jump" />
-        <text x={xs(jumpX) + 4} y={y0 + 10} class="mark">Perfekt: full gass herfra</text>
+        <text x={xs(jumpX) + 4} y={y0 + 10} class="mark">Estimert maks: full gass herfra</text>
       {/if}
 
       {#each ticks as t}
@@ -101,15 +101,15 @@
       {/if}
     </svg>
     <div class="legend">
-      <span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Perfekt</span><span><i class="sw gapc"></i>Brukt tidligere enn perfekt</span>
+      <span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Estimert maks</span><span><i class="sw gapc"></i>Brukt tidligere enn estimert maks</span>
     </div>
     <p class="read">
       {#if hover}
         <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}).
         {#if hover.v?.hsPerKJ != null}1 kJ ekstra her gir ca {hover.v.hsPerKJ.toFixed(0)} hundredeler raskere 200.{/if}
-        {#if hover.q}Du har brukt {hover.q.you.toFixed(1)} kJ, perfekt {hover.q.ideal.toFixed(1)} kJ.{/if}
+        {#if hover.q}Du har brukt {hover.q.you.toFixed(1)} kJ, estimert maks {hover.q.ideal.toFixed(1)} kJ.{/if}
       {:else}
-        Hold markøren over figuren for tall. Fargen viser hvor mye raskere 200m blir hvis du hadde brukt 1 kJ ekstra akkurat der. Skraveringen er energi du brukte tidligere enn i perfekt utførelse, altså før den var mest verdt. Modellanslag.
+        Hold markøren over figuren for tall. Fargen viser hvor mye raskere 200m blir hvis du hadde brukt 1 kJ ekstra akkurat der. Skraveringen er energi du brukte tidligere enn i estimert maks, altså før den var mest verdt. Modellanslag.
       {/if}
     </p>
   </div>

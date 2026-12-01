@@ -23,7 +23,7 @@
 </script>
 
 <div class="spider">
-  <svg viewBox="0 0 {W} {H}" role="img" aria-label="Utførelse mot perfekt, edderkoppdiagram">
+  <svg viewBox="0 0 {W} {H}" role="img" aria-label="Utførelse mot estimert maks, edderkoppdiagram">
     {#each [25, 50, 75] as ring}
       <polygon points={poly(scores.map(() => ring))} class="ring" />
     {/each}
@@ -48,11 +48,11 @@
   </svg>
   <div class="legend">
     <span><i class="sw you"></i>Deg</span>
-    <span><i class="sw perfect"></i>Perfekt (100)</span>
+    <span><i class="sw perfect"></i>Estimert maks (100)</span>
   </div>
   {#if hover !== null}
     {@const s = scores[hover]}
-    <div class="tip"><b>{s.label}: {s.value}</b><span>Deg: {s.actual}</span><span>Perfekt: {s.perfect}</span></div>
+    <div class="tip"><b>{s.label}: {s.value}</b><span>Deg: {s.actual}</span><span>Estimert maks: {s.perfect}</span></div>
   {/if}
 </div>
 
