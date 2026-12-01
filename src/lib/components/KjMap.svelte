@@ -34,7 +34,7 @@
   });
   const nice = (p: string) => (p === 'oppløpssiden' ? 'oppløp' : p === 'langsiden bak' ? 'langside bak' : p);
 
-  // Energi brukt: all energi (linjer) og delen over terskel, W′ (skravert), deg mot estimert maks
+  // Energi brukt: all energi (linjer) og delen over terskel, W′ (skravert), deg mot ideell innsats
   const cur = $derived((r.usedCurve ?? []).filter((q) => q.x <= X_MAX));
   /** Startverdi ved venstre kant, så kurvene starter på 0 der grafen starter. */
   const zero = $derived(cur[0] ?? { you: 0, ideal: 0, youTot: 0, idealTot: 0 });
@@ -91,7 +91,7 @@
 
 {#if segs.length && cur.length}
   <div class="kjmap">
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Hvor en ekstra kJ er verdt mest langs banen, og kJ brukt mot estimert maks" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
+    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Hvor en ekstra kJ er verdt mest langs banen, og kJ brukt mot ideell innsats" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
       <text x={padL} y="12" class="cap">Hvor energi er mest verdt <tspan class="dim">(mørkere = 1 kJ ekstra gir raskere tid)</tspan></text>
       {#each segs as s}
         <rect x={xs(s.fromX)} y="20" width={Math.max(0.5, xs(s.toX) - xs(s.fromX)) + 0.4} height="30" class="val" style:opacity={alpha(s.hsPerKJ)} />
@@ -130,7 +130,7 @@
       <text x={xs(0) + 4} y={y1 - 4} class="mark">Start</text>
       {#if jumpX !== null && jumpX <= X_MAX}
         <line x1={xs(jumpX)} y1={y0} x2={xs(jumpX)} y2={y1} class="jump" />
-        <text x={xs(jumpX) + 4} y={y0 + 10} class="mark">Estimert maks: full gass herfra</text>
+        <text x={xs(jumpX) + 4} y={y0 + 10} class="mark">Ideell innsats: full gass herfra</text>
       {/if}
 
       {#each ticks as t}
@@ -145,16 +145,16 @@
       {/if}
     </svg>
     <div class="legend">
-      <span><i class="sw you"></i>Deg, all energi</span><span><i class="sw ideal"></i>Estimert maks, all energi</span><span><i class="sw wfc"></i>Deg over terskel (W′)</span><span><i class="sw idw"></i>Estimert maks over terskel</span><span><i class="sw lapc"></i>Hel runde</span>{#if hasLane}<span><i class="sw lanec"></i>Høyde i banen, snitt per runde</span>{/if}
+      <span><i class="sw you"></i>Deg, all energi</span><span><i class="sw ideal"></i>Ideell innsats, all energi</span><span><i class="sw wfc"></i>Deg over terskel (W′)</span><span><i class="sw idw"></i>Ideell innsats over terskel</span><span><i class="sw lapc"></i>Hel runde</span>{#if hasLane}<span><i class="sw lanec"></i>Høyde i banen, snitt per runde</span>{/if}
     </div>
     <p class="read">
       {#if hover}
         <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}).
         {#if hover.v?.hsPerKJ != null}1 kJ ekstra her gir ca {hover.v.hsPerKJ.toFixed(0)} hundredeler raskere 200.{/if}
-        {#if hover.q}{@const z = rel(hover.q)}Du har brukt {z.youTot.toFixed(1)} kJ, {z.you.toFixed(1)} av dem over terskel. Estimert maks: {z.idealTot.toFixed(1)} kJ, {z.ideal.toFixed(1)} over terskel.{/if}
+        {#if hover.q}{@const z = rel(hover.q)}Du har brukt {z.youTot.toFixed(1)} kJ, {z.you.toFixed(1)} av dem over terskel. Ideell innsats: {z.idealTot.toFixed(1)} kJ, {z.ideal.toFixed(1)} over terskel.{/if}
         {#if hover.ln}Snitthøyde denne runden ca {hover.ln.m.toFixed(1)} m fra svart.{/if}
       {:else}
-        Hold markøren over figuren for tall. Fargen øverst viser hvor mye raskere 200m blir hvis du hadde brukt 1 kJ ekstra akkurat der. Linjene er all energi du har tråkket fra venstre kant, det skraverte feltet er delen over terskel (W′), som er den som tømmes i en sprint. Estimert maks kjører med din watt fram til opptrappingen. Modellanslag.
+        Hold markøren over figuren for tall. Fargen øverst viser hvor mye raskere 200m blir hvis du hadde brukt 1 kJ ekstra akkurat der. Linjene er all energi du har tråkket fra venstre kant, det skraverte feltet er delen over terskel (W′), som er den som tømmes i en sprint. Ideell innsats kjører med din watt fram til opptrappingen.
       {/if}
     </p>
   </div>

@@ -50,7 +50,7 @@
       {:else if d < -0.05}Å gå på allerede opp bakken sparer {(-d).toFixed(1)} kJ for samme fart ved start.
       {:else}Modellen finner ingen gevinst i å gå på tidligere: begge linjene er like fordi beste valg er å vente til etter bakken. {/if}
       Å holde farten helt uten å gå på ville krevd mer enn maksimal sprintwatt, så det er ikke et alternativ.
-      Modellanslag. Begge variantene velger selv beste opptrapping og tidspunkt for full gass.
+      Begge variantene velger selv beste opptrapping og tidspunkt for full gass.
     </p>
     {#if r.dive}
       <h4>Hvor lav kan farten ut av sving 4 være?</h4>
@@ -66,7 +66,7 @@
           {/each}
         </tbody>
       </table>
-      <p class="read">Mål: {r.dive.targetKmh.toFixed(1)} km/t ved start (det modellen når fra din fart ut av sving 4{r.dive.actualKmh !== null ? `, ca ${r.dive.actualKmh.toFixed(0)} km/t, uthevet` : ''}). Maks fart ved start er med full gass hele dykket. Modellanslag.</p>
+      <p class="read">Mål: {r.dive.targetKmh.toFixed(1)} km/t ved start (det modellen når fra din fart ut av sving 4{r.dive.actualKmh !== null ? `, ca ${r.dive.actualKmh.toFixed(0)} km/t, uthevet` : ''}). Maks fart ved start er med full gass hele dykket.</p>
     {/if}
   </div>
 {/if}

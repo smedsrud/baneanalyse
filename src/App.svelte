@@ -95,7 +95,7 @@
   /** Ekstra meter per runde → høyde i banen, fra 3D-modellen av banen (dosering og bredde). */
   const tg3 = new TrackGeometry(track, defaultParams(track));
   const toHeight = extraToLateral(tg3, lateralToOffset, FENCE);
-  /** Høydeprofil for estimert maks F200: høyden ved vantet der dykket starter, fra 3D-modellen av banen. */
+  /** Høydeprofil for ideell innsats F200: høyden ved vantet der dykket starter, fra 3D-modellen av banen. */
   const profile = (() => {
     const pr = f200Profile(track, radius(track), 0);
     const d = tg3.dFromMeters(track.length - pr.diveFrom);
@@ -190,8 +190,14 @@
   const lapExtraAll = $derived(views.map((v) => (v.lapDist && refDist ? v.lapDist.map((d) => track.length * (d / refDist - 1)) : null)));
   const lapExtra = $derived(lapExtraAll[blockIdx] ?? null);
 
+  /** Gjennomsnittlig blå strek og vant rundt runden (langs dekket). */
+  const laneRef = (() => { let blue = 0, fence = 0; for (let k = 0; k < 40; k++) { const d = (k / 40) * track.length; blue += tg3.blue(d) / 40; fence += tg3.width(d) / 40; } return { blue, fence }; })();
+  /** Snitthøyde per runde (meter fra svart langs dekket) i hver bolk, fra rundelengden. */
+  const deckAll = $derived(views.map((v) => (v.lapDist && refDist ? lapLaterals(v.lapDist, refDist, track.length, toHeight).map((lat) => Math.max(0, lateralToOffset(lat, laneRef.blue, laneRef.fence))) : null)));
+  /** Loddrett høyde i banen ved meter etter start/mål og meter fra svart, fra 3D-modellen (dosering). */
+  const heightOf = (m: number, deck: number) => tg3.point(tg3.dFromMeters(m), deck).y;
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null })) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf })) : [],
   );
   /** Best utførte F200 (høyest poeng, ved likt: raskest) og raskeste, når det er flere. */
   const bestF200 = $derived.by(() => {
@@ -205,22 +211,24 @@
    * før første passering, der rundelengden ikke finnes. x = meter før startstreken (start og slutt på runden).
    */
   function laneOf(r: (typeof f200s)[number]): { x0: number; x1: number; m: number }[] | null {
-    const b = r.segment.block, v = views[b], blk = timing?.blocks[b];
-    if (!v?.lapDist || !refDist || !blk || r.segment.flyingLap == null) return null;
-    const lats = lapLaterals(v.lapDist, refDist, track.length, toHeight);
+    const deck = deckAll[r.segment.block];
+    if (!deck || r.segment.flyingLap == null) return null;
     const j = r.segment.flyingLap, L = track.length;
-    // Gjennomsnittlig blå strek og vant rundt runden (svinger og langsider)
-    let blue = 0, fence = 0;
-    for (let k = 0; k < 40; k++) { const d = (k / 40) * L; blue += tg3.blue(d) / 40; fence += tg3.width(d) / 40; }
     const out: { x0: number; x1: number; m: number }[] = [];
-    for (let k = 0; k < lats.length; k++) {
+    for (let k = 0; k < deck.length; k++) {
       const x0 = (j - k) * L, x1 = (j - k - 1) * L;
       if (x1 > r.metersAt(r.t0) || x0 < r.metersAt(r.t1)) continue;
-      out.push({ x0, x1, m: Math.max(0, lateralToOffset(lats[k], blue, fence)) });
+      out.push({ x0, x1, m: deck[k] });
     }
     return out;
   }
   const lanes = $derived(new Map(f200s.map((r) => [r.segment.id, laneOf(r)])));
+  /** Mest potensial: der modellen finner mest tid å hente (ideell utførelse mot din tid), når det er flere. */
+  const potF200 = $derived.by(() => {
+    const g = f200s.filter((r) => r.ideal && r.ideal.gainS > 0.02);
+    if (f200s.length < 2 || !g.length) return null;
+    return g.reduce((a, b) => (b.ideal!.gainS > a.ideal!.gainS ? b : a)).segment.id;
+  });
   const fastestF200 = $derived(f200s.length < 2 ? null : f200s.reduce((a, b) => (b.lapTime < a.lapTime ? b : a)).segment.id);
   const intervalSegs = $derived(detection?.segments.filter((s) => s.type === 'interval' || s.type === 'tempo') ?? []);
   const intervals = $derived(
@@ -262,7 +270,7 @@
     return { best5: band(r.best5), best10: band(r.best10), peak: r.peakT !== null && r.peakW !== null ? { m: m(r.peakT), w: r.peakW } : null };
   });
 
-  /** Estimert maks under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
+  /** Ideell innsats under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
   const idealBat = $derived.by(() => {
     if (!block) return null;
     const r = f200s.find((x) => x.segment.block === blockIdx && x.ideal && cursor >= x.t0 - 1 && cursor <= x.t1 + 25);
@@ -398,7 +406,7 @@
       void detection; void intervals;
       await progressTo(0.8, 300);
       if (r) {
-        loading.sub = 'Sammenligner med estimert maks';
+        loading.sub = 'Sammenligner med ideell utførelse';
         await nextFrame();
         void f200s;
       }
@@ -576,9 +584,9 @@
             <div class="cards">
               {#each f200s as r (r.segment.id)}
                 <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
-                  <span class="ct">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<em class="star">★ Best utført</em>{/if}</span>
+                  <span class="ct">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<em class="star">★ Best utført</em>{/if}{#if r.segment.id === potF200}<em class="pot">Mest potensial</em>{/if}</span>
                   <span class="big"><Roll value={r.lapTime} digits={3} ms={1300} /><small> s</small></span>
-                  <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av estimert maks` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
+                  <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av ideell innsats` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
                   {#if r.headline[0] ?? r.missing[0]}<small class="desc">{r.headline[0] ?? r.missing[0]}</small>{/if}
                   <span class="go" aria-hidden="true">›</span>
                 </button>
@@ -589,25 +597,25 @@
                 <summary>Sammenlign F200</summary>
                 <div class="tw">
                   <table>
-                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>Tømt på 200</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th></tr></thead>
+                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
                     <tbody>
                       {#each f200s as r (r.segment.id)}
                         <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
-                          <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}</td>
+                          <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}{r.segment.id === potF200 ? ' (mest potensial)' : ''}</td>
                           <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
                           <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
-                          <td>{r.capacityPct !== null ? `${Math.round(r.capacityPct)} %` : '–'}</td>
                           <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
                           <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
                           <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>
                           <td>{r.ideal ? r.ideal.targetKmh.toFixed(1) : r.entryKmh?.toFixed(1) ?? '–'}</td>
                           <td>{r.dropPct !== null ? `${r.dropPct > 0 ? '−' : '+'}${Math.abs(r.dropPct).toFixed(1)} %` : '–'}</td>
+                          <td>{r.balFinish !== null ? `${r.balFinish.toFixed(1)} kJ${r.balSize ? ` (${Math.round((r.balFinish / r.balSize) * 100)} %)` : ''}` : '–'}</td>
                         </tr>
                       {/each}
                     </tbody>
                   </table>
                 </div>
-                <p class="muted">★ = best utført (høyest poeng mot estimert maks). Raskeste tid er i fet skrift.</p>
+                <p class="muted">★ = best utført (høyest poeng mot ideell utførelse). Mest potensial = mest tid å hente. Raskeste tid er i fet skrift.</p>
               </details>
             {/if}
           </section>
@@ -657,7 +665,7 @@
 
       {:else if screen.name === 'f200'}
         {#if curF200}
-          <F200Detail report={curF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
+          <F200Detail report={curF200} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
         {:else}
           <p class="muted">Fant ikke denne F200 i økta.</p>
         {/if}
@@ -715,7 +723,7 @@
                       <div><span>Snitt</span><strong>{w(card.r.avgW)} W</strong></div>
                       <div><span>Fart</span><strong>{card.r.kmh.toFixed(1)}</strong></div>
                     </div>
-                    {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av estimert maks{card.r.ideal ? ` · hopp i estimert maks ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
+                    {#if card.r.scoreTotal !== null}<small><b class="pct">{card.r.scoreTotal} %</b> av ideell innsats{card.r.ideal ? ` · hopp med ideell innsats ${Math.round(card.r.ideal.jumpX)} m før` : ''}</small><br />{/if}
                     {#if card.r.accelMeters !== null}<small>Fartsøkning {Math.round(card.r.accelMeters)} m før start, i {card.r.accelPlace}</small>{/if}
                   {:else}
                     <b>{card.title}</b>
@@ -732,7 +740,7 @@
             {#if wbalView}
               <div class="battery">
                 <Battery title={idealBat ? 'Deg' : 'W′'} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
-                {#if idealBat}<Battery title="Estimert maks" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
+                {#if idealBat}<Battery title="Ideell innsats" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
               </div>
             {/if}
             <dl class="now">
@@ -800,9 +808,9 @@
       {:else if screen.name === 'settings'}
         <section class="settings">
           <div class="files">
-            <span><b>Tidtaking</b> {timing.name}: {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</span>
+            <span><b>Banedata</b> {timing.name}: {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</span>
             {#if rawRide}
-              <span><b>Sykkelcomputer</b> {rawRide.name}: {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}, {rawRide.lapPresses.length} lap-trykk{ride?.hrSimulated ? ', puls simulert' : ''}</span>
+              <span><b>Sykkeldata</b> {rawRide.name}: {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}, {rawRide.lapPresses.length} lap-trykk{ride?.hrSimulated ? ', puls simulert' : ''}</span>
             {/if}
             <div class="row">
               <button class="btn-primary" onclick={() => nav('#/')}>Ny analyse</button>
@@ -823,7 +831,7 @@
               </div>
               {#if cadFit}
                 <p class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span></p>
-                <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for estimert maks på F200, så tyngre gir og lav kadens gir lavere sprintwatt.</p>
+                <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for ideell innsats på F200, så tyngre gir og lav kadens gir lavere sprintwatt.</p>
               {/if}
             </fieldset>
 
@@ -904,14 +912,11 @@
   .group h2 small { font-weight: 400; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
   .card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 14px 40px 14px 16px; border-radius: 14px;
-    border: 1px solid var(--grid); border-left: 5px solid var(--series-1); background: var(--surface-1); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+    border: 1px solid var(--grid); background: var(--surface-1); transition: transform 0.15s ease, box-shadow 0.15s ease; }
   .card:hover { background: var(--surface-1); transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); }
-  .card.f200 { border-left-color: var(--brand-red); }
-  .card.interval { border-left-color: var(--brand-cyan); }
-  .card.sprint { border-left-color: var(--series-7); }
-  .card.block { border-left-color: var(--grid-strong); }
-  .card.best { box-shadow: inset 0 0 0 1px var(--brand-yellow); border-color: var(--brand-yellow); border-left-color: var(--brand-red); }
+  .card.best { border-color: var(--text-secondary); }
   .card .ct { font-size: 13px; font-weight: 600; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card .pot { font-style: normal; font-size: 11px; padding: 0 7px; border-radius: 8px; border: 1px solid var(--text-primary); color: var(--text-primary); }
   .card .star { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: var(--brand-yellow); color: var(--brand-ink); }
   .card .big { font-size: 30px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; line-height: 1.15; }
   .card .big small { font-size: 14px; font-weight: 400; font-style: normal; color: var(--text-secondary); }

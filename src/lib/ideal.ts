@@ -1,5 +1,5 @@
 /**
- * Fysikkmodell av estimert maks på F200 for denne rytteren: samme fart ved startstreken, så fersk som mulig på 200m.
+ * Fysikkmodell av ideell innsats på F200 for denne rytteren: samme fart ved startstreken, så fersk som mulig på 200m.
  *
  * Bevegelseslikning langs svart strek, i steg på 0,5 m:
  *   m·v·dv/ds = η·P/v − ½·ρ·CdA·v² − Crr·m·g − m·g·dh/ds
@@ -8,10 +8,10 @@
  * - Sprintwatt faller med tiden i full innsats, ikke med energien (sprint under 60 s er begrenset av mekanisk belastning,
  *   jf. kommentaren til PMC7966696, og eksponentielt fall etter under 3 s, Applied Sciences 2021):
  *     Pmaks(τ) = CP + (Pmax − CP) · e^(−τ/τf), τ = tid siden hoppet startet.
- * - Estimert maks tilløp: terskelwatt, opp i banen mellom 0,65 og 0,45 runde før streken, dykk mellom 0,2 og 0,05 runde
+ * - Ideell innsats tilløp: terskelwatt, opp i banen mellom 0,65 og 0,45 runde før streken, dykk mellom 0,2 og 0,05 runde
  *   før (høyde H gir gratis fart). Hopp med full innsats (en andel k av Pmaks(τ)). Hoppunkt og k velges slik at farten
  *   ved streken blir den samme som i virkeligheten, og slik at 200m-tiden blir best.
- * - På 200m: faktisk watt, skalert med hvor fersk rytteren er: Pmaks(τ estimert maks) / Pmaks(τ faktisk).
+ * - På 200m: faktisk watt, skalert med hvor fersk rytteren er: Pmaks(τ ideell innsats) / Pmaks(τ faktisk).
  *   Gevinsten i tid er forskjellen mellom to simuleringer av 200m (skalert og ikke), så feil i modellen slår mindre ut.
  * Tallene er modellanslag. De er best til å sammenligne forsøk og se hvor innsatsen bør komme.
  */
@@ -34,6 +34,21 @@ export interface Rider {
    * så den ikke får fart «gratis» med terskelwatt rytteren ikke kjørte. Uten den: terskelwatt (CP).
    */
   baseAt?: (x: number) => number;
+  /**
+   * Hvor mye lengre vei rytteren kjørte per meter langs svart (rundelengde / 200 m) i tilløpet. Høyt i banen er veien lengre.
+   * Uten den: 1 (svart strek hele veien).
+   */
+  stretchAt?: (x: number) => number;
+  /** CdA før hoppet (oppvarming og opptrapping, sittende mer oppreist), tilpasset rytterens egen fart. Uten den: cdA. */
+  cdaBase?: number;
+  /** Rullemotstand tilpasset rytterens egne runder. Uten den: PHYS.crr. */
+  crr?: number;
+  /**
+   * Der rytterens egen opptrapping startet (m før streken), og snittwatten rytteren holdt før det.
+   * Modellen prøver både rytterens opptrapping og sin egne derfra (holdW, så egen opptrapping), og velger det som koster minst.
+   */
+  windFromX?: number;
+  holdW?: number;
 }
 
 /**
@@ -129,6 +144,8 @@ export interface IdealResult {
   windW: number;
   windX: number;
   windRamp: boolean;
+  /** true = modellens egen opptrapping fra der din startet, false = din opptrapping beholdt. */
+  windOwn: boolean;
   /** Hoppunkt (m før streken), tid fra hopp til streken (s), snittwatt i hoppet og andel av full innsats. */
   jumpX: number;
   jumpS: number;
@@ -138,14 +155,14 @@ export interface IdealResult {
   actualJumpS: number;
   /** Fart ved streken (km/t), samme som i virkeligheten (eller det modellen klarer, se targetCapped). */
   entryKmh: number;
-  /** Kadens (rpm) på toppen i estimert maks, når meter per tråkk er kjent. */
+  /** Kadens (rpm) på toppen med ideell innsats, når meter per tråkk er kjent. */
   topCad: number | null;
   /** Høyeste fart ved streken modellen kan nå med dine beste wattsnitt (km/t). */
   maxEntryKmh: number;
   /** Faktisk fart ved streken (km/t), og om modellen ikke klarte den. */
   targetKmh: number;
   targetCapped: boolean;
-  /** W′ (kJ) brukt før streken og på 200 i estimert maks. */
+  /** W′ (kJ) brukt før streken og på 200 med ideell innsats. */
   wkjBefore: number;
   wkjFlying: number;
   /** Anslått tidsgevinst på 200 (s) og 200-tid. */
@@ -159,7 +176,13 @@ export interface IdealResult {
  * opp fra midt på langsiden bak (upFrom) til toppen et stykke inn i sving 3 (upTo), ved vantet gjennom sving 3–4,
  * og dykk ut av sving 4 (diveFrom) ned til svart før streken (diveTo). H = høyde (m) ved vantet der dykket starter.
  */
-export interface Profile { upFrom: number; upTo: number; diveFrom: number; diveTo: number; H: number }
+export interface Profile {
+  upFrom: number; upTo: number; diveFrom: number; diveTo: number; H: number;
+  /** Ut av sving 4 (m før streken): senest full gass her. */
+  bendOut?: number;
+  /** Rytterens egen høyde (m, loddrett) før bakken i siste runde, etter meter før streken. Uten den: svart (0). */
+  pre?: (x: number) => number;
+}
 
 /**
  * Lager profilen fra banegeometrien. Gjelder baner der den tidtatte 200m starter på start/mål (som Asker).
@@ -176,23 +199,28 @@ export function f200Profile(c: { length: number; straight: number; finishAt: num
     upTo: xOf(b3 + 0.25 * bend),    // oppe ved vantet inn i sving 3
     diveFrom: xOf(b3 + 0.7 * bend), // ut av sving 4
     diveTo: 5,                      // på svart like før streken
+    bendOut: xOf(b3 + bend),        // ut av sving 4
     H,
   };
 }
 
 export function heightAt(x: number, pr: Profile): number {
   const { upFrom, upTo, diveFrom, diveTo, H } = pr;
-  if (x > upFrom || x < diveTo) return 0;
-  if (x > upTo) return (H * (upFrom - x)) / (upFrom - upTo);
+  if (x < diveTo) return 0;
+  if (x > upFrom) return pr.pre ? pr.pre(x) : 0;
+  // Bakken: fra der rytteren lå ved upFrom, opp til vantet
+  const h0 = pr.pre ? Math.min(H, pr.pre(upFrom)) : 0;
+  if (x > upTo) return h0 + ((H - h0) * (upFrom - x)) / (upFrom - upTo);
   if (x > diveFrom) return H;
   return (H * (x - diveTo)) / (diveFrom - diveTo);
 }
 
 /** Ett steg i bevegelseslikningen. */
-function step(r: Rider, v: number, p: number, dh: number, ds: number): number {
-  const { rho, crr, eta, g, rot } = PHYS;
+function step(r: Rider, v: number, p: number, dh: number, ds: number, cda = r.cdA): number {
+  const { rho, eta, g, rot } = PHYS;
+  const crr = r.crr ?? PHYS.crr;
   const m = r.massKg;
-  const f = (eta * p) / v - 0.5 * rho * r.cdA * v * v - crr * m * g - (m * g * dh) / ds;
+  const f = (eta * p) / v - 0.5 * rho * cda * v * v - crr * m * g - (m * g * dh) / ds;
   return Math.max(1, v + (f / (m * rot * v)) * ds);
 }
 
@@ -203,10 +231,17 @@ function step(r: Rider, v: number, p: number, dh: number, ds: number): number {
 /** Hvor raskt rytteren kan endre watt (s): ingen går fra terskel til full sprint på et øyeblikk. */
 const P_LAG = 0.7;
 
-function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, k: number, keep: boolean, pW = r.cp, windX = Infinity, ramp = false) {
+/** Tilstand i tilløpet, for å starte en simulering midt i (felles start er lik for alle valg). */
+interface ApState { x: number; v: number; used: number; tau: number; work: number; tot: number; pa: number }
+
+function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, k: number, keep: boolean, pW = r.cp, windX = Infinity, ramp = false, own = false, from?: ApState, trace?: ApState[]) {
   const ds = 0.5;
-  const base = (xx: number) => (r.baseAt ? r.baseAt(xx) : r.cp);
+  // own: modellens egen opptrapping fra der rytteren startet sin (rytterens watt før det, holdW etter)
+  const base = (xx: number) => (own && r.windFromX !== undefined && xx <= r.windFromX ? r.holdW ?? r.cp : r.baseAt ? r.baseAt(xx) : r.cp);
   let x = x0, v = Math.max(1, v0), used = 0, tau = 0, work = 0, tot = 0, pa = base(x0);
+  if (from) ({ x, v, used, tau, work, tot, pa } = from);
+  /** Grensen for full innsats: terskel + halve veien til toppwatt (samme som for rytterens faktiske hopp). */
+  const fullW = r.cp + 0.5 * (r.pmax - r.cp);
   const pts: SimPoint[] = [];
   while (x > 0) {
     const jump = x <= jumpX;
@@ -214,16 +249,20 @@ function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, 
     const pWind = ramp && windX > jumpX ? r.cp + ((pW - r.cp) * (windX - x)) / (windX - jumpX) : pW;
     const f = cadFactor(r, v);
     const target = jump ? Math.max(r.cp, k * pCap(r, tau) * f) : x <= windX ? Math.max(base(x), Math.min(pWind, r.pmax * f)) : base(x);
-    const dt = ds / v;
+    // Faktisk vei for denne meteren langs svart (lengre høyt i banen)
+    const dsr = ds * (r.stretchAt ? r.stretchAt(x) : 1);
+    const dt = dsr / v;
     // Watten følger målet med litt forsinkelse (P_LAG), som når en rytter trår seg opp
     pa += (target - pa) * Math.min(1, dt / P_LAG);
     const p = pa;
-    if (jump) { tau += dt; work += p * dt; }
+    // Tid i full innsats: hoppet, og all annen tid over grensen for full innsats (også når modellen bruker din watt)
+    if (jump || p >= fullW) { tau += dt; work += p * dt; }
     if (p > r.cp) used += (p - r.cp) * dt;
     tot += p * dt;
-    v = step(r, v, p, heightAt(x - ds, pr) - heightAt(x, pr), ds);
+    v = step(r, v, p, heightAt(x - ds, pr) - heightAt(x, pr), dsr, jump ? r.cdA : r.cdaBase ?? r.cdA);
     x -= ds;
     if (keep) pts.push({ x, v, p, used, tot });
+    if (trace) trace.push({ x, v, used, tau, work, tot, pa });
   }
   return { v, used, tau, avgW: tau > 0 ? work / tau : r.cp, pts, pLast: pa, tot };
 }
@@ -278,12 +317,12 @@ export function replayApproach(r: Rider, pr: Profile, x0: number, v0: number, po
 }
 
 /**
- * Estimert maks med samme fart ved streken.
+ * Ideell innsats med samme fart ved streken.
  * x0, v0: start av tilløpet (m før streken, m/s). targetV: faktisk fart ved streken (m/s).
  * powerAt: faktisk watt på 200m, som funksjon av tid etter streken.
  * actualJumpS: hvor lenge rytteren faktisk hadde vært i full innsats ved streken (s).
  */
-export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number, powerAt: (t: number) => number, actualJumpS: number, actualCadF: (t: number) => number = () => 1): IdealResult | null {
+export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number, powerAt: (t: number) => number, actualJumpS: number, actualCadF: (t: number) => number = () => 1, budget?: number): IdealResult | null {
   // Rytterens snittinnsats på 200m: faktisk watt delt på det rytteren kunne gitt (tretthet og kadens)
   const T = flyingActual(r, L, targetV, powerAt);
   let es = 0, en = 0;
@@ -293,39 +332,79 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   const base = flying(r, L, targetV, effort, actualJumpS, 0, false, powerAt(0));
   // Hoppet starter fra toppen: tidligst når høyden er tatt (upTo), aldri i bakken opp.
   // Opptrapping fra en halv runde før bakken, med watt under full innsats (CP til halvveis mot Pmax).
-  const hiX = Math.min(x0, pr.upTo), loX = Math.max(0, pr.diveTo);
+  // Full gass tidligst på toppen og senest ut av sving 4 (alle sylindre ut av svingen)
+  const hiX = Math.min(x0, pr.upTo), loX = Math.min(hiX, Math.max(0, pr.bendOut ?? pr.diveTo));
   // Opptrappingen kan starte fra en halv runde før bakken til toppen
-  const windStarts = [pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
+  const windStarts = [...new Set([pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo, ...(r.windFromX !== undefined ? [r.windFromX] : [])].map((x) => Math.min(x0, x)))].sort((a, b) => b - a);
   const windX0 = windStarts[0];
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
-  type Best = { jumpX: number; k: number; pW: number; wX: number; ramp: boolean; used: number };
+  // Rytterens egen opptrapping, og modellens egen fra samme sted (når den er kjent)
+  const owns = r.windFromX !== undefined ? [false, true] : [false];
+  type Best = { jumpX: number; k: number; pW: number; wX: number; ramp: boolean; own: boolean; used: number };
   let best: Best | null = null;
   // Opptrappingswatt fra terskel til wMax i steg på 25 W, med wMax selv (den høyeste farten bruker den)
   const pWs: number[] = [];
   for (let pw = r.cp; pw < wMax - 1e-6; pw += 25) pWs.push(pw);
   pWs.push(wMax);
   const search = (tv: number) => {
-    for (const ramp of [false, true]) for (const windX of windStarts) for (const pW of pWs) {
+    for (const own of owns) for (const ramp of [false, true]) for (const windX of windStarts) for (const pW of pWs) {
       // Uten opptrapping (terskelwatt og ingen egen watt i tilløpet) spiller startpunktet ingen rolle
       if (!r.baseAt && pW === r.cp && (windX !== windX0 || ramp)) continue;
+      // Egen opptrapping kan ikke starte før rytterens (før det følger modellen rytteren)
+      if (own && windX > r.windFromX! + 1e-6) continue;
       for (let jx = loX; jx <= hiX; jx += 5) {
-        if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < tv) continue;
+        if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp, own).v < tv) continue;
         // Andel av full innsats som gir riktig fart ved streken (halvering)
         let a = 0, b = 1;
         for (let i = 0; i < 18; i++) {
           const mid = (a + b) / 2;
-          if (approach(r, pr, x0, v0, jx, mid, false, pW, windX, ramp).v < tv) a = mid; else b = mid;
+          if (approach(r, pr, x0, v0, jx, mid, false, pW, windX, ramp, own).v < tv) a = mid; else b = mid;
         }
-        const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX, ramp);
+        const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX, ramp, own);
         // Minst mulig W′ før streken. Ved likt: kortest hopp (ferskest på 200m).
-        if (!best || ap.used < best.used - 50 || (Math.abs(ap.used - best.used) <= 50 && jx < best.jumpX)) best = { jumpX: jx, k: b, pW, wX: windX, ramp, used: ap.used };
+        if (!best || ap.used < best.used - 50 || (Math.abs(ap.used - best.used) <= 50 && jx < best.jumpX)) best = { jumpX: jx, k: b, pW, wX: windX, ramp, own, used: ap.used };
       }
     }
   };
   // Høyeste fart modellen kan nå ved streken (full innsats fra toppen, sterkeste opptrapping)
   let vmax = 0;
   for (let jx = loX; jx <= hiX; jx += 5) vmax = Math.max(vmax, approach(r, pr, x0, v0, jx, 1, false, wMax, windX0).v);
-  search(targetV);
+  /**
+   * Med budsjett: samme W′ før streken som rytteren brukte. For hver opptrapping og hvert hoppunkt: mest mulig innsats
+   * innenfor budsjettet, så raskest 200m (fart inn mot hvor fersk man er). Modellen velger altså selv farten inn.
+   */
+  let bestT = Infinity;
+  if (budget !== undefined && budget > 0) {
+    // Felles start: til opptrappingen og hoppet er watten bare grunnwatten, så den delen regnes én gang per own
+    const traces = new Map<boolean, ApState[]>();
+    for (const own of owns) { const tr: ApState[] = []; approach(r, pr, x0, v0, -1, 1, false, r.cp, -Infinity, false, own, undefined, tr); traces.set(own, tr); }
+    const startAt = (own: boolean, xs: number): ApState | undefined => {
+      const tr = traces.get(own)!;
+      let st: ApState | undefined;
+      for (const q of tr) { if (q.x <= xs) break; st = q; }
+      return st;
+    };
+    const sim = (jx: number, kk: number, pW: number, windX: number, ramp: boolean, own: boolean) =>
+      approach(r, pr, x0, v0, jx, kk, false, pW, windX, ramp, own, startAt(own, Math.max(windX, jx) + 1));
+    const pWb: number[] = [];
+    for (let pw = r.cp; pw < wMax - 1e-6; pw += 50) pWb.push(pw);
+    pWb.push(wMax);
+    for (const own of owns) for (const ramp of [false, true]) for (const windX of windStarts) for (const pW of pWb) {
+      if (!r.baseAt && pW === r.cp && (windX !== windX0 || ramp)) continue;
+      if (own && windX > r.windFromX! + 1e-6) continue;
+      for (let jx = loX; jx <= hiX; jx += 10) {
+        if (sim(jx, 0, pW, windX, ramp, own).used > budget) continue;
+        let a = 0, b = 1;
+        if (sim(jx, 1, pW, windX, ramp, own).used > budget)
+          for (let i = 0; i < 11; i++) { const mid = (a + b) / 2; if (sim(jx, mid, pW, windX, ramp, own).used > budget) b = mid; else a = mid; }
+        else a = 1;
+        const ap = sim(jx, a, pW, windX, ramp, own);
+        const fl = flying(r, L, ap.v, effort, ap.tau, ap.used, false, ap.pLast, ap.tot);
+        if (fl.t < bestT - 1e-4) { bestT = fl.t; best = { jumpX: jx, k: a, pW, wX: windX, ramp, own, used: ap.used }; }
+      }
+    }
+  }
+  if (!best) search(targetV);
   // Når modellen ikke når den faktiske farten: bruk det høyeste den klarer, og si fra
   const want = targetV;
   let capped = false;
@@ -336,10 +415,10 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   }
   if (!best) return null;
   const bb: Best = best;
-  const ap = approach(r, pr, x0, v0, bb.jumpX, bb.k, true, bb.pW, bb.wX, bb.ramp);
+  const ap = approach(r, pr, x0, v0, bb.jumpX, bb.k, true, bb.pW, bb.wX, bb.ramp, bb.own);
   const fl = flying(r, L, ap.v, effort, ap.tau, ap.used, true, ap.pLast, ap.tot);
   return {
-    rider: r, profile: pr, windW: bb.pW, windX: bb.wX, windRamp: bb.ramp, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
+    rider: r, profile: pr, windW: bb.pW, windX: bb.wX, windRamp: bb.ramp, windOwn: bb.own, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
     topCad: r.mpr ? ((ap.pts.find((q) => q.x <= pr.upTo)?.v ?? 0) * 60) / r.mpr : null,
     entryKmh: ap.v * 3.6, maxEntryKmh: vmax * 3.6, targetKmh: want * 3.6, targetCapped: capped, wkjBefore: ap.used / 1000, wkjFlying: (fl.used - ap.used) / 1000,
     gainS: Math.max(0, base.t - fl.t), time200: fl.t,
@@ -349,29 +428,36 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
 
 /**
  * Sammenligner to måter å ta bakken opp på, for samme fart ved streken:
- * (fall) vente med full gass til toppen av bakken er tatt (den vanlige utførelsen i estimert maks),
+ * (fall) vente med full gass til toppen av bakken er tatt (den vanlige utførelsen med ideell innsats),
  * (hold) kunne starte full gass allerede ved foten av bakken og gjennom den. Holde farten opp bakken uten full gass
  * går ikke: det krever langt mer enn maksimal sprintwatt.
  * Begge velger best mulig opptrapping og hoppunkt. Gir W′ brukt før streken (kJ) og fartskurve.
  */
 export interface HillCase { wkj: number; jumpX: number; pts: { x: number; kmh: number }[]; /** Fart ved start av dykket (km/t). */ diveKmh: number | null }
 export function hillCompare(r: Rider, L: number, pr: Profile, x0: number, v0: number, targetV: number): { fall: HillCase; hold: HillCase; w140: HillCase | null } | null {
-  const hiX = Math.min(x0, pr.upTo), loX = Math.max(0, pr.diveTo);
+  // Full gass tidligst på toppen og senest ut av sving 4 (alle sylindre ut av svingen)
+  const hiX = Math.min(x0, pr.upTo), loX = Math.min(hiX, Math.max(0, pr.bendOut ?? pr.diveTo));
   const windStarts = [pr.upFrom + L / 2, pr.upFrom + L / 4, pr.upFrom, (pr.upFrom + pr.upTo) / 2, pr.upTo].map((x) => Math.min(x0, x));
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
+  // Felles start fram til opptrappingen og hoppet regnes én gang (grunnwatten er lik for alle valg)
+  const trace: ApState[] = [];
+  approach(r, pr, x0, v0, -1, 1, false, r.cp, -Infinity, false, false, undefined, trace);
+  const startAt = (xs: number): ApState | undefined => { let st: ApState | undefined; for (const q of trace) { if (q.x <= xs) break; st = q; } return st; };
+  const sim = (jx: number, kk: number, pW: number, windX: number, ramp: boolean) => approach(r, pr, x0, v0, jx, kk, false, pW, windX, ramp, false, startAt(Math.max(windX, jx) + 1));
+  const pWs = [...Array.from({ length: Math.max(0, Math.ceil((wMax - r.cp) / 50 - 1e-9)) }, (_, i) => r.cp + i * 50), wMax];
   const solve = (hold: boolean, only140 = false): HillCase | null => {
     const ws = only140 ? [Math.min(x0, 140)] : windStarts;
     let best: { jx: number; k: number; pW: number; wX: number; ramp: boolean; used: number } | null = null;
-    for (const ramp of [false, true]) for (const windX of ws) for (const pW of [...Array.from({ length: Math.max(0, Math.ceil((wMax - r.cp) / 25 - 1e-9)) }, (_, i) => r.cp + i * 25), wMax]) {
+    for (const ramp of [false, true]) for (const windX of ws) for (const pW of pWs) {
       if (pW === r.cp && (windX !== ws[0] || ramp)) continue;
-      for (let jx = loX; jx <= (hold ? Math.min(x0, pr.upFrom + 30) : hiX); jx += 5) {
-        if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < targetV) continue;
+      for (let jx = loX; jx <= (hold ? Math.min(x0, pr.upFrom + 30) : hiX); jx += 10) {
+        if (sim(jx, 1, pW, windX, ramp).v < targetV) continue;
         let a = 0, b = 1;
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < 12; i++) {
           const mid = (a + b) / 2;
-          if (approach(r, pr, x0, v0, jx, mid, false, pW, windX, ramp).v < targetV) a = mid; else b = mid;
+          if (sim(jx, mid, pW, windX, ramp).v < targetV) a = mid; else b = mid;
         }
-        const ap = approach(r, pr, x0, v0, jx, b, false, pW, windX, ramp);
+        const ap = sim(jx, b, pW, windX, ramp);
         if (!best || ap.used < best.used - 50) best = { jx, k: b, pW, wX: windX, ramp, used: ap.used };
       }
     }
@@ -395,7 +481,7 @@ export interface ValueSeg {
 /**
  * Verdien av en ekstra kJ langs banen, rundt det rytteren faktisk gjorde.
  * Spiller av faktisk watt som funksjon av plass i banen (powerAtX, meter før streken), gjennom samme bevegelseslikning
- * som estimert maks. Så legges 40 W til i én strekning om gangen, og tiden på 200m måles på nytt.
+ * som ideell innsats. Så legges 40 W til i én strekning om gangen, og tiden på 200m måles på nytt.
  * Svaret er hvor mange hundredeler en ekstra kJ gir akkurat der. Tallene er modellanslag og best til å sammenligne steder.
  * Det sier hvor en kJ er verdt mest, ikke hvor mye du orker å gi: sprintwatt faller med tiden i full innsats.
  */
@@ -450,19 +536,19 @@ export function holdPowerGain(r: Rider, L: number, pr: Profile, x0: number, v0: 
   return { gainS: a.t200 - b.t200, extraKJ: b.extra / 1000 };
 }
 
-/** Watt i estimert maks ved x m før streken. */
+/** Watt med ideell innsats ved x m før streken. */
 export function idealWattAt(ideal: IdealResult, x: number): number | null {
   for (const q of ideal.pts) if (q.x <= x) return q.p;
   return null;
 }
 
-/** All energi (kJ) i estimert maks fram til x m før streken, også under terskel. */
+/** All energi (kJ) med ideell innsats fram til x m før streken, også under terskel. */
 export function idealTotalAt(id: IdealResult, x: number): number {
   const q = id.pts.find((p) => p.x <= x);
   return (q ?? id.pts[id.pts.length - 1])?.tot / 1000 || 0;
 }
 
-/** W′ brukt (kJ) i estimert maks fram til x m før streken. */
+/** W′ brukt (kJ) med ideell innsats fram til x m før streken. */
 export function idealUsedAt(ideal: IdealResult, x: number): number {
   const p = ideal.pts;
   if (!p.length || x >= p[0].x) return 0;
@@ -470,13 +556,13 @@ export function idealUsedAt(ideal: IdealResult, x: number): number {
   return p[p.length - 1].used / 1000;
 }
 
-/** Fart (km/t) i estimert maks ved x m før streken. */
+/** Fart (km/t) med ideell innsats ved x m før streken. */
 export function idealKmhAt(ideal: IdealResult, x: number): number | null {
   for (const q of ideal.pts) if (q.x <= x) return q.v * 3.6;
   return null;
 }
 
-/** W′ brukt (kJ) i estimert maks mellom x = a og x = b (a > b). */
+/** W′ brukt (kJ) med ideell innsats mellom x = a og x = b (a > b). */
 export function idealWkj(ideal: IdealResult, a: number, b: number): number {
   return Math.max(0, idealUsedAt(ideal, b) - idealUsedAt(ideal, a));
 }
@@ -524,4 +610,23 @@ export function diveTable(r: Rider, pr: Profile, targetV: number, startsKmh: num
     }
     return { startKmh: kmh, wkj: best ? best.used / 1000 : null, jumpX: best ? best.jx : null, avgW: best ? best.avgW : null, maxKmh: maxV * 3.6 };
   });
+}
+
+/**
+ * Tilpasser luftmotstand (CdA) og rullemotstand (Crr) til rytterens egne runder med energiregnskap per strekning:
+ * η·∫P dt − ΔKE − ΔPE = CdA·∫½ρv³dt + Crr·m·g·∫v dt. Minste kvadrater over strekninger i ulik fart
+ * (raske gir luften, langsomme gir rullingen). Gir null når dataene ikke gir et fornuftig svar.
+ */
+export function fitDrag(massKg: number, legs: { work: number; dKE: number; dPE: number; a: number; b: number }[]): { cdA: number; crr: number } | null {
+  if (legs.length < 3) return null;
+  let saa = 0, sab = 0, sbb = 0, sar = 0, sbr = 0;
+  for (const l of legs) {
+    const r = l.work - l.dKE - l.dPE;
+    saa += l.a * l.a; sab += l.a * l.b; sbb += l.b * l.b; sar += l.a * r; sbr += l.b * r;
+  }
+  const det = saa * sbb - sab * sab;
+  if (Math.abs(det) < 1e-9) return null;
+  const cdA = (sar * sbb - sab * sbr) / det, crr = (saa * sbr - sab * sar) / det;
+  if (!(cdA > 0.12 && cdA < 0.7 && crr > 0.001 && crr < 0.04)) return null;
+  return { cdA, crr };
 }

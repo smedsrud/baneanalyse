@@ -12,7 +12,7 @@
     drainW?: number | null;
     /** Tapping per runde: nivå (kJ) ved start og slutt av runden. */
     sections?: { label: string; from: number; to: number }[];
-    /** Overskrift over batteriet, f.eks. "Deg" eller "Estimert maks". */
+    /** Overskrift over batteriet, f.eks. "Deg" eller "Ideell innsats". */
     title?: string;
   } = $props();
 

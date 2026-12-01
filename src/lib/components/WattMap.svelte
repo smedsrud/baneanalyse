@@ -52,8 +52,8 @@
 
 {#if cur.length}
   <div class="wm">
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Watt langs banen, deg mot estimert maks" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
-      <text x={padL} y="12" class="cap">Watt langs banen <tspan class="dim">(deg mot estimert maks)</tspan></text>
+    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Watt langs banen, deg mot ideell innsats" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
+      <text x={padL} y="12" class="cap">Watt langs banen <tspan class="dim">(deg mot ideell innsats)</tspan></text>
       {#each wt as w}
         <line x1={padL} x2={W - padR} y1={ys(w)} y2={ys(w)} class="grid" />
         <text x={padL - 6} y={ys(w) + 3} class="tick" text-anchor="end">{w}</text>
@@ -73,12 +73,12 @@
       <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter fra start (minus = før streken)</text>
       {#if hover}<line x1={xs(hover.x)} y1={y0} x2={xs(hover.x)} y2={y1} class="cursor" />{/if}
     </svg>
-    <div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Estimert maks</span><span><i class="sw hz"></i>Beste 10 s (snitt)</span></div>
+    <div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Ideell innsats</span><span><i class="sw hz"></i>Beste 10 s (snitt)</span></div>
     <p class="read">
       {#if hover}
-        <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}): du {Math.round(hover.you)} W{#if hover.ideal !== null}, estimert maks {Math.round(hover.ideal)} W{/if}.
+        <b>{atX(hover.x)}</b> ({r.placeAt(hover.x)}): du {Math.round(hover.you)} W{#if hover.ideal !== null}, ideell innsats {Math.round(hover.ideal)} W{/if}.
       {:else}
-        Hold markøren over figuren for watt. Den stiplede linjen er estimert maks fra modellen: watten trappes opp over et halvt sekund eller så, og faller jevnt med trettheten inne i 200m. Det skraverte feltet er dine beste 10 s, med snittet som strek.
+        Hold markøren over figuren for watt. Den stiplede linjen er ideell innsats fra modellen: watten trappes opp over et halvt sekund eller så, og faller jevnt med trettheten inne i 200m. Det skraverte feltet er dine beste 10 s, med snittet som strek.
       {/if}
     </p>
   </div>
