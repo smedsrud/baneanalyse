@@ -35,6 +35,8 @@
   const bankAt = (f: number | null) => ((p3.bankStraight + (p3.bankBend - p3.bankStraight) * (f === null ? 0 : Math.sin(Math.PI * f) ** 2)) * Math.PI) / 180;
   const blueAt = (f: number | null) => p3.blueStraight * Math.cos(bankAt(f));
   const blueLine = $derived(offsetPath(config, blueAt));
+  /** Rød strek (sprinterstreken), ca 0,65 m over svart langs dekket (UCI-standard). */
+  const redLine = $derived(offsetPath(config, (f: number | null) => 0.65 * Math.cos(bankAt(f))));
   const innerEdge = $derived(pillPath(S, R - inner));
 
   // Tverrstreker ved gitt meter etter start/mål
@@ -96,6 +98,7 @@
   <path d={pillPath(S, R - inner / 2)} class="azur" stroke-width={inner} />
   <!-- Svart strek (200 m) og blå strek -->
   <path d={pillPath(S, R)} class="black" />
+  <path d={redLine} class="red" />
   <path d={blueLine} class="blue" />
 
   {#each pursuit as p}<line {...p} class="pursuit" />{/each}
@@ -129,8 +132,9 @@
   .surface { fill: var(--track-surface); stroke: none; }
   .safety { fill: none; stroke: var(--track-safety); }
   .azur { fill: none; stroke: var(--track-azur); }
-  .black { fill: none; stroke: var(--track-line); stroke-width: 0.15; }
-  .blue { fill: none; stroke: var(--track-blue); stroke-width: 0.15; }
+  .black { fill: none; stroke: var(--track-line); stroke-width: 0.22; }
+  .red { fill: none; stroke: var(--track-red); stroke-width: 0.18; }
+  .blue { fill: none; stroke: var(--track-blue); stroke-width: 0.22; }
   .pursuit { stroke: var(--track-red); stroke-width: 0.15; }
   .hundred { stroke: var(--track-line); stroke-width: 0.15; }
   .finish-w { stroke: var(--track-white); stroke-width: 0.35; }

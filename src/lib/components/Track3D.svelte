@@ -23,8 +23,10 @@
 
   let host: HTMLDivElement;
   let follow = $state(false);
-  /** Vis kameraets posisjon og mål på skjermen når adressen har ?kamera (for å finne en god standardvinkel). */
-  const showCam = typeof location !== 'undefined' && new URLSearchParams(location.search).has('kamera');
+  /** Rød strek, m fra svart langs dekket (UCI-standard, ikke målt i Asker). */
+  const RED_M = 0.65;
+  /** Vis kameraets posisjon og mål (midlertidig, for å finne en god standardvinkel). */
+  const showCam = true;
   let camText = $state('');
 
   // Oppdateres fra props, leses i render-løkka
@@ -85,8 +87,10 @@
     // Streker langs banen
     const line = (sAt: (d: number) => number, w: number, c: THREE.Color) =>
       scene.add(new THREE.Mesh(patch((d, u) => tg.point(d, sAt(d) + (u - 0.5) * w, 0.02), 0, L, N, 1), mat(c)));
-    line(() => 0, 0.08, col('--track-line', '#111111'));
-    line((d) => tg.blue(d), 0.08, col('--track-blue', '#1d5fd1'));
+    line(() => 0, 0.14, col('--track-line', '#111111'));
+    // Rød strek (sprinterstreken): UCI 85 cm fra innerkanten, svart 20 cm, altså ca 0,65 m over svart
+    line(() => RED_M, 0.12, col('--track-red', '#d22b2b'));
+    line((d) => tg.blue(d), 0.14, col('--track-blue', '#1d5fd1'));
 
     // Tverrstreker (meter etter start/mål)
     const cross = (m: number, w: number, c: THREE.Color, s0 = -tg.p.inner, s1?: (d: number) => number) => {
@@ -264,7 +268,10 @@
       follow = false;
       // Høy skjerm (portrett): se banen fra langsiden, litt på skrå, så langsidene går oppover og banen fyller høyden
       if (camera.aspect < 0.9) camera.position.set(80, 62, 0);
-      else camera.position.set(0, 55, 70);
+      // Bred og lav skjerm (telefon liggende): nærmere, banen er bred nok til å fylle bredden
+      else if (fill && camera.aspect > 1.4 && host.clientHeight < 500) camera.position.set(0, 42, 54);
+      // Desktop og nettbrett: din valgte vinkel (fra hjørnet), flyttet litt så banen ligger litt til venstre i bildet
+      else { camera.position.set(35.7, 42.4, 50.8); controls.target.set(2.6, 0, -1.6); controls.update(); return; }
       controls.target.set(0, 0, 0);
       controls.update();
     };
@@ -273,11 +280,11 @@
     const resize = () => {
       const w = host.clientWidth, h = fill ? Math.max(120, host.clientHeight) : Math.round(w * 0.6);
       renderer.setSize(w, h);
-      const wasTall = camera.aspect < 0.9;
+      const kind = (a: number) => (a < 0.9 ? 0 : a > 1.4 ? 2 : 1), wasKind = kind(camera.aspect);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       // Snudd telefon: start oversikten på nytt i riktig retning
-      if (fill && wasTall !== camera.aspect < 0.9 && !follow) resetView();
+      if (fill && wasKind !== kind(camera.aspect) && !follow) resetView();
       // Wattallet ligger langs langsidene og fyller infield, også når banen står på høykant
       floor.rotation.set(-Math.PI / 2, 0, 0);
       floor.scale.setScalar(camera.aspect < 0.9 ? 1.15 : 1);
@@ -328,7 +335,7 @@
       wasFollow = follow;
       if (showCam && (raf & 7) === 0) {
         const c = camera.position, t = controls.target, f = (v: number) => v.toFixed(1);
-        camText = `kamera ${f(c.x)}, ${f(c.y)}, ${f(c.z)} · mål ${f(t.x)}, ${f(t.y)}, ${f(t.z)} · ${camera.aspect < 0.9 ? 'portrett' : 'liggende'}`;
+        camText = `x ${f(c.x)} y ${f(c.y)} z ${f(c.z)} · mål ${f(t.x)} ${f(t.y)} ${f(t.z)}`;
       }
       renderer.render(scene, camera);
 
@@ -386,7 +393,7 @@
   .hw span { font-size: 16px; }
   .hsub { display: flex; gap: 18px; }
   .hsub b { font-size: clamp(20px, 5vmin, 34px); }
-  .camtxt { position: absolute; left: 10px; bottom: 10px; z-index: 3; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.7); color: #fff; font: 12px ui-monospace, monospace; user-select: all; }
+  .camtxt { position: absolute; left: 10px; top: 48px; z-index: 3; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.7); color: #fff; font: 11px ui-monospace, monospace; user-select: all; white-space: nowrap; }
   .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }

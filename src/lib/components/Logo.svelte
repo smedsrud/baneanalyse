@@ -14,13 +14,19 @@
    * Tallene tegnes midlertidig med systemfonten (kursiv, bred) til tallene i logofonten finnes som vektor.
    */
   const PITCH = 74, BASE = 622;
+  /**
+   * Felles telleverk: alle plassene i PERFORMANCE viser 0 samtidig. P ruller først 0–9 og så P, spretter litt forbi og tilbake.
+   * Når den står på 2, starter E, og så videre bortover til siste E. Nullen er O-en fra logoen (samme font).
+   */
+  const TICK = 0.055, PERF_START = 1.35, FIRST_TICK = PERF_START + 0.3;
+  const O_IDX = 4; // P E R F O …
+  const oCx = (1760 - PERF[O_IDX].dx + PERF[O_IDX].x1) / 2;
   const rolls = PERF.map((l, i) => {
-    const n = 10 + ((i * 7) % 3); // 10–12 tall før bokstaven, ulikt per bokstav
-    const digits = Array.from({ length: n }, (_, k) => String((i * 3 + k * 7 + 1) % 10));
-    // Samme rullefart som før (ca 0,11 s per tall), og telleverket stopper når bokstaven har bremset opp
-    const rdur = n * 0.11;
-    return { digits, n, rdur, rdelay: l.delay + l.dur - rdur, cx: (1760 - l.dx + l.x1) / 2 };
+    const cx = (1760 - l.dx + l.x1) / 2;
+    // P først, så E når P står på 2, og så videre bortover
+    return { start: FIRST_TICK + i * 2 * TICK, cx, oShift: cx - oCx };
   });
+  const ODO = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
   const STRIPES = [{ c: 'cyan', d: 'M 307.500 335.584 C 258.792 342.662, 225.558 358.173, 205.964 382.970 C 170.016 428.466, 188.819 484.917, 246.634 505.073 C 263.983 511.121, 266.323 511.327, 322 511.706 L 373.500 512.056 379.750 501.155 C 383.188 495.160, 386 489.987, 386 489.660 C 386 489.333, 362.712 489.163, 334.250 489.283 C 278.072 489.519, 276.298 489.383, 259.185 483.563 C 230.211 473.708, 212.505 451.728, 214.333 427.883 C 216.474 399.960, 239.394 377.375, 278 365.148 C 299.478 358.346, 295.522 358.614, 383.383 358.030 L 463.266 357.500 469.099 348 C 472.307 342.775, 474.947 337.957, 474.966 337.293 C 474.992 336.377, 468.171 336.086, 446.750 336.087 C 431.212 336.088, 394.200 335.877, 364.500 335.619 C 334.800 335.360, 309.150 335.345, 307.500 335.584 M 643 335.769 L 598.500 336.060 593 345.780 C 589.975 351.126, 587.374 355.962, 587.220 356.527 C 587.028 357.227, 646.850 357.523, 775.220 357.458 C 878.774 357.406, 1123.362 357.281, 1318.750 357.181 L 1674 357 1674 346 L 1674 335 1180.750 335.239 C 909.462 335.371, 667.475 335.610, 643 335.769', line: 'M1700 345.5 H275 A77.25 77.25 0 0 0 275 500 H387' }, { c: 'yellow', d: 'M 708.777 299.750 C 706.958 301.827, 696 319.539, 696 320.402 C 696 320.731, 916.050 321, 1185 321 L 1674 321 1674 309.500 L 1674 298 1192.155 298 C 734.505 298, 710.233 298.088, 708.777 299.750 M 294 300.524 C 198.323 313.800, 135.649 374.584, 143.956 446.042 C 149.178 490.958, 181.620 525.222, 232 539.028 C 253.453 544.908, 260.102 545.462, 309.469 545.482 L 354.438 545.500 360.097 535.500 L 365.757 525.500 316.628 524.904 C 277.471 524.429, 265.772 523.980, 258.987 522.690 C 212.144 513.789, 181.446 489.366, 171.386 452.998 C 168.605 442.948, 168.826 421.033, 171.813 410.605 C 184.312 366.957, 225.855 334.966, 284.500 323.826 C 294.284 321.968, 300.256 321.687, 338.510 321.287 L 381.521 320.838 384.736 315.169 C 386.504 312.051, 389.349 307.137, 391.058 304.250 L 394.165 299 348.833 299.103 C 317.313 299.175, 300.605 299.608, 294 300.524', line: 'M1700 309 H266.75 A112.25 112.25 0 0 0 266.75 533.5 H368' }, { c: 'red', d: 'M 307 258.975 C 265.331 261.877, 224.714 273.931, 189.847 293.745 C 132.358 326.414, 100.331 373.139, 97.358 428.680 C 93.308 504.332, 148.552 565.849, 234.765 581.688 C 247.657 584.057, 251.085 584.242, 290.639 584.710 L 332.779 585.209 338.389 574.750 C 341.475 568.997, 344 564.036, 344 563.725 C 344 563.415, 323.863 562.972, 299.250 562.741 C 262.849 562.400, 252.728 562.004, 245 560.617 C 185.787 549.993, 143.002 517.298, 127.587 470.890 C 117.018 439.072, 121.470 399.390, 138.902 370.048 C 161.535 331.952, 203.397 302.750, 254.307 289.546 C 281.744 282.429, 299.050 281.018, 359.500 280.966 L 404.500 280.928 410.228 271.604 C 413.378 266.475, 416.239 261.542, 416.585 260.640 C 417.162 259.136, 413.730 259, 375.258 259 C 352.182 259, 329.971 258.814, 325.901 258.587 C 321.830 258.360, 313.325 258.535, 307 258.975 M 726.535 269.630 C 722.900 275.476, 720.092 280.425, 720.294 280.627 C 720.497 280.830, 935.051 280.999, 1197.081 281.004 L 1673.500 281.012 1673.783 270.006 L 1674.066 259 1203.605 259 L 733.145 259 726.535 269.630', line: 'M1700 269.5 H259.75 A151.75 151.75 0 0 0 259.75 573 H346' }];
 </script>
 
@@ -42,24 +48,28 @@
       <path d={l.d} style:--dx="{l.dx}px" style:--dur="{l.dur}s" style:--delay="{l.delay}s" />
     {/each}
   </g>
-  <g class="perf">
+  <g class="perf" style:--pstart="{PERF_START}s">
     {#each PERF as l, i}
       {@const x0 = 1760 - l.dx}
-      <g class="slide" style:--dx="{l.dx}px" style:--dur="{l.dur}s" style:--delay="{l.delay}s">
-        {#if animate}
+      {#if animate}
+        <g class="slot">
           <clipPath id="{uid}-c{i}"><rect x={x0 - 14} y={BASE - 66} width={l.x1 - x0 + 34} height="74" /></clipPath>
           <g clip-path="url(#{uid}-c{i})">
-            <g class="roll" style:--roll="{-rolls[i].n * PITCH}px" style:--rdur="{rolls[i].rdur}s" style:--rdelay="{rolls[i].rdelay}s">
-              {#each rolls[i].digits as dg, k}
-                <text x={rolls[i].cx} y={BASE + (rolls[i].n - k) * PITCH} class="digit" text-anchor="middle">{dg}</text>
+            <!-- Fra bunnen: 0 (O-en), 1–9, og bokstaven. Stripen tikker nedover, så neste kommer ovenfra -->
+            <g class="odo" style:--p="{PITCH}px" style:--t="{12 * TICK}s" style:--delay="{rolls[i].start}s">
+              <g transform="translate({rolls[i].oShift} 0)"><path d={PERF[O_IDX].d} /></g>
+              {#each ODO as dg, k}
+                <text x={rolls[i].cx} y={BASE - (k + 1) * PITCH} class="digit" text-anchor="middle">{dg}</text>
               {/each}
-              <path d={l.d} />
+              <g transform="translate(0 {-10 * PITCH})"><path d={l.d} /></g>
+              <!-- Neste 0 over bokstaven: synes et øyeblikk når bokstaven spretter litt for langt -->
+              <g transform="translate({rolls[i].oShift} {-11 * PITCH})"><path d={PERF[O_IDX].d} /></g>
             </g>
           </g>
-        {:else}
-          <path d={l.d} />
-        {/if}
-      </g>
+        </g>
+      {:else}
+        <path d={l.d} />
+      {/if}
     {/each}
   </g>
 </svg>
@@ -76,7 +86,6 @@
   /* Intro */
   .anim .track path { animation: ride-in var(--dur) cubic-bezier(0.12, 0.75, 0.18, 1) var(--delay) both; }
   /* PERFORMANCE: roligere og jevnere inn, så telleverket rekker å synes, og oppbremsing til slutt */
-  .anim .perf .slide { animation: ride-in var(--dur) cubic-bezier(0.3, 0.35, 0.3, 1) var(--delay) both; }
   .anim .reveal { animation: ride 0.95s cubic-bezier(0.45, 0.05, 0.35, 1) both; }
   /* Hver bokstav for seg: rett inn fra høyre på linje, bremser opp mot slutten */
   @keyframes ride-in {
@@ -86,10 +95,19 @@
   }
   .digit { fill: var(--brand-cream, #efe5d3); font: italic 900 78px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; }
   /* Telleverket ruller nedover som et ekte telleverk: tallene kommer ovenfra, og bokstaven lander til slutt */
-  .anim .roll { animation: roll var(--rdur) cubic-bezier(0.2, 0.6, 0.25, 1) var(--rdelay) both; }
-  @keyframes roll { from { transform: translateY(var(--roll)); } to { transform: none; } }
+  /* Telleverket dukker opp og tikker: 0 → 1 → 2 → 3 → bokstav, med et lite klikk forbi for hvert tikk */
+  .anim .perf .slot { animation: appear 0.3s ease-out var(--pstart) both; }
+  @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+  .anim .odo { animation: odo var(--t) var(--delay) both; }
+  /* Én jevn rulling gjennom 0–9 til bokstaven, litt for langt (så neste 0 skimtes) og tilbake */
+  @keyframes odo {
+    0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.4, 0.05, 0.3, 1); }
+    78% { transform: translateY(calc(var(--p) * 10.32)); animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+    100% { transform: translateY(calc(var(--p) * 10)); }
+  }
   @keyframes ride { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    .anim .track path, .anim .perf .slide, .anim .roll, .anim .reveal { animation: none; }
+    .anim .track path, .anim .perf .slot, .anim .odo, .anim .reveal { animation: none; }
+    .anim .odo { transform: translateY(calc(var(--p) * 10)); }
   }
 </style>

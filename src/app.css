@@ -20,7 +20,7 @@
   --band-f200: rgba(244, 114, 48, 0.13);
   --band-sprint: rgba(106, 76, 226, 0.14);
 
-  --track-surface: #d9c7a5;
+  --track-surface: #e6d29e;
   --track-azur: #7fb3e6;
   --track-line: #111111;
   --track-blue: #1d5fd1;
@@ -69,7 +69,7 @@
     --band-interval: rgba(160, 160, 160, 0.12);
     --band-f200: rgba(231, 102, 36, 0.18);
     --band-sprint: rgba(152, 135, 239, 0.18);
-    --track-surface: #5a4c36;
+    --track-surface: #8c7440;
     --track-azur: #2f5b86;
     --track-line: #0a0a0a;
     --track-blue: #5b95f5;
@@ -100,3 +100,8 @@ button:hover { background: var(--surface-2); }
   .btn-primary:hover { background: #fff6e6; }
 }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
+
+/* Telefon liggende: lavere toppfelt, så banen får mer av den lave høyden */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root { --bar-h: 40px; }
+}

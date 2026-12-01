@@ -131,7 +131,7 @@
   let pw = $state(0), ph = $state(0), drawerIdx = $state(0);
   const landscape = $derived(pw > 0 && ph > 0 && pw > ph * 1.15);
   /** Peek viser avspilling og tallene, midten grafene, helt ute alt. */
-  const snaps = $derived(landscape ? [Math.min(320, pw * 0.42), pw * 0.5, pw * 0.82] : [150, ph * 0.52, ph * 0.9]);
+  const snaps = $derived(landscape ? [Math.min(ph < 500 ? 250 : 320, pw * 0.42), pw * 0.5, pw * 0.82] : [150, ph * 0.52, ph * 0.9]);
   /** Tips om å snu telefonen (én gang per økt, bare på smal skjerm i portrett). */
   let portraitHint = $state((() => { try { if (sessionStorage.getItem('tp.rot') || innerWidth > 700) return false; sessionStorage.setItem('tp.rot', '1'); return true; } catch { return false; } })());
   $effect(() => { if (landscape) portraitHint = false; });
@@ -1000,12 +1000,15 @@
   .player { position: fixed; left: 0; right: 0; top: calc(var(--bar-h) + 4px + env(safe-area-inset-top, 0px)); bottom: 0; overflow: hidden; background: var(--surface-2); }
   .stagebox { position: absolute; left: 0; top: 0; right: 0; bottom: 150px; }
   .player.land .stagebox { bottom: 0; right: min(320px, 42%); }
+  @media (orientation: landscape) and (max-height: 500px) { .player.land .stagebox { right: min(250px, 42%); } }
+  /* Smal skuff fra siden: tallene i to kolonner */
+  .player.land .now { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2px; }
   .ptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; align-items: center; z-index: 2; }
   .seg { display: flex; gap: 4px; }
   .seg button { padding: 3px 12px; }
   .seg button.sel { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
   @media (prefers-color-scheme: dark) { .seg button.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
-  .rotate { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  .rotate { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
     border: 0; background: var(--brand-ink); color: var(--brand-cream); font-size: 13px; white-space: nowrap; animation: nudge 1.6s ease-in-out 0.4s 2; }
   .rotate svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
   @keyframes nudge { 0%, 100% { transform: translateX(-50%) rotate(0); } 40% { transform: translateX(-50%) rotate(-4deg); } 60% { transform: translateX(-50%) rotate(4deg); } }
@@ -1081,4 +1084,11 @@
     .playbtn { width: 100%; justify-content: center; }
   }
   @media (max-width: 380px) { .brand { display: none; } }
+  /* Telefon liggende: kompakt toppfelt */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .bar { padding-top: calc(2px + env(safe-area-inset-top, 0px)); padding-bottom: 2px; }
+    .bar .icon { width: 34px; height: 34px; }
+    .brand .mk { width: 80px; }
+    .title small { display: none; }
+  }
 </style>
