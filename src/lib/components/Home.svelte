@@ -1,5 +1,5 @@
 <script lang="ts">
-  import logo from '../../assets/logo.jpg';
+  import Logo from './Logo.svelte';
   import { isVinkFit } from '../parse/vinksite';
 
   let { onanalyze, ontest, oncontinue = null, error = '' }: {
@@ -9,6 +9,9 @@
     oncontinue?: (() => void) | null;
     error?: string;
   } = $props();
+
+  /** Introen spilles første gang logoen vises i denne økta. */
+  const intro = (() => { try { if (sessionStorage.getItem('tp.intro')) return false; sessionStorage.setItem('tp.intro', '1'); } catch { /* ingen lagring */ } return true; })();
 
   let timingFile = $state<File | null>(null);
   let rideFile = $state<File | null>(null);
@@ -34,7 +37,7 @@
 
 <div class="home">
   <div class="hero">
-    <img src={logo} alt="Track Performance" width="1100" height="271" />
+    <div class="mark"><Logo animate={intro} /></div>
     <p>Baneanalyse for sprint og intervaller, Asker velodrom 200 m</p>
   </div>
 
@@ -77,8 +80,8 @@
   .home { min-height: 100svh; display: flex; flex-direction: column; }
   .hero { background: var(--brand-ink); color: var(--brand-cream); padding: max(28px, env(safe-area-inset-top, 0px)) 16px 22px; text-align: center; position: relative; }
   .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--stripes); }
-  .hero img { display: block; width: min(560px, 92%); height: auto; margin: 0 auto; }
-  .hero p { margin: 14px 0 4px; font-size: 14px; letter-spacing: 0.02em; opacity: 0.85; }
+  .mark { width: min(560px, 92%); margin: 0 auto; }
+  .hero p { margin: 14px 0 4px; animation: fadein 0.5s ease 3.2s both; font-size: 14px; letter-spacing: 0.02em; opacity: 0.85; }
 
   .form { width: min(520px, 100%); box-sizing: border-box; margin: 0 auto; padding: 26px 16px 32px; display: flex; flex-direction: column; gap: 12px; }
   .drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px dashed var(--grid-strong); border-radius: 14px; transition: border-color 0.15s, background 0.15s; }
@@ -102,5 +105,6 @@
   .test small { color: var(--text-secondary); font-size: 12px; }
   .err { color: var(--status-critical); font-size: 13px; margin: 0; }
   .priv { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
-  @media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 0.85; } }
+  @media (prefers-reduced-motion: reduce) { .drop { transition: none; } .hero p { animation: none; } }
 </style>

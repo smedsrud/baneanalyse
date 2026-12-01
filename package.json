@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.222.0",
+    "svelte-detent": "0.2.0",
     "three": "^0.170.0"
   }
 }

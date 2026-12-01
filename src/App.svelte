@@ -13,7 +13,9 @@
   import { f200Report, intervalReport } from './lib/analysis';
   import { fly } from 'svelte/transition';
   import { onMount, tick as settle, untrack } from 'svelte';
-  import logo from './assets/logo.jpg';
+  import Logo from './lib/components/Logo.svelte';
+  import Roll from './lib/components/Roll.svelte';
+  import Wheel from './lib/components/Wheel.svelte';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
@@ -509,7 +511,7 @@
 {:else if timing && view && block && detection}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
-    <button class="brand" onclick={() => nav('#/funnet')} aria-label="Til oversikten"><img src={logo} alt="Track Performance" width="1100" height="271" /></button>
+    <button class="brand" onclick={() => nav('#/funnet')} aria-label="Til oversikten"><span class="mk"><Logo /></span></button>
     <div class="title"><b>{barTitle}</b>{#if barSub}<small>{barSub}</small>{/if}</div>
     <button class="icon" onclick={downloadReport} aria-label="Last ned rapport" title="Rapport (Markdown) for å dele med Claude">⤓</button>
     <button class="icon" class:on={screen.name === 'settings'} onclick={() => nav('#/innstillinger')} aria-label="Innstillinger" title="Justering og utstyr">⚙</button>
@@ -529,7 +531,7 @@
               {#each f200s as r (r.segment.id)}
                 <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
                   <span class="ct">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<em class="star">★ Best utført</em>{/if}</span>
-                  <span class="big">{fmtLap(r.lapTime)}<small> s</small></span>
+                  <span class="big"><Roll value={r.lapTime} digits={3} ms={1300} /><small> s</small></span>
                   <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av estimert maks` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
                   {#if r.headline[0] ?? r.missing[0]}<small class="desc">{r.headline[0] ?? r.missing[0]}</small>{/if}
                   <span class="go" aria-hidden="true">›</span>
@@ -597,7 +599,7 @@
               {@const b = timing.blocks[i]}
               <button class="card block" onclick={() => playBlock(i)}>
                 <span class="ct">Bolk {i + 1} · {fmtClock(b.startMs)}</span>
-                <span class="big">{b.lapTimes.length}<small> runder</small></span>
+                <span class="big"><Roll value={b.lapTimes.length} /><small> runder</small></span>
                 <span class="sub">{blockTypes(i).length ? blockTypes(i).map((t) => TYPE_LABEL[t]).join(', ') : 'Rolig kjøring'}{#each blockTypes(i) as t}<i class="dot {t}"></i>{/each}</span>
                 <span class="go" aria-hidden="true">▶</span>
               </button>
@@ -622,8 +624,8 @@
             <button class="btn-primary playbtn" onclick={() => play(x.segment)}><span aria-hidden="true">▶</span> Spill av på banen</button>
           </div>
           <div class="kpis">
-            {#if x.avgW !== null}<div><span>Snittwatt</span><b>{Math.round(x.avgW)}</b><small>W</small></div>{/if}
-            <div><span>Snittfart</span><b>{x.kmh.toFixed(1)}</b><small>km/t</small></div>
+            {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W</small></div>{/if}
+            <div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>
             <div><span>Runder</span><b>{x.laps}</b></div>
             <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>% variasjon i rundetid</small></div>
             <div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>
@@ -688,10 +690,10 @@
               </div>
             {/if}
             <dl class="now">
-              <div><dt>Runde</dt><dd>{pos?.lap ?? '–'}<small> / {block.lapTimes.length}</small></dd></div>
+              <div><dt>Runde</dt><dd>{#if pos?.lap != null}<Roll value={pos.lap} intro={false} ms={500} />{:else}–{/if}<small> / {block.lapTimes.length}</small></dd></div>
               <div><dt>Posisjon</dt><dd>{pos?.lap != null ? pos.meters.toFixed(0) : '–'}<small> m</small></dd></div>
               <div><dt>Tid i runden</dt><dd>{pos?.lapTime != null ? pos.lapTime.toFixed(1) : '–'}<small> s</small></dd></div>
-              <div><dt>Fart</dt><dd>{speedNow != null ? speedNow.toFixed(1) : '–'}<small> km/t</small></dd></div>
+              <div><dt>Fart</dt><dd>{#if speedNow != null}<Roll value={Math.round(speedNow * 10) / 10} digits={1} intro={false} ms={260} />{:else}–{/if}<small> km/t</small></dd></div>
             </dl>
             {#if marks}
               <div class="wlegend">
@@ -769,9 +771,9 @@
             {:else if alignNote}<p class="muted">{alignNote}</p>{/if}
             {#if gears}
               <h3>Utstyr</h3>
-              <div class="row">
-                <span><b>Fastnav</b> klinge</span><input type="number" min="30" max="70" bind:value={chainring} aria-label="Klinge" />
-                <span>omkrets</span><input type="number" min="2000" max="2200" bind:value={circMm} aria-label="Hjulomkrets mm" /><span>mm</span>
+              <div class="wheels">
+                <label><span>Klinge</span><Wheel bind:value={chainring} min={40} max={70} unit="T" label="Klinge" /></label>
+                <label><span>Hjulomkrets</span><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></label>
               </div>
               <p class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</p>
               <div class="gears">
@@ -782,15 +784,14 @@
               </div>
             {/if}
             <h3>Rytter</h3>
-            <div class="row">
-              <span><b>Vekt</b> rytter</span><input type="number" min="30" max="150" step="0.5" bind:value={riderKg} aria-label="Rytter kg" /><span>kg, sykkel</span>
-              <input type="number" min="4" max="20" step="0.1" bind:value={bikeKg} aria-label="Sykkel kg" /><span>kg = {(riderKg + bikeKg).toFixed(1)} kg</span>
+            <div class="wheels">
+              <label><span>Rytter</span><Wheel bind:value={riderKg} min={40} max={150} step={0.5} digits={1} unit="kg" label="Rytterens vekt" /></label>
+              <label><span>Sykkel</span><Wheel bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} unit="kg" label="Sykkelens vekt" /></label>
             </div>
-            <p class="muted">Brukes til bevegelsesenergi (fart lagret ved startstreken).</p>
-            <div class="row">
-              <span><b>W′ (anaerob kapasitet)</b></span>
-              <input type="number" min="5" max="60" step="0.5" value={wSizeKj} onchange={(e) => { const v = Number((e.currentTarget as HTMLInputElement).value); wSizeSet = v > 0 ? v : null; }} aria-label="W′ kJ" /><span>kJ</span>
-              {#if wSizeSet !== null}<button onclick={() => (wSizeSet = null)}>Anslå</button>{/if}
+            <p class="muted">Til sammen {(riderKg + bikeKg).toFixed(1)} kg. Brukes til bevegelsesenergi (fart lagret ved startstreken).</p>
+            <div class="wheels">
+              <label><span>W′ (anaerob kapasitet)</span><Wheel bind:value={() => wSizeKj, (v) => { if (v !== wSizeKj) wSizeSet = v; }} min={5} max={60} step={0.5} digits={1} unit="kJ" label="W′ i kJ" /></label>
+              {#if wSizeSet !== null}<button class="est" onclick={() => (wSizeSet = null)}>Anslå fra økta</button>{/if}
             </div>
             <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</p>
             {#if cadFit}
@@ -818,7 +819,7 @@
   .bar .back { font-size: 30px; line-height: 1; padding-bottom: 4px; }
   .brand { flex: none; border: 0; background: none; padding: 0; display: flex; }
   .brand:hover { background: none; }
-  .brand img { height: 26px; width: auto; display: block; }
+  .brand .mk { display: block; width: 108px; }
   .title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; padding-left: 6px; }
   .title b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title small { font-size: 12px; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -938,11 +939,15 @@
   .settings p.muted { margin: 0; font-size: 12px; max-width: 80ch; }
   .settings input { width: 64px; padding: 4px 6px; }
   .settings .gears { display: flex; flex-direction: column; gap: 4px; }
+  .wheels { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-top: 6px; }
+  .wheels label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; max-width: 380px; }
+  .wheels label > span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .wheels .est { margin-bottom: 8px; }
 
   @media (max-width: 600px) {
     .now { grid-template-columns: repeat(2, 1fr); }
     .now dd { font-size: 19px; }
-    .brand img { height: 20px; }
+    .brand .mk { width: 84px; }
     .lead { font-size: 18px; }
     .screen.play { padding-left: 8px; padding-right: 8px; }
     .trackbox { padding: 6px; }

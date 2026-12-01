@@ -8,6 +8,7 @@
   import WattMap from './WattMap.svelte';
   import HillMap from './HillMap.svelte';
   import Slides, { type Slide } from './Slides.svelte';
+  import Roll from './Roll.svelte';
 
   let { report, onplay, best = false, fastest = false }: { report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean } = $props();
   const r = $derived(report);
@@ -39,11 +40,11 @@
 
 <div class="f200">
   <div class="hero">
-    <div class="time"><b>{fmtLap(r.lapTime)}</b><span>s</span></div>
+    <div class="time"><b><Roll value={r.lapTime} digits={3} ms={1300} /></b><span>s</span></div>
     <div class="meta">
       {#if best}<span class="badge best">★ Best utført</span>{/if}
       {#if fastest}<span class="badge">Raskest</span>{/if}
-      {#if r.scoreTotal !== null}<span class="score"><b>{r.scoreTotal} %</b> av estimert maks</span>{/if}
+      {#if r.scoreTotal !== null}<span class="score"><b><Roll value={r.scoreTotal} /> %</b> av estimert maks</span>{/if}
       <span>{r.kmh.toFixed(1)} km/t{id && id.gainS > 0.02 ? ` · estimert maks ca ${(r.lapTime - id.gainS).toFixed(2)} s` : ''}</span>
     </div>
     {#if onplay}<button class="btn-primary play" onclick={onplay}><span aria-hidden="true">▶</span> Spill av på banen</button>{/if}
@@ -69,17 +70,17 @@
   <section>
     <h3>Nøkkeltall</h3>
     <div class="kpis">
-      {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b>{r.scoreTotal}<small> %</small></b><small>av estimert maks</small></div>{/if}
-      <div><span>Tid 200 m</span><b>{fmtLap(r.lapTime)}</b><small>s{id && id.gainS > 0.02 ? `, estimert maks ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
-      <div><span>Snittfart</span><b>{r.kmh.toFixed(1)}</b><small>km/t</small></div>
-      {#if r.gearInches}<div><span>Utveksling</span><b>{r.gearInches.toFixed(1)}<small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
-      <div><span>Maks / snitt på 200</span><b>{w(r.maxW)}<small> / {w(r.avgW)}</small></b><small>W</small></div>
+      {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b><Roll value={r.scoreTotal} /><small> %</small></b><small>av estimert maks</small></div>{/if}
+      <div><span>Tid 200 m</span><b><Roll value={r.lapTime} digits={3} /></b><small>s{id && id.gainS > 0.02 ? `, estimert maks ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
+      <div><span>Snittfart</span><b><Roll value={r.kmh} digits={1} /></b><small>km/t</small></div>
+      {#if r.gearInches}<div><span>Utveksling</span><b><Roll value={r.gearInches} digits={1} /><small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
+      <div><span>Maks / snitt på 200</span><b><Roll value={r.maxW} /><small> / {w(r.avgW)}</small></b><small>W</small></div>
       {#if r.balStart !== null}<div><span>W′ igjen ved start</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
       <div><span>Fartsøkning</span><b>{r.accelMeters === null ? '–' : Math.round(r.accelMeters)}</b><small>m før start{r.accelPlace ? `, ${r.accelPlace}` : ''}</small></div>
-      <div><span>Toppfart</span><b>{r.topKmh === null ? '–' : r.topKmh.toFixed(1)}</b><small>km/t{r.topMeters !== null ? `, ${at(r.topMeters)}` : ''}</small></div>
-      <div><span>Toppwatt</span><b>{w(r.peakW)}</b><small>W{r.peakMeters !== null ? `, ${at(r.peakMeters)}` : ''}</small></div>
-      {#if r.best5}<div><span>Beste 5 s</span><b>{w(r.best5.w)}</b><small>W, {Math.round(r.best5.mFrom)}→{Math.round(r.best5.mTo)} m før start</small></div>{/if}
-      {#if r.best10}<div><span>Beste 10 s</span><b>{w(r.best10.w)}</b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start</small></div>{/if}
+      <div><span>Toppfart</span><b><Roll value={r.topKmh} digits={1} /></b><small>km/t{r.topMeters !== null ? `, ${at(r.topMeters)}` : ''}</small></div>
+      <div><span>Toppwatt</span><b><Roll value={r.peakW} /></b><small>W{r.peakMeters !== null ? `, ${at(r.peakMeters)}` : ''}</small></div>
+      {#if r.best5}<div><span>Beste 5 s</span><b><Roll value={r.best5.w} /></b><small>W, {Math.round(r.best5.mFrom)}→{Math.round(r.best5.mTo)} m før start</small></div>{/if}
+      {#if r.best10}<div><span>Beste 10 s</span><b><Roll value={r.best10.w} /></b><small>W, {Math.round(r.best10.mFrom)}→{Math.round(r.best10.mTo)} m før start</small></div>{/if}
     </div>
   </section>
 
