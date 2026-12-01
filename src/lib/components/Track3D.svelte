@@ -199,7 +199,7 @@
     // Rytter: sykkel + kropp, står vinkelrett på dekket. x = fremover, y = opp fra dekket.
     const RIDER_SCALE = 1.8; // større enn virkelig, så den synes i oversikten
     const rider = new THREE.Group();
-    const riderColor = col('--series-1', '#257de0');
+    const riderColor = col('--series-1', '#b8338f');
     const riderMat = mat(riderColor.clone());
     const frameMat = mat(new THREE.Color('#ffffff'), { roughness: 0.35 });
     const wheelMat = mat(new THREE.Color('#222222'), { roughness: 0.5 });

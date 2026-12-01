@@ -10,7 +10,7 @@
   import Slides, { type Slide } from './Slides.svelte';
   import Roll from './Roll.svelte';
 
-  let { report, onplay, best = false, fastest = false }: { report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean } = $props();
+  let { report, onplay, best = false, fastest = false, lane = null }: { report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean; lane?: { x0: number; x1: number; m: number }[] | null } = $props();
   const r = $derived(report);
   const id = $derived(r.ideal);
   const at = (m: number) => (m >= 0 ? `${Math.round(m)} m før start` : `${Math.round(-m)} m etter start`);
@@ -34,7 +34,7 @@
   });
 </script>
 
-{#snippet kjSlide()}<KjMap report={r} />{/snippet}
+{#snippet kjSlide()}<KjMap report={r} {lane} />{/snippet}
 {#snippet wattSlide()}<WattMap report={r} />{/snippet}
 {#snippet spiderSlide()}<ScoreSpider scores={r.scores} />{/snippet}
 

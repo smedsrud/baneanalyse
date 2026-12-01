@@ -29,6 +29,11 @@ export interface Rider {
   /** Meter per pedalomdreining (fastnav) og beste kadens for sprintwatt. Uten dem brukes ingen kadensgrense. */
   mpr?: number;
   cadOpt?: number;
+  /**
+   * Rytterens faktiske watt i tilløpet (x = meter før streken). Modellen kjører med den fram til opptrappingen,
+   * så den ikke får fart «gratis» med terskelwatt rytteren ikke kjørte. Uten den: terskelwatt (CP).
+   */
+  baseAt?: (x: number) => number;
 }
 
 /**
@@ -113,6 +118,8 @@ export interface SimPoint {
   p: number;
   /** W′ brukt så langt (J). */
   used: number;
+  /** All energi så langt (J), også under terskel. */
+  tot: number;
 }
 
 export interface IdealResult {
@@ -198,25 +205,27 @@ const P_LAG = 0.7;
 
 function approach(r: Rider, pr: Profile, x0: number, v0: number, jumpX: number, k: number, keep: boolean, pW = r.cp, windX = Infinity, ramp = false) {
   const ds = 0.5;
-  let x = x0, v = Math.max(1, v0), used = 0, tau = 0, work = 0, pa = r.cp;
+  const base = (xx: number) => (r.baseAt ? r.baseAt(xx) : r.cp);
+  let x = x0, v = Math.max(1, v0), used = 0, tau = 0, work = 0, tot = 0, pa = base(x0);
   const pts: SimPoint[] = [];
   while (x > 0) {
     const jump = x <= jumpX;
     // Opptrapping: jevn watt, eller stigende fra terskel ved windX til pW ved hoppet
     const pWind = ramp && windX > jumpX ? r.cp + ((pW - r.cp) * (windX - x)) / (windX - jumpX) : pW;
     const f = cadFactor(r, v);
-    const target = jump ? Math.max(r.cp, k * pCap(r, tau) * f) : x <= windX ? Math.min(pWind, r.pmax * f) : r.cp;
+    const target = jump ? Math.max(r.cp, k * pCap(r, tau) * f) : x <= windX ? Math.max(base(x), Math.min(pWind, r.pmax * f)) : base(x);
     const dt = ds / v;
     // Watten følger målet med litt forsinkelse (P_LAG), som når en rytter trår seg opp
     pa += (target - pa) * Math.min(1, dt / P_LAG);
     const p = pa;
     if (jump) { tau += dt; work += p * dt; }
     if (p > r.cp) used += (p - r.cp) * dt;
+    tot += p * dt;
     v = step(r, v, p, heightAt(x - ds, pr) - heightAt(x, pr), ds);
     x -= ds;
-    if (keep) pts.push({ x, v, p, used });
+    if (keep) pts.push({ x, v, p, used, tot });
   }
-  return { v, used, tau, avgW: tau > 0 ? work / tau : r.cp, pts, pLast: pa };
+  return { v, used, tau, avgW: tau > 0 ? work / tau : r.cp, pts, pLast: pa, tot };
 }
 
 /** 200m med faktisk watt (som rytteren kjørte). Brukes for å finne hvor lenge 200m varte. */
@@ -231,9 +240,9 @@ function flyingActual(r: Rider, L: number, v0: number, powerAt: (t: number) => n
  * 200m fra streken med fart v0. Watt = innsats · Pmaks(τ) · kadensfaktor, der τ er tid i full innsats
  * (tauLine ved streken). Innsatsen er rytterens snittinnsats på 200m, så kurven er jevn og faller med trettheten.
  */
-function flying(r: Rider, L: number, v0: number, effort: number, tauLine: number, usedStart: number, keep: boolean, p0: number) {
+function flying(r: Rider, L: number, v0: number, effort: number, tauLine: number, usedStart: number, keep: boolean, p0: number, totStart = 0) {
   const ds = 0.5;
-  let x = 0, v = v0, t = 0, used = usedStart, pa = p0;
+  let x = 0, v = v0, t = 0, used = usedStart, pa = p0, tot = totStart;
   const pts: SimPoint[] = [];
   while (x > -L) {
     const target = Math.min(r.pmax * cadFactor(r, v), effort * pCap(r, tauLine + t) * cadFactor(r, v));
@@ -241,10 +250,11 @@ function flying(r: Rider, L: number, v0: number, effort: number, tauLine: number
     pa += (target - pa) * Math.min(1, dt / P_LAG);
     const p = pa;
     if (p > r.cp) used += (p - r.cp) * dt;
+    tot += p * dt;
     v = step(r, v, p, 0, ds);
     t += dt;
     x -= ds;
-    if (keep) pts.push({ x, v, p, used });
+    if (keep) pts.push({ x, v, p, used, tot });
   }
   return { t, used, pts };
 }
@@ -290,9 +300,14 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   const wMax = r.cp + 0.5 * (r.pmax - r.cp);
   type Best = { jumpX: number; k: number; pW: number; wX: number; ramp: boolean; used: number };
   let best: Best | null = null;
+  // Opptrappingswatt fra terskel til wMax i steg på 25 W, med wMax selv (den høyeste farten bruker den)
+  const pWs: number[] = [];
+  for (let pw = r.cp; pw < wMax - 1e-6; pw += 25) pWs.push(pw);
+  pWs.push(wMax);
   const search = (tv: number) => {
-    for (const ramp of [false, true]) for (const windX of windStarts) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
-      if (pW === r.cp && (windX !== windX0 || ramp)) continue; // uten opptrapping spiller startpunktet ingen rolle
+    for (const ramp of [false, true]) for (const windX of windStarts) for (const pW of pWs) {
+      // Uten opptrapping (terskelwatt og ingen egen watt i tilløpet) spiller startpunktet ingen rolle
+      if (!r.baseAt && pW === r.cp && (windX !== windX0 || ramp)) continue;
       for (let jx = loX; jx <= hiX; jx += 5) {
         if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < tv) continue;
         // Andel av full innsats som gir riktig fart ved streken (halvering)
@@ -322,7 +337,7 @@ export function idealF200(r: Rider, L: number, pr: Profile, x0: number, v0: numb
   if (!best) return null;
   const bb: Best = best;
   const ap = approach(r, pr, x0, v0, bb.jumpX, bb.k, true, bb.pW, bb.wX, bb.ramp);
-  const fl = flying(r, L, ap.v, effort, ap.tau, ap.used, true, ap.pLast);
+  const fl = flying(r, L, ap.v, effort, ap.tau, ap.used, true, ap.pLast, ap.tot);
   return {
     rider: r, profile: pr, windW: bb.pW, windX: bb.wX, windRamp: bb.ramp, jumpX: bb.jumpX, jumpS: ap.tau, jumpW: ap.avgW, jumpK: bb.k, actualJumpS,
     topCad: r.mpr ? ((ap.pts.find((q) => q.x <= pr.upTo)?.v ?? 0) * 60) / r.mpr : null,
@@ -347,7 +362,7 @@ export function hillCompare(r: Rider, L: number, pr: Profile, x0: number, v0: nu
   const solve = (hold: boolean, only140 = false): HillCase | null => {
     const ws = only140 ? [Math.min(x0, 140)] : windStarts;
     let best: { jx: number; k: number; pW: number; wX: number; ramp: boolean; used: number } | null = null;
-    for (const ramp of [false, true]) for (const windX of ws) for (let pW = r.cp; pW <= wMax + 1e-6; pW += 25) {
+    for (const ramp of [false, true]) for (const windX of ws) for (const pW of [...Array.from({ length: Math.max(0, Math.ceil((wMax - r.cp) / 25 - 1e-9)) }, (_, i) => r.cp + i * 25), wMax]) {
       if (pW === r.cp && (windX !== ws[0] || ramp)) continue;
       for (let jx = loX; jx <= (hold ? Math.min(x0, pr.upFrom + 30) : hiX); jx += 5) {
         if (approach(r, pr, x0, v0, jx, 1, false, pW, windX, ramp).v < targetV) continue;
@@ -439,6 +454,12 @@ export function holdPowerGain(r: Rider, L: number, pr: Profile, x0: number, v0: 
 export function idealWattAt(ideal: IdealResult, x: number): number | null {
   for (const q of ideal.pts) if (q.x <= x) return q.p;
   return null;
+}
+
+/** All energi (kJ) i estimert maks fram til x m før streken, også under terskel. */
+export function idealTotalAt(id: IdealResult, x: number): number {
+  const q = id.pts.find((p) => p.x <= x);
+  return (q ?? id.pts[id.pts.length - 1])?.tot / 1000 || 0;
 }
 
 /** W′ brukt (kJ) i estimert maks fram til x m før streken. */

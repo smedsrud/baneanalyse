@@ -4,12 +4,15 @@
 
   let {
     title, unit, series, t0, t1, passings, digits = 0,
-    cursor = $bindable(0), onscrub, height = 120, showAxis = false, bands = [],
+    cursor = $bindable(0), onscrub, height = 120, showAxis = false, bands = [], xOf, tOf,
   }: {
     title: string; unit: string; series: Series[]; t0: number; t1: number; passings: number[];
     digits?: number; cursor?: number; onscrub?: () => void; height?: number; showAxis?: boolean;
     /** Bakgrunnsfelt for segmenter (intervall, F200, sprint). */
     bands?: { t0: number; t1: number; kind: string }[];
+    /** Distanse som x-akse: meter ved tid t, og tid ved meter (omvendt). Uten dem: tid. */
+    xOf?: (t: number) => number;
+    tOf?: (d: number) => number;
   } = $props();
 
   let w = $state(600);
@@ -18,7 +21,9 @@
   const pw = $derived(Math.max(10, w - m.l - m.r));
   const ph = $derived(height - m.t - m.b - axisH);
 
-  const x = (t: number) => m.l + ((t - t0) / (t1 - t0 || 1)) * pw;
+  const X = (t: number) => (xOf ? xOf(t) : t);
+  const X0 = $derived(X(t0)), X1 = $derived(X(t1));
+  const x = (t: number) => m.l + ((X(t) - X0) / (X1 - X0 || 1)) * pw;
 
   // Y-domene fra data i vinduet
   const dom = $derived.by(() => {
@@ -40,10 +45,12 @@
   }
   const y = (v: number) => (dom ? m.t + ph - ((v - dom.lo) / (dom.hi - dom.lo)) * ph : 0);
   const yTicks = $derived(dom ? Array.from({ length: Math.round((dom.hi - dom.lo) / dom.step) + 1 }, (_, i) => dom.lo + i * dom.step) : []);
+  /** Merker på x-aksen: tid (m:ss) eller distanse (m), i aksens egne enheter. */
   const xTicks = $derived.by(() => {
-    const step = niceStep((t1 - t0) / Math.max(2, pw / 90));
-    const out: number[] = [];
-    for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) out.push(t);
+    const step = niceStep((X1 - X0) / Math.max(2, pw / 90));
+    const out: { px: number; label: string }[] = [];
+    for (let v = Math.ceil(X0 / step) * step; v <= X1; v += step)
+      out.push({ px: m.l + ((v - X0) / (X1 - X0 || 1)) * pw, label: xOf ? `${Math.round(v)} m` : fmtTime(v) });
     return out;
   });
 
@@ -64,7 +71,8 @@
   let dragging = false;
   function setFromEvent(e: PointerEvent) {
     const r = (e.currentTarget as SVGElement).getBoundingClientRect();
-    const t = t0 + ((e.clientX - r.left - m.l) / pw) * (t1 - t0);
+    const f = (e.clientX - r.left - m.l) / pw;
+    const t = xOf && tOf ? tOf(X0 + f * (X1 - X0)) : t0 + f * (t1 - t0);
     cursor = Math.min(t1, Math.max(t0, t));
     onscrub?.();
   }
@@ -109,8 +117,8 @@
       {/each}
       <line x1={x(cursor)} x2={x(cursor)} y1={m.t - 4} y2={m.t + ph} class="cursor" />
       {#if showAxis}
-        {#each xTicks as t}
-          <text x={x(t)} y={m.t + ph + 14} class="xtick">{fmtTime(t)}</text>
+        {#each xTicks as k}
+          <text x={k.px} y={m.t + ph + 14} class="xtick">{k.label}</text>
         {/each}
       {/if}
     </svg>

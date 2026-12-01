@@ -6,7 +6,7 @@ import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName } from './track';
 import { gearInches } from './gear';
-import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, diveTable, type DiveRow, type HillCase, holdPowerGain, idealWattAt, type ValueSeg, type IdealResult } from './ideal';
+import { estimateCdA, idealF200, fitSprint, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, diveTable, type DiveRow, type HillCase, holdPowerGain, idealWattAt, idealTotalAt, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
 export interface Check { label: string; value: string; verdict: Verdict; note: string }
@@ -165,7 +165,8 @@ export interface F200Report {
   /** Verdi av en ekstra kJ langs banen (hundredeler per kJ), rundt det du faktisk gjorde. */
   valueMap: ValueSeg[] | null;
   /** W′ brukt (kJ) fram til hvert punkt, deg mot estimert maks. x = meter før startstreken. */
-  usedCurve: { x: number; you: number; ideal: number }[] | null;
+  /** W′ (you, ideal) og all energi (youTot, idealTot) i kJ fram til hvert punkt. */
+  usedCurve: { x: number; you: number; ideal: number; youTot: number; idealTot: number }[] | null;
   /** Watt langs banen, deg mot estimert maks. */
   wattCurve: { x: number; you: number; ideal: number | null }[] | null;
   /** Hva watt-fallet etter beste 10 s koster, mot å holde snittwatten fra beste 10 s inn til mål. */
@@ -313,8 +314,18 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       if (hi(t)) { tj = t; gap = 0; } else if ((gap += 0.5) > 2) break;
     }
     tj -= 1; // mean over [t − 1, t]
+    // Din faktiske watt i tilløpet (snitt siste sekund), etter meter før streken. Modellen kjører med den fram til opptrappingen.
+    const bx: number[] = [], bp: number[] = [];
+    for (let tt = a0; tt <= s200; tt += 0.25) { bx.push(where(tt).meters); bp.push(mean(pw, tt - 1, tt) ?? valueAt(pw, tt) ?? ftp); }
+    const baseAt = (x: number) => {
+      if (!bx.length || x >= bx[0]) return bp[0] ?? ftp;
+      let lo = 0, hi = bx.length - 1;
+      if (x <= bx[hi]) return bp[hi];
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bx[m] > x) lo = m; else hi = m; }
+      return bp[lo];
+    };
     ideal = idealF200(
-      { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA, tauF, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined }, L, o.profile,
+      { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA, tauF, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined, baseAt }, L, o.profile,
       where(a0).meters, kmhAt(a0) ?? 5, (sm(s200) ?? entry) / 3.6, (t) => valueAt(pw, s200 + t) ?? 0, s200 - tj,
       // Faktisk kadens på 200m, så modellens watt skaleres med forskjellen i kadens
       (t) => (o.cadOpt && view.cadence[0] ? cadFactorAt(valueAt(view.cadence[0], s200 + t) ?? o.cadOpt, o.cadOpt) : 1),
@@ -385,7 +396,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   // Verdi av en kJ langs banen, og W′ brukt underveis (deg mot estimert maks)
   const placeAt = (x: number) => placeName(track, (((L - x) % L) + L) % L);
   let valueMap: ValueSeg[] | null = null;
-  let usedCurve: { x: number; you: number; ideal: number }[] | null = null;
+  let usedCurve: F200Report['usedCurve'] = null;
   let wattCurve: { x: number; you: number; ideal: number | null }[] | null = null;
   let fade: F200Report['fade'] = null;
   let hill: F200Report['hill'] = null;
@@ -404,7 +415,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     const pAt = (x: number) => pX[Math.min(bins - 1, Math.max(0, Math.round((x0 - x) / 0.5)))];
     const sm = (x: number) => { let s = 0; for (let d = -5; d <= 5; d++) s += pAt(x + d * 0.5); return s / 11; };
     wattCurve = [];
-    for (let x = Math.min(260, x0); x >= -L; x -= 2) wattCurve.push({ x, you: sm(x), ideal: idealWattAt(ideal, x) });
+    for (let x = x0; x >= -L; x -= 2) wattCurve.push({ x, you: sm(x), ideal: idealWattAt(ideal, x) });
     const b10 = bestWin(10);
     if (b10) {
       const fx = where(b10.t1).meters;
@@ -428,7 +439,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     usedCurve = [];
     for (let t = a0; t <= e200 + 1e-6; t += 0.25) {
       const x = where(t).meters;
-      usedCurve.push({ x, you: over(a0, t) ?? 0, ideal: idealUsedAt(ideal, x) });
+      usedCurve.push({ x, you: over(a0, t) ?? 0, ideal: idealUsedAt(ideal, x), youTot: energyKJ(pw, a0, t) ?? 0, idealTot: idealTotalAt(ideal, x) });
     }
   }
 

@@ -16,6 +16,8 @@
   import Logo from './lib/components/Logo.svelte';
   import Roll from './lib/components/Roll.svelte';
   import Wheel from './lib/components/Wheel.svelte';
+  import WeightDial from './lib/components/WeightDial.svelte';
+  import { Detent } from 'svelte-detent';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
@@ -105,8 +107,10 @@
   let bikeKg = $state<number>(saved.bikeKg ?? 7.5);
   /** Batteriets størrelse (kJ) satt av brukeren, null = anslag fra økta. */
   let wSizeSet = $state<number | null>(saved.wSizeKj ?? null);
+  /** FTP satt av brukeren, null = fra FIT-fila eller anslått fra økta. */
+  let ftpSet = $state<number | null>(saved.ftp ?? null);
   $effect(() => {
-    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet });
+    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet });
     try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
   });
   /** Fastnav: utveksling per bolk (kan byttes mellom bolker), og fart fra kadens med den. */
@@ -114,6 +118,25 @@
   const ride = $derived(rawRide && timing && gears ? withBlockCadenceSpeed(rawRide, timing.blocks, offsetMs, gears) : rawRide);
   /** Tannhjul anslått fra meter per omdreining, klinge og omkrets. */
   const cogOf = (mpr: number) => (chainring * circMm) / 1000 / mpr;
+  /** Tidsforskyvning i telleverket: −60 til +60 s i steg på 0,1 s. */
+  const OFFSETS = Array.from({ length: 1201 }, (_, i) => Math.round((i - 600)) / 10);
+  /** X-aksen i avspillergrafene: tid eller distanse. */
+  let xMode = $state<'time' | 'dist'>('time');
+  /** Meter kjørt i bolken ved tid t (0 ved første passering), langs svart strek. */
+  const distOf = (t: number) => {
+    if (!view) return t;
+    const q = view.positionAt(t);
+    const n = block ? block.lapTimes.length : 0;
+    if (q.lap !== null) return (q.lap - 1) * track.length + q.meters;
+    return t < 0 ? q.meters : n * track.length + q.meters;
+  };
+  /** Tid ved distanse (halvering, distansen øker med tiden). */
+  const timeOf = (d: number) => {
+    if (!view) return d;
+    let a = view.t0, b = view.t1;
+    for (let i = 0; i < 40; i++) { const mid = (a + b) / 2; if (distOf(mid) < d) a = mid; else b = mid; }
+    return (a + b) / 2;
+  };
   /** Antall runder som vises i grafene, 0 = alle. */
   let windowLaps = $state(5);
   /** Første rundeintervall i vinduet (indeks i lapBounds). */
@@ -124,7 +147,10 @@
   const views = $derived(timing ? timing.blocks.map((b) => buildBlockView(b, track.length, ride, offsetMs)) : []);
   const block = $derived(timing?.blocks[blockIdx] ?? null);
   const view = $derived(views[blockIdx] ?? null);
-  const detection = $derived(views.length ? detect(views, track.length, ride?.ftp) : null);
+  const xAxis = $derived(xMode === 'dist' && view?.hasRide ? { xOf: distOf, tOf: timeOf } : {});
+  const detection = $derived(views.length ? detect(views, track.length, ftpSet ?? ride?.ftp) : null);
+  /** FTP fra fila eller anslaget, uten brukerens egen verdi (vises som utgangspunkt). */
+  const ftpAuto = $derived(views.length ? detect(views, track.length, ride?.ftp).ftp : null);
   // Batteriet (W′bal) over hele økta, med terskel = FTP
   const cp = $derived(detection?.ftp ?? null);
   const wMinKj = $derived(rawRide && cp ? minW0(rawRide.samples, cp) / 1000 : null);
@@ -173,6 +199,28 @@
     if (f200s.length < 2 || !scored.length) return null;
     return scored.reduce((a, b) => (b.scoreTotal! > a.scoreTotal! || (b.scoreTotal === a.scoreTotal && b.lapTime < a.lapTime) ? b : a)).segment.id;
   });
+  /**
+   * Hvor i banen rytteren lå, per runde: snittet for hver hele runde, i meter fra svart strek langs dekket.
+   * Regnet fra hvor lang runden var (kadens × utveksling) mot en runde på svart. Ingen verdi i rullestarten
+   * før første passering, der rundelengden ikke finnes. x = meter før startstreken (start og slutt på runden).
+   */
+  function laneOf(r: (typeof f200s)[number]): { x0: number; x1: number; m: number }[] | null {
+    const b = r.segment.block, v = views[b], blk = timing?.blocks[b];
+    if (!v?.lapDist || !refDist || !blk || r.segment.flyingLap == null) return null;
+    const lats = lapLaterals(v.lapDist, refDist, track.length, toHeight);
+    const j = r.segment.flyingLap, L = track.length;
+    // Gjennomsnittlig blå strek og vant rundt runden (svinger og langsider)
+    let blue = 0, fence = 0;
+    for (let k = 0; k < 40; k++) { const d = (k / 40) * L; blue += tg3.blue(d) / 40; fence += tg3.width(d) / 40; }
+    const out: { x0: number; x1: number; m: number }[] = [];
+    for (let k = 0; k < lats.length; k++) {
+      const x0 = (j - k) * L, x1 = (j - k - 1) * L;
+      if (x1 > r.metersAt(r.t0) || x0 < r.metersAt(r.t1)) continue;
+      out.push({ x0, x1, m: Math.max(0, lateralToOffset(lats[k], blue, fence)) });
+    }
+    return out;
+  }
+  const lanes = $derived(new Map(f200s.map((r) => [r.segment.id, laneOf(r)])));
   const fastestF200 = $derived(f200s.length < 2 ? null : f200s.reduce((a, b) => (b.lapTime < a.lapTime ? b : a)).segment.id);
   const intervalSegs = $derived(detection?.segments.filter((s) => s.type === 'interval' || s.type === 'tempo') ?? []);
   const intervals = $derived(
@@ -394,10 +442,9 @@
   /** Gå til et segment: velg bolk, sett vindu og markør, vis riktig analyse. */
   function goTo(s: Segment) {
     if (blockIdx !== s.block) selectBlock(s.block);
-    // Minste valg som får med hele segmentet og én runde etter
+    // Hele segmentet og maks to runder nedkjøring etter
     const first = lapSegAt(s.t0), last = lapSegAt(s.t1 - 0.01);
-    const need = last - first + 2;
-    windowLaps = LAP_CHOICES.find((n) => n >= need) ?? 0;
+    windowLaps = last - first + 1 + Math.min(2, Math.max(0, nLapSegs - 1 - last));
     winLap = first;
     // Start avspillingen ved første passering på start/mål. Rullestarten før den kan du spole tilbake til.
     cursor = Math.max(s.t0, timing?.blocks[s.block]?.passings[0] ?? s.t0);
@@ -421,7 +468,6 @@
     if (screen.name === 'play' && timing?.blocks[screen.block] && screen.block !== untrack(() => blockIdx)) selectBlock(screen.block);
     if (screen.name !== 'play') untrack(() => { playing = false; });
   });
-  function nudgeOffset(ms: number) { offsetMs += ms; }
 
   // Avspilling
   let last = 0;
@@ -543,7 +589,7 @@
                 <summary>Sammenlign F200</summary>
                 <div class="tw">
                   <table>
-                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>Tømt på 200</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th>Fall</th></tr></thead>
+                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>Tømt på 200</th><th>W′ før streken</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved streken</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th></tr></thead>
                     <tbody>
                       {#each f200s as r (r.segment.id)}
                         <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
@@ -555,7 +601,7 @@
                           <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
                           <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>
                           <td>{r.ideal ? r.ideal.targetKmh.toFixed(1) : r.entryKmh?.toFixed(1) ?? '–'}</td>
-                          <td>{r.dropPct !== null ? `−${r.dropPct.toFixed(1)} %` : '–'}</td>
+                          <td>{r.dropPct !== null ? `${r.dropPct > 0 ? '−' : '+'}${Math.abs(r.dropPct).toFixed(1)} %` : '–'}</td>
                         </tr>
                       {/each}
                     </tbody>
@@ -611,7 +657,7 @@
 
       {:else if screen.name === 'f200'}
         {#if curF200}
-          <F200Detail report={curF200} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
+          <F200Detail report={curF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
         {:else}
           <p class="muted">Fant ikke denne F200 i økta.</p>
         {/if}
@@ -712,18 +758,22 @@
             <select bind:value={rate} aria-label="Avspillingsfart">
               {#each [0.25, 0.5, 1, 2, 4, 8] as r}<option value={r}>{r}×</option>{/each}
             </select>
+            <div class="seg xm" role="group" aria-label="X-akse">
+              <button class:sel={xMode === 'time'} aria-pressed={xMode === 'time'} onclick={() => (xMode = 'time')}>Tid</button>
+              <button class:sel={xMode === 'dist'} aria-pressed={xMode === 'dist'} onclick={() => (xMode = 'dist')} disabled={!view.hasRide}>Distanse</button>
+            </div>
             <select bind:value={windowLaps} aria-label="Runder i grafene">
-              {#each LAP_CHOICES as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
+              {#each [...new Set([...LAP_CHOICES, windowLaps])].filter((n) => n > 0).sort((a, b) => a - b) as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
               <option value={0}>Alle runder</option>
             </select>
           </div>
 
           <div class="charts">
-            <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={150} />
-            <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={140} />
-            <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={90} />
-            {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={80} />{/if}
-            <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} bind:cursor onscrub={scrub} height={95} showAxis />
+            <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={150} />
+            <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={140} />
+            <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={90} />
+            {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={80} />{/if}
+            <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={95} showAxis />
           </div>
 
           <details class="laps">
@@ -760,46 +810,62 @@
             </div>
           </div>
           {#if rawRide}
-            <h3>Synkronisering</h3>
-            <div class="row">
-              <span><b>Tidsforskyvning sykkelcomputer</b> {sign(offsetMs)} s</span>
-              <button onclick={() => nudgeOffset(-100)} aria-label="Forskyv −0,1 s">−0,1</button>
-              <button onclick={() => nudgeOffset(100)} aria-label="Forskyv +0,1 s">+0,1</button>
-              <button onclick={runAlign}>Auto</button>
-            </div>
-            {#if align}<p class="muted">{alignNote}. Sannsynlig {sign(align.rangeMs[0])} til {sign(align.rangeMs[1])} s.</p>
-            {:else if alignNote}<p class="muted">{alignNote}</p>{/if}
-            {#if gears}
-              <h3>Utstyr</h3>
-              <div class="wheels">
-                <label><span>Klinge</span><Wheel bind:value={chainring} min={40} max={70} unit="T" label="Klinge" /></label>
-                <label><span>Hjulomkrets</span><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></label>
+            <fieldset>
+              <legend>Rytter</legend>
+              <div class="dials">
+                <div class="dialbox"><span class="lab">Vekt</span><WeightDial bind:value={riderKg} min={40} max={150} step={0.5} digits={1} deg={2.5} major={2} labelEvery={10} label="Rytterens vekt" /></div>
+                <div class="col">
+                  <label><span class="lab">FTP (terskelwatt)</span><Wheel bind:value={() => detection.ftp ?? ftpAuto ?? 250, (v) => { if (v !== (detection.ftp ?? ftpAuto)) ftpSet = v; }} min={150} max={500} step={5} unit="W" label="FTP" /></label>
+                  <p class="muted">{ftpSet !== null ? 'Satt av deg.' : ride?.ftp ? 'Fra FIT-fila.' : 'Anslått fra beste 5 min.'} Terskel for W′ og for å kjenne igjen sprinter og vurdere tilløpet.{#if ftpSet !== null} <button class="link" onclick={() => (ftpSet = null)}>Bruk {ride?.ftp ? 'fila' : 'anslaget'} ({ftpAuto ?? '–'} W)</button>{/if}</p>
+                  <label><span class="lab">W′ (anaerob kapasitet)</span><Wheel bind:value={() => wSizeKj, (v) => { if (v !== wSizeKj) wSizeSet = v; }} min={5} max={60} step={0.5} digits={1} unit="kJ" label="W′ i kJ" /></label>
+                  <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt, anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ.{#if wSizeSet !== null} <button class="link" onclick={() => (wSizeSet = null)}>Anslå fra økta</button>{/if}</p>
+                </div>
               </div>
-              <p class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</p>
-              <div class="gears">
-                {#each gears as g}
-                  {@const c = cogOf(g.mpr)}
-                  <span><b>Bolk {g.index + 1}</b> {g.mpr.toFixed(3)} m/omdr., {gearInches(g.mpr).toFixed(1)} gear inches ≈ {chainring}/{Math.round(c)} <small class="muted">(effektiv omkrets {Math.round((g.mpr * Math.round(c) / chainring) * 1000)} mm, fra {g.source})</small></span>
-                {/each}
+              {#if cadFit}
+                <p class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span></p>
+                <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for estimert maks på F200, så tyngre gir og lav kadens gir lavere sprintwatt.</p>
+              {/if}
+            </fieldset>
+
+            <fieldset>
+              <legend>Sykkel</legend>
+              <div class="dials">
+                <div class="dialbox"><span class="lab">Vekt</span><WeightDial bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} deg={2.5} major={5} labelEvery={10} label="Sykkelens vekt" /></div>
+                {#if gears}
+                  <div class="col">
+                    <label><span class="lab">Klinge</span><Wheel bind:value={chainring} min={40} max={70} unit="T" label="Klinge" /></label>
+                    <label><span class="lab">Hjulomkrets</span><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></label>
+                  </div>
+                {/if}
               </div>
-            {/if}
-            <h3>Rytter</h3>
-            <div class="wheels">
-              <label><span>Rytter</span><Wheel bind:value={riderKg} min={40} max={150} step={0.5} digits={1} unit="kg" label="Rytterens vekt" /></label>
-              <label><span>Sykkel</span><Wheel bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} unit="kg" label="Sykkelens vekt" /></label>
-            </div>
-            <p class="muted">Til sammen {(riderKg + bikeKg).toFixed(1)} kg. Brukes til bevegelsesenergi (fart lagret ved startstreken).</p>
-            <div class="wheels">
-              <label><span>W′ (anaerob kapasitet)</span><Wheel bind:value={() => wSizeKj, (v) => { if (v !== wSizeKj) wSizeSet = v; }} min={5} max={60} step={0.5} digits={1} unit="kJ" label="W′ i kJ" /></label>
-              {#if wSizeSet !== null}<button class="est" onclick={() => (wSizeSet = null)}>Anslå fra økta</button>{/if}
-            </div>
-            <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Økta krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt. Anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ. Kan måles med en CP-test (for eksempel 3 og 12 min all out).</p>
-            {#if cadFit}
-              <div class="row"><span><b>Watt mot kadens</b> beste kadens {cadFit.cadOpt} rpm (antatt, typisk for sprintere), topp ca {Math.round(cadFit.peak)} W</span></div>
-              <p class="muted">Kurven ligger over høyeste watt per kadens i økta ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}). Brukes av modellen for estimert maks på F200, så tyngre gir og lav kadens gir lavere sprintwatt. Beste kadens kan bestemmes når økta har maksinnsatser både ved lav (ca 60–80) og høy kadens (over 120 rpm).</p>
-            {/if}
-            <div class="row"><span><b>FTP</b> {detection.ftp ?? '–'} W</span></div>
-            <p class="muted">{ride?.ftp ? 'Fra FIT-fila' : 'Anslått fra beste 5 min'}. Brukes til å kjenne igjen sprinter og vurdere tilløpet i F200.</p>
+              <p class="muted">Rytter og sykkel til sammen {(riderKg + bikeKg).toFixed(1)} kg, brukt til bevegelsesenergi og fysikkmodellen.</p>
+              {#if gears}
+                <p class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</p>
+                <div class="gears">
+                  {#each gears as g}
+                    {@const c = cogOf(g.mpr)}
+                    <span><b>Bolk {g.index + 1}</b> {g.mpr.toFixed(3)} m/omdr., {gearInches(g.mpr).toFixed(1)} gear inches ≈ {chainring}/{Math.round(c)} <small class="muted">(effektiv omkrets {Math.round((g.mpr * Math.round(c) / chainring) * 1000)} mm, fra {g.source})</small></span>
+                  {/each}
+                </div>
+              {/if}
+            </fieldset>
+
+            <fieldset>
+              <legend>Synkronisering</legend>
+              <div class="sync">
+                <div class="drum">
+                  <span class="lab">Tidsforskyvning sykkelcomputer</span>
+                  <Detent items={OFFSETS} value={Math.round(offsetMs / 100) / 10} onChange={(v: number) => (offsetMs = Math.round(v * 1000))} visibleCount={3} itemHeight={34} width={150} label="Tidsforskyvning i sekunder" preset="snappy">
+                    {#snippet item(v: number, { selected })}<span class="dn" class:sel={selected}>{v >= 0 ? '+' : '−'}{Math.abs(v).toFixed(1)} s</span>{/snippet}
+                  </Detent>
+                </div>
+                <div class="col">
+                  <button onclick={runAlign}>Auto</button>
+                  {#if align}<p class="muted">{alignNote}. Sannsynlig {sign(align.rangeMs[0])} til {sign(align.rangeMs[1])} s.</p>
+                  {:else if alignNote}<p class="muted">{alignNote}</p>{/if}
+                </div>
+              </div>
+            </fieldset>
           {:else}
             <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>
           {/if}
@@ -933,12 +999,23 @@
 
   /* Innstillinger */
   .settings { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-  .settings h3 { margin: 18px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
   .settings .files { display: flex; flex-direction: column; gap: 4px; }
   .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-variant-numeric: tabular-nums; margin-top: 6px; }
   .settings p.muted { margin: 0; font-size: 12px; max-width: 80ch; }
   .settings input { width: 64px; padding: 4px 6px; }
   .settings .gears { display: flex; flex-direction: column; gap: 4px; }
+  fieldset { border: 1px solid var(--grid); border-radius: 14px; padding: 10px 16px 16px; margin: 14px 0 0; min-width: 0; }
+  legend { padding: 0 6px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
+  .dials { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
+  .dialbox { display: flex; flex-direction: column; gap: 2px; flex: 0 1 280px; width: min(280px, 100%); }
+  .dials .col, .sync .col { display: flex; flex-direction: column; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 420px; }
+  .dials .col label { display: flex; flex-direction: column; gap: 4px; }
+  .lab { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .link { border: 0; background: none; padding: 0; color: var(--text-primary); text-decoration: underline; font-size: 12px; }
+  .sync { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
+  .drum { display: flex; flex-direction: column; gap: 4px; }
+  .dn { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text-secondary); }
+  .dn.sel { font-size: 19px; font-weight: 700; color: var(--text-primary); }
   .wheels { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-top: 6px; }
   .wheels label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; max-width: 380px; }
   .wheels label > span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }

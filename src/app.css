@@ -6,8 +6,9 @@
   --text-secondary: #666666;
   --grid: #ececec;
   --grid-strong: #d0d0d0;
-  --highlight: #e3efff;
-  --series-1: #257de0;
+  --highlight: #fbeef6;
+  /* «Deg» og fart: magenta. Blått er forbeholdt blå strek i banen. */
+  --series-1: #b8338f;
   --series-2: #f47230;
   --series-3: #00b894;
   --series-7: #6a4ce2;
@@ -15,7 +16,7 @@
   --status-critical: #c62828;
   --status-good: #1b7f3a;
   --status-warn: #b26a00;
-  --band-interval: rgba(37, 125, 224, 0.08);
+  --band-interval: rgba(120, 120, 120, 0.12);
   --band-f200: rgba(244, 114, 48, 0.13);
   --band-sprint: rgba(106, 76, 226, 0.14);
 
@@ -56,8 +57,8 @@
     --text-secondary: #9c9c9c;
     --grid: #2c2c2c;
     --grid-strong: #444444;
-    --highlight: #1c3352;
-    --series-1: #338ced;
+    --highlight: #3a2233;
+    --series-1: #d65db1;
     --series-2: #e76624;
     --series-3: #00a888;
     --series-7: #9887ef;
@@ -65,7 +66,7 @@
     --status-critical: #ef5350;
     --status-good: #4caf6a;
     --status-warn: #e0a030;
-    --band-interval: rgba(51, 140, 237, 0.12);
+    --band-interval: rgba(160, 160, 160, 0.12);
     --band-f200: rgba(231, 102, 36, 0.18);
     --band-sprint: rgba(152, 135, 239, 0.18);
     --track-surface: #5a4c36;

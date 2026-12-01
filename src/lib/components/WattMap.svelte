@@ -5,7 +5,9 @@
   const r = $derived(report);
 
   const W = 680, H = 230, padL = 44, padR = 14;
-  const X_MAX = 260, X_MIN = -200;
+  // Hele tilløpet fra du kommer inn på banen, til slutten av 200m
+  const X_MAX = $derived(Math.max(260, Math.ceil(Math.max(0, ...(report.wattCurve ?? []).map((q) => q.x)) / 10) * 10));
+  const X_MIN = -200;
   const iw = W - padL - padR;
   const xs = (x: number) => padL + ((X_MAX - x) / (X_MAX - X_MIN)) * iw;
   const cur = $derived((r.wattCurve ?? []).filter((q) => q.x <= X_MAX && q.x >= X_MIN));
@@ -22,7 +24,14 @@
     }
     return d;
   };
-  const ticks = [250, 200, 150, 100, 50, 0, -50, -100, -150, -200];
+  // Aksen: minus før streken, pluss inne i 200m
+  const ticks = $derived.by(() => {
+    const st = X_MAX - X_MIN > 520 ? 100 : 50;
+    const out: number[] = [];
+    for (let t = Math.floor(X_MAX / st) * st; t >= X_MIN; t -= st) out.push(t);
+    return out;
+  });
+  const lab = (x: number) => (x > 0 ? `−${Math.round(x)}` : `${Math.round(-x)}`);
   const wt = $derived([0, 500, 1000, 1500].filter((w) => w < ymax));
   const b10 = $derived(r.best10);
 
@@ -38,7 +47,7 @@
     for (const c of cur) { const dd = Math.abs(c.x - hoverX); if (dd < d) { d = dd; q = c; } }
     return q;
   });
-  const atX = (x: number) => (x >= 0 ? `${Math.round(x)} m før start` : `${Math.round(-x)} m inn i 200m`);
+  const atX = (x: number) => (x >= 0 ? `−${Math.round(x)} m (før streken)` : `${Math.round(-x)} m inn i 200m`);
 </script>
 
 {#if cur.length}
@@ -60,8 +69,8 @@
       <text x={xs(0) + 4} y={y1 - 4} class="mark">Start</text>
       <path d={path('ideal')} class="ideal" />
       <path d={path('you')} class="you" />
-      {#each ticks as t}<text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{t}</text>{/each}
-      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter før start (negativt = inne i 200m)</text>
+      {#each ticks as t}<text x={xs(t)} y={y1 + 14} class="tick" text-anchor="middle">{lab(t)}</text>{/each}
+      <text x={W - padR} y={H - 2} class="tick" text-anchor="end">meter fra start (minus = før streken)</text>
       {#if hover}<line x1={xs(hover.x)} y1={y0} x2={xs(hover.x)} y2={y1} class="cursor" />{/if}
     </svg>
     <div class="legend"><span><i class="sw you"></i>Deg</span><span><i class="sw ideal"></i>Estimert maks</span><span><i class="sw hz"></i>Beste 10 s (snitt)</span></div>
