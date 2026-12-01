@@ -482,6 +482,8 @@
   const blockTypes = (i: number) => [...new Set(efforts.filter((s) => s.block === i).map((s) => s.type))];
   const dayName = $derived(timing?.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Oslo' }) : '');
   const sprints = $derived(efforts.filter((s) => s.type === 'sprint'));
+  /** Bolker uten F200 eller intervall (de ligger allerede under sine egne overskrifter). */
+  const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo')) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? intervals?.rows.find((x) => x.segment.id === screen.id) ?? null : null);
   const barTitle = $derived(
@@ -578,6 +580,7 @@
           </section>
         {/if}
 
+        {#if sprints.length || otherBlocks.length}
         <section class="group">
           <h2><i class="dot other"></i>Annet</h2>
           <div class="cards">
@@ -589,7 +592,8 @@
                 <span class="go" aria-hidden="true">▶</span>
               </button>
             {/each}
-            {#each timing.blocks as b, i}
+            {#each otherBlocks as i}
+              {@const b = timing.blocks[i]}
               <button class="card block" onclick={() => playBlock(i)}>
                 <span class="ct">Bolk {i + 1} · {fmtClock(b.startMs)}</span>
                 <span class="big">{b.lapTimes.length}<small> runder</small></span>
@@ -599,6 +603,7 @@
             {/each}
           </div>
         </section>
+        {/if}
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
 
       {:else if screen.name === 'f200'}
