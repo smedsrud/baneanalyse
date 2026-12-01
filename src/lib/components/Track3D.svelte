@@ -12,7 +12,7 @@
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen på skjermen sendes til onpin. */
     pin?: number | null;
     onpin?: (p: { x: number; y: number } | null) => void;
-    /** Bare banen: skjul kameraknappene. */
+    /** Bare banen og kameraknappene (fokusmodus). */
     minimal?: boolean;
     /** Spor bak rytteren, farget etter watt. */
     trail?: TrailPoint[];
@@ -583,7 +583,7 @@
       </div>
     </div>
   {/if}
-  <div class="tools" class:left={fill} class:gone={minimal}>
+  <div class="tools" class:left={fill} class:top={minimal}>
     <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
     <button onclick={() => resetView()}>Oversikt</button>
   </div>
@@ -623,7 +623,8 @@
   .camtxt { position: absolute; left: 10px; top: 48px; z-index: 3; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.7); color: #fff; font: 11px ui-monospace, monospace; user-select: all; white-space: nowrap; }
   .tools { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; gap: 6px; }
   /* I avspilleren: under 2D/3D oppe til venstre, så panelet aldri dekker dem */
-  .tools.gone { display: none; }
+  /* Fokusmodus: 2D/3D-raden er skjult, så kameraknappene flytter helt opp */
+  .tools.left.top { top: 10px; }
   .tools.left { right: auto; left: 10px; top: 46px; }
   .camtxt.low { top: 84px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }

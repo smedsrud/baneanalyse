@@ -20,6 +20,12 @@
   $effect(() => { const t = snaps[Math.min(index, snaps.length - 1)] ?? 0; size.set(t, { instant: reduce || size.current === 0 }); });
 
   let el: HTMLDivElement, gripH = $state(60);
+  /** Ingen tekstmarkering mens noe dras (ellers markeres all tekst når pekeren går over siden). */
+  function noSelect(on: boolean) {
+    const b = document.body.style as CSSStyleDeclaration & { webkitUserSelect: string };
+    b.userSelect = b.webkitUserSelect = on ? 'none' : '';
+    if (on) window.getSelection()?.removeAllRanges();
+  }
   let dragging = false, moved = false, start = 0, startSize = 0, lastP = 0, lastT = 0, vel = 0;
   const pos = (e: PointerEvent) => (side === 'bottom' ? e.clientY : e.clientX);
   /** Fortegn: hvor mye panelet vokser per piksel pekeren flyttes. */
@@ -27,6 +33,8 @@
   function down(e: PointerEvent) {
     if ((e.target as HTMLElement).closest('button, input, select, label')) return;
     dragging = true;
+    e.preventDefault();
+    noSelect(true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     if (min) {
       // Dra ut fra minimert: start fra det som vises nå
@@ -47,6 +55,7 @@
   function up() {
     if (!dragging) return;
     dragging = false;
+    noSelect(false);
     // Nærmeste stopp der panelet ville havnet med farten det ble sluppet med; godt under minste stopp = minimert
     const proj = size.current + Math.max(-3, Math.min(3, vel)) * 220;
     if (moved && proj < snaps[0] * 0.65) { min = true; index = 0; size.set(snaps[0], { instant: true }); return; }
@@ -66,6 +75,7 @@
   function mDown(e: PointerEvent) {
     e.stopPropagation();
     moving = true; mMoved = false; mx = e.clientX; my = e.clientY;
+    noSelect(true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
   function mMove(e: PointerEvent) {
@@ -80,6 +90,7 @@
     if (!moving) return;
     e.stopPropagation();
     moving = false;
+    noSelect(false);
     const target = zone;
     zone = null;
     if (mMoved && target && target !== side) {
@@ -153,6 +164,7 @@
   .edge span { width: 5px; height: 48px; border-radius: 3px; background: var(--grid-strong); transition: background 0.15s, height 0.15s; }
   .edge:hover span, .edge:active span { background: var(--brand-yellow); height: 64px; }
 
+  .grip, .edge, .handle { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .grip { flex: none; touch-action: none; cursor: grab; padding: 2px 10px 6px; }
   .bottom .grip { cursor: ns-resize; }
   .left:not(.min) .grip, .left:not(.min) .body { padding-right: 18px; }

@@ -947,6 +947,29 @@ export interface IntervalRow {
   avgHr: number | null;
   /** Pausen før dette intervallet. */
   restBefore: number | null;
+  /** Tider for hver halve runde (start/mål → 100 m-streken → start/mål), i rekkefølge, og den beste. Fra sykkeldata. */
+  split100: number[] | null;
+  best100: number | null;
+  /** Hver runde i draget. h1/h2 = start/mål → 100 m-streken og videre til start/mål (fra sykkeldata). */
+  lapRows: { n: number; time: number; kmh: number; h1: number | null; h2: number | null; avgW: number | null; cad: number | null; hr: number | null }[];
+}
+
+/** Halve runder: tiden fra start/mål til 100 m-streken og videre til start/mål, regnet fra distansen i sykkeldataene. */
+function halfLaps(v: BlockView, lapFrom: number, lapTo: number, trackLength: number): number[] | null {
+  if (!v.hasRide || !v.lapDist) return null;
+  const p = v.block.passings, half = trackLength / 2, out: number[] = [];
+  for (let k = lapFrom; k <= lapTo && k + 1 < p.length; k++) {
+    let lo = p[k], hi = p[k + 1];
+    if (!(v.lapDist[k] > 0)) return null;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      const q = v.positionAt(mid);
+      if (q.lap === k + 1 && q.meters < half) lo = mid; else hi = mid;
+    }
+    const tm = (lo + hi) / 2;
+    out.push(tm - p[k], p[k + 1] - tm);
+  }
+  return out.length ? out : null;
 }
 
 export interface IntervalReport {
@@ -978,8 +1001,25 @@ export function intervalReport(views: BlockView[], segs: Segment[], all: Segment
       fadeW: firstW && lastW ? ((lastW - firstW) / firstW) * 100 : null,
       avgHr: hrSimulated ? null : mean(v.hr[0], s.t0, s.t1),
       restBefore: prev && prev.type === 'rest' && prev.block === s.block ? prev.t1 - prev.t0 : null,
+      split100: halfLaps(v, s.lapFrom, s.lapTo, trackLength),
+      best100: null,
+      lapRows: [],
     };
   });
+  for (const r of rows) {
+    r.best100 = r.split100 ? Math.min(...r.split100) : null;
+    const v = views[r.segment.block], p = v.block.passings;
+    for (let k = r.segment.lapFrom; k <= r.segment.lapTo && k + 1 < p.length; k++) {
+      const i = k - r.segment.lapFrom, time = p[k + 1] - p[k];
+      r.lapRows.push({
+        n: i + 1, time, kmh: (trackLength / time) * 3.6,
+        h1: r.split100?.[2 * i] ?? null, h2: r.split100?.[2 * i + 1] ?? null,
+        avgW: v.power[0] ? mean(v.power[0], p[k], p[k + 1]) : null,
+        cad: v.cadence[0] ? mean(v.cadence[0], p[k], p[k + 1]) : null,
+        hr: hrSimulated || !v.hr[0] ? null : mean(v.hr[0], p[k], p[k + 1]),
+      });
+    }
+  }
   const f = rows[0], l = rows[rows.length - 1];
   const dropW = f?.avgW && l?.avgW ? ((l.avgW - f.avgW) / f.avgW) * 100 : null;
   const dropKmh = f && l ? ((l.kmh - f.kmh) / f.kmh) * 100 : 0;

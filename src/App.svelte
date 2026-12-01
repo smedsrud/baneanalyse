@@ -36,6 +36,7 @@
   import { buildReport } from './lib/report';
   import { keyFindings, type Finding } from './lib/findings';
   import ExportBar from './lib/components/ExportBar.svelte';
+  import LapTable from './lib/components/LapTable.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
   const track = ASKER;
@@ -319,6 +320,9 @@
     if ((e.target as HTMLElement).closest('button, a')) return;
     const r = boxEl!.getBoundingClientRect();
     bdrag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    e.preventDefault();
+    document.body.style.userSelect = 'none';
+    window.getSelection()?.removeAllRanges();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
   function boxMove(e: PointerEvent) {
@@ -329,7 +333,7 @@
       y: Math.min(s.height - boxEl.offsetHeight - 4, Math.max(4, e.clientY - s.top - bdrag.dy)),
     };
   }
-  function boxUp() { bdrag = null; }
+  function boxUp() { bdrag = null; document.body.style.userSelect = ''; }
   /** Automatisk plass: øverst, sentrert over stedet, og alltid inne i vinduet. */
   let stageW = $state(0), stageH = $state(0), boxW = $state(320), boxH = $state(80);
   const boxPos = $derived.by(() => {
@@ -1149,7 +1153,7 @@
             {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{maxHrSet ? `, ${Math.round((100 * x.avgHr) / maxHrSet)} % av maks` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
             {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
           </div>
-          <IntervalPanel report={intervals} onjump={play} />
+          <LapTable row={x} />
         {:else}
           <p class="muted">Fant ikke dette intervallet i treningen.</p>
         {/if}

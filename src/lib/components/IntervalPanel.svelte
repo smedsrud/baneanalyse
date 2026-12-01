@@ -11,6 +11,8 @@
   const maxW = $derived(Math.max(1, ...r.rows.map((x) => x.avgW ?? 0)));
   const hasW = $derived(r.rows.some((x) => x.avgW !== null));
   const hasHr = $derived(r.rows.some((x) => x.avgHr !== null));
+  const has100 = $derived(r.rows.some((x) => x.best100 !== null));
+  const s2 = (x: number) => x.toFixed(2);
 </script>
 
 <section class="panel">
@@ -21,7 +23,7 @@
         <tr>
           <th>Drag</th><th>Varighet</th><th>Runder</th>
           {#if hasW}<th>Snittwatt</th><th class="barcol" aria-label="Watt i forhold til beste"></th>{/if}
-          <th>km/t</th><th title="Variasjon i rundetid">Jevnhet</th><th title="Fart, siste mot første tredjedel">Fall i draget</th>
+          <th>km/t</th>{#if has100}<th title="Beste halve runde (start/mål til 100 m-streken, eller tilbake), regnet fra sykkeldata. Hold over for alle.">Beste 100 m</th>{/if}<th title="Variasjon i rundetid">Jevnhet</th><th title="Fart, siste mot første tredjedel">Fall i draget</th>
           {#if hasW}<th title="Snittwatt i forhold til første drag">Mot første</th>{/if}
           {#if hasHr}<th>Puls</th>{/if}
           <th>Pause før</th><th></th>
@@ -38,6 +40,7 @@
               <td class="barcol"><span class="bar" style:width="{((x.avgW ?? 0) / maxW) * 100}%"></span></td>
             {/if}
             <td>{x.kmh.toFixed(1)}</td>
+            {#if has100}<td title={x.split100 ? `Alle 100 m: ${x.split100.map(s2).join(' · ')}` : ''}>{x.best100 === null ? '–' : s2(x.best100)}</td>{/if}
             <td>{x.lapCv.toFixed(1)} %</td>
             <td>{pct(x.fadeKmh)}</td>
             {#if hasW}<td>{first.avgW && x.avgW ? pct(((x.avgW - first.avgW) / first.avgW) * 100) : '–'}</td>{/if}
