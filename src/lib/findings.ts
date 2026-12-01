@@ -8,10 +8,11 @@ export interface Finding {
   kind: 'loss' | 'good';
   phase: Phase['key'] | null;
   phaseLabel: string | null;
-  /** Hele setningen som vises. */
+  /** Hele setningen som vises (tidstapet vises for seg, stort ved siden av). */
   text: string;
-  /** Tid tapt (s), om den finnes. */
+  /** Tid tapt (s), om den finnes, og hele avstanden fra F200-en til din ideelle F200 (s). */
   lossS: number | null;
+  totalS: number | null;
   /** Fasen i bolkens tid, og øyeblikket det skjer (avspillingen starter to sekunder før). */
   t0: number;
   t1: number;
@@ -28,6 +29,8 @@ function momentOf(p: Phase): number {
 }
 
 const s2 = (x: number) => x.toFixed(2).replace('.', ',');
+/** Hele avstanden til din ideelle F200 med samme energi (samme grunnlag som tapene per fase). */
+const totalOf = (r: F200Report) => (r.losses ? Math.max(0, r.lapTime - r.losses.fromP2) : r.ideal?.gainS ?? null);
 
 /**
  * De største tidstapene på tvers av alle F200 (maks tre), og det som var best utført.
@@ -38,10 +41,10 @@ export function keyFindings(reports: F200Report[], bestId: string | null, max = 
   for (const r of reports) {
     for (const p of r.phases) {
       const l = p.lossS ?? 0;
-      if (l <= 0.04 || !p.short) continue;
+      if (l <= 0.04 || !(p.note ?? p.short)) continue;
       losses.push({
         id: `${r.segment.id}:${p.key}`, report: r, kind: 'loss', phase: p.key, phaseLabel: p.label,
-        text: `${p.short}. Det kostet ca ${s2(l)} s.`, lossS: l, t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text,
+        text: p.note ?? `${p.short}.`, lossS: l, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text,
       });
     }
   }
@@ -51,7 +54,7 @@ export function keyFindings(reports: F200Report[], bestId: string | null, max = 
   if (out.length < max) {
     for (const r of reports) {
       const p = r.phases.find((x) => x.key === 'height' && x.short);
-      if (p && out.length < max) out.push({ id: `${r.segment.id}:height`, report: r, kind: 'loss', phase: 'height', phaseLabel: p.label, text: `${p.short}.`, lossS: null, t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text });
+      if (p && out.length < max) out.push({ id: `${r.segment.id}:height`, report: r, kind: 'loss', phase: 'height', phaseLabel: p.label, text: p.note ?? `${p.short}.`, lossS: null, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text });
     }
   }
   const best = reports.find((r) => r.segment.id === bestId) ?? (reports.length === 1 ? reports[0] : null);
@@ -60,8 +63,8 @@ export function keyFindings(reports: F200Report[], bestId: string | null, max = 
     const gap = best.ideal.gainS;
     out.push({
       id: `${best.segment.id}:best`, report: best, kind: 'good', phase: null, phaseLabel: null,
-      text: gap <= 0.04 ? 'Utført helt i tråd med din ideelle F200.' : `Bare ${s2(gap)} s fra din ideelle F200 med samme energi.`,
-      lossS: null, t0: p4?.t0 ?? best.t0, t1: p4?.t1 ?? best.t1, at: p4?.t0 ?? best.t0,
+      text: gap <= 0.04 ? 'Som planen. Riktig utført.' : `Bare ${s2(gap)} s fra ideell. Nær planen.`,
+      lossS: null, totalS: totalOf(best), t0: p4?.t0 ?? best.t0, t1: p4?.t1 ?? best.t1, at: p4?.t0 ?? best.t0,
       detail: best.idealPlan ? `Din ideelle F200 med samme energi ville ${best.idealPlan}, og du var nær den planen.` : '',
     });
   }

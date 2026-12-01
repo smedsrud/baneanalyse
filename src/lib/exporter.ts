@@ -26,10 +26,12 @@ async function snap(el: HTMLElement): Promise<HTMLCanvasElement> {
     saved.push([n, n.getAttribute('style')]);
     (n as SVGElement).style.cssText += ';' + SVG_PROPS.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';');
   }
+  document.body.classList.add('exporting');
   try {
     // Litt ekstra høyde: tekst kan brytes litt annerledes i bildet enn på skjermen
     return await toCanvas(el, { pixelRatio: 2, backgroundColor: bg(el), filter: keep as (n: HTMLElement) => boolean, height: el.offsetHeight + 24 });
   } finally {
+    document.body.classList.remove('exporting');
     for (const [n, st] of saved) { if (st === null) n.removeAttribute('style'); else n.setAttribute('style', st); }
   }
 }

@@ -5,7 +5,6 @@
   import ScoreSpider from './ScoreSpider.svelte';
   import KjMap from './KjMap.svelte';
   import WattMap from './WattMap.svelte';
-  import HillMap from './HillMap.svelte';
   import Slides, { type Slide } from './Slides.svelte';
   import { send, receive } from '../flip';
   import Roll from './Roll.svelte';
@@ -32,6 +31,8 @@
   /** kJ over terskel som sekunder på toppwatten i fasen. */
   const eqs = (kj: number | null, w: number | null) => (kj === null || w === null || cp === null || w <= cp + 20 || kj < 0.05 ? null : `≈ ${((kj * 1000) / (w - cp)).toFixed(1)} s på ${Math.round(w)} W`);
   const r = $derived(report);
+  /** Desimalkomma i tekst. */
+  const nb = (x: string) => x.replace('.', ',');
   const id = $derived(r.ideal);
   const at = (m: number) => (m >= 0 ? `${Math.round(m)} m før start/mål` : `${Math.round(-m)} m etter start/mål`);
   let half = $state(true);
@@ -102,7 +103,7 @@
       <h3>Fasene</h3>
       {#if r.losses && r.idealPlan}
         {@const gap = r.lapTime - r.losses.fromP2}
-        <p class="idealrun">Din ideelle F200 med samme energi som du brukte: <b>{r.losses.fromP2.toFixed(2)} s</b>. Den ville {r.idealPlan}. Du kjørte {r.lapTime.toFixed(2)} s{gap > 0.01 ? `, ${gap.toFixed(2)} s fra planen. Her er hvor tiden gikk:` : ', like raskt eller raskere enn planen. Fasene viser hva som fortsatt kan forbedres.'}</p>
+        <p class="idealrun">Din ideelle F200 med samme energi som du brukte: <b>{nb(r.losses.fromP2.toFixed(2))} s</b>. Den ville {r.idealPlan}. Du kjørte {nb(r.lapTime.toFixed(2))} s{gap > 0.01 ? `, ${nb(gap.toFixed(2))} s fra planen. Her er hvor tiden gikk:` : ', like raskt eller raskere enn planen. Fasene viser hva som fortsatt kan forbedres.'}</p>
       {/if}
       <ol>
         {#each r.phases as ph, i (ph.key)}
@@ -112,7 +113,7 @@
               <b>{ph.label}</b>
               <span class="st"><i aria-hidden="true">{ph.status === 'ok' ? '✓' : ph.status === 'warn' ? '!' : '✕'}</i>{ph.status === 'ok' ? 'Bra' : ph.status === 'warn' ? 'Kan forbedres' : 'Feil'}</span>
             </div>
-            {#if ph.lossS != null}<p class="loss">{ph.lossS < 0.01 ? 'Ingen tid tapt her' : `Tapt her: ${ph.lossS.toFixed(2)} s`}</p>{/if}
+            {#if ph.lossS != null}<p class="loss">{ph.lossS < 0.01 ? 'Ingen tid tapt her' : `Tapt her: ${nb(ph.lossS.toFixed(2))} s`}</p>{/if}
             <p>{ph.text}</p>
             <dl>
               <div><dt>Hvor</dt><dd>{sm(ph.x0)} → {sm(ph.x1)} m</dd></div>
@@ -161,13 +162,6 @@
     </section>
   {:else if !id}
     <p class="muted">Vurdering mot ideell innsats krever watt, fart (fra hjul eller kadens), terskelwatt og vekt.</p>
-  {/if}
-
-  {#if r.hill}
-    <section>
-      <h3>Bakken inn mot toppen</h3>
-      <HillMap report={r} />
-    </section>
   {/if}
 
   <section>
@@ -219,7 +213,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i treningen), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp med ideell innsats fra toppen: {Math.round(id.jumpX)} m før start/mål ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {id.rider.cdA.toFixed(2).replace('.', ',')} m² i sprintstilling (tilpasset så watten din gir tiden din på 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W, holdt i ca {Math.round(id.rider.tau0 ?? 0)} s full innsats og så fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset watten i denne F200-en), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp med ideell innsats fra toppen: {Math.round(id.jumpX)} m før start/mål ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   </section>
 </div>

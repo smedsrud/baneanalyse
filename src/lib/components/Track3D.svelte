@@ -7,11 +7,13 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, minimal = false }: {
+  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, onghost, minimal = false }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen på skjermen sendes til onpin. */
     pin?: number | null;
     onpin?: (p: { x: number; y: number } | null) => void;
+    /** Hvor spøkelset står på skjermen (til merkelappen «Ideell» med strek). */
+    onghost?: (p: { x: number; y: number } | null) => void;
     /** Bare banen og kameraknappene (fokusmodus). */
     minimal?: boolean;
     /** Spor bak rytteren, farget etter watt. */
@@ -39,9 +41,6 @@
   let follow = $state(false);
   /** Rød strek, m fra svart langs dekket (UCI-standard, ikke målt i Asker). */
   const RED_M = 0.65;
-  /** Vis kameraets posisjon og mål (midlertidig, for å finne en god standardvinkel). */
-  const showCam = true;
-  let camText = $state('');
 
   // Oppdateres fra props, leses i render-løkka
   let curMeters = 0;
@@ -54,7 +53,8 @@
   let curTrail: TrailPoint[] = [], curMarks: PowerMarks | null = null, curMax = 1000, trailDirty = true, marksDirty = true;
   $effect(() => { curTrail = trail; curMax = wattMax; trailDirty = true; });
   $effect(() => { curMarks = marks; marksDirty = true; });
-  let curPin: number | null = null, curOnPin: typeof onpin = undefined, lastPin = '';
+  let curPin: number | null = null, curOnPin: typeof onpin = undefined, lastPin = '', curOnGhost: typeof onghost = undefined, lastGhost = '';
+  $effect(() => { curOnGhost = onghost; lastGhost = ''; });
   $effect(() => { curPin = pin; curOnPin = onpin; lastPin = ''; });
 
   let resetView = () => {};
@@ -439,8 +439,8 @@
       marksDirty = true; // teksten på banen snus etter kameraets nye plass
       // Mobil på høykant: din valgte vinkel
       if (camera.aspect < 0.9) { camera.position.set(54.5, 76.1, 77.9); controls.target.set(2.6, 0.9, -2.5); controls.update(); return; }
-      // Bred og lav skjerm (telefon liggende): nærmere, banen er bred nok til å fylle bredden
-      else if (fill && camera.aspect > 1.4 && host.clientHeight < 500) camera.position.set(0, 42, 54);
+      // Bred og lav skjerm (telefon liggende): samme vinkel som stående telefon, men nærmere (banen fyller bredden)
+      else if (fill && camera.aspect > 1.4 && host.clientHeight < 500) { camera.position.set(40, 55, 55.4); controls.target.set(2.6, 0.9, -2.5); controls.update(); return; }
       // Desktop og nettbrett: din valgte vinkel (fra hjørnet), flyttet litt så banen ligger litt til venstre i bildet
       else { camera.position.set(35.7, 42.4, 50.8); controls.target.set(2.6, 0, -1.6); controls.update(); return; }
       controls.target.set(0, 0, 0);
@@ -524,11 +524,17 @@
         controls.update();
       }
       wasFollow = follow;
-      if (showCam && (raf & 7) === 0) {
-        const c = camera.position, t = controls.target, f = (v: number) => v.toFixed(1);
-        camText = `x ${f(c.x)} y ${f(c.y)} z ${f(c.z)} · mål ${f(t.x)} ${f(t.y)} ${f(t.z)}`;
-      }
       renderer.render(scene, camera);
+      // Hvor spøkelset står på skjermen (litt over sykkelen), til merkelappen
+      if (curOnGhost) {
+        let out: { x: number; y: number } | null = null;
+        if (ghostRider.visible && !follow) {
+          const v = ghostRider.position.clone().add(new THREE.Vector3(0, 1.3, 0)).project(camera);
+          if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) out = { x: ((v.x + 1) / 2) * host.clientWidth, y: ((1 - v.y) / 2) * host.clientHeight };
+        }
+        const key = out ? `${Math.round(out.x)},${Math.round(out.y)}` : '-';
+        if (key !== lastGhost) { lastGhost = key; curOnGhost(out); }
+      }
       // Hvor stedet i banen havner på skjermen (på dekket litt over blå strek)
       if (curOnPin) {
         let out: { x: number; y: number } | null = null;
@@ -563,7 +569,6 @@
 
 <div class="wrap" class:fill>
   <div class="canvas" bind:this={host}></div>
-  {#if showCam && !minimal}<div class="camtxt" class:low={fill}>{camText}</div>{/if}
   {#if follow}
     <!-- Visir med HUD: toning, mørke kanter, refleks, og tallene projisert svakt buet på glasset -->
     <div class="visor" aria-hidden="true"><i class="glare"></i><i class="edge"></i></div>
@@ -620,13 +625,11 @@
   .htop b { font-size: clamp(22px, 6vmin, 40px); }
   .htop .hd { font-size: clamp(18px, 4.6vmin, 30px); }
   .htop .hd.behind { color: #ff8a8a; text-shadow: 0 0 10px rgb(255 80 80 / 0.55), 0 0 2px rgb(0 0 0 / 0.8); }
-  .camtxt { position: absolute; left: 10px; top: 48px; z-index: 3; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.7); color: #fff; font: 11px ui-monospace, monospace; user-select: all; white-space: nowrap; }
   .tools { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; gap: 6px; }
   /* I avspilleren: under 2D/3D oppe til venstre, så panelet aldri dekker dem */
   /* Fokusmodus: 2D/3D-raden er skjult, så kameraknappene flytter helt opp */
   .tools.left.top { top: 10px; }
   .tools.left { right: auto; left: 10px; top: 46px; }
-  .camtxt.low { top: 84px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
 </style>

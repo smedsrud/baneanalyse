@@ -305,6 +305,10 @@
   });
   /** Nøkkelfunn: de største tidstapene og det som var best utført. */
   const findings = $derived(keyFindings(f200s, bestF200));
+  /** Hva funnet handler om, til overskriften («Jobb med: …») og lenketeksten. */
+  const FOCUS: Record<string, string> = { height: 'rolig opp i banen', speed: 'opptrappingen', sprint: 'fart over toppen', hold: 'trykket gjennom 200' };
+  const nb2 = (x: number, d = 2) => x.toFixed(d).replace('.', ',');
+  const sessionDay = $derived(timing?.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('nb-NO', { day: 'numeric', month: 'long' }) : '');
   /** Delene av rapportsiden, for PDF. */
   let rsecs = $state<HTMLElement[]>([]);
   /** Funnet som vises i avspilleren («Vis meg hvor»): da vises bare banen, funnet og avspillingen. */
@@ -389,6 +393,21 @@
     // Etter siste passering: ned i sikkerhetssonen på langsiden bak
     const lastPass = block ? block.passings[block.passings.length - 1] : Infinity;
     if (view?.hasRide && p && p.lap === null && t > lastPass) return postFinishLateral(p.meters, lineAt(lastPass));
+    // Runden før en F200: høyden per runde er et snitt, men vi vet at du går opp til vantet før dykket.
+    // Samme linje som spøkelset: opp fra midt på langsiden bak, langs vantet inn i sving 3, dykk ned til svart før start/mål.
+    if (p && block && view?.hasRide) {
+      const r = f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && t >= block.passings[x.segment.flyingLap - 1] && t < block.passings[x.segment.flyingLap]);
+      if (r) {
+        const pr = r.ideal?.profile ?? profile, x = track.length - p.meters, h0 = lineAt(t);
+        if (x <= pr.upFrom) {
+          const ss = (f: number) => { const q = Math.min(1, Math.max(0, f)); return q * q * (3 - 2 * q); };
+          if (x > pr.upTo) return h0 + (FENCE - h0) * ss((pr.upFrom - x) / (pr.upFrom - pr.upTo));
+          if (x > pr.diveFrom) return FENCE;
+          if (x > pr.diveTo) return FENCE * ss((x - pr.diveTo) / (pr.diveFrom - pr.diveTo));
+          return 0;
+        }
+      }
+    }
     return lineAt(t);
   }
   const lateral = $derived(latAt(cursor, pos));
@@ -480,6 +499,13 @@
   })));
   /** Spøkelsesrytteren: din ideelle F200 på banen, synkronisert så den krysser start/mål samtidig med deg. */
   let ghostOn = $state(true);
+  /** Fart i panelet: farten (normalisert til runden) og rundesnittet fra tidtakingen, med korte navn. */
+  const speedSeries = $derived(view ? view.speed.filter((x) => x.key !== 'raw').map((x) => ({ ...x, label: x.key === 'norm' ? 'Fart' : 'Rundesnitt' })) : []);
+  /** «I banen»-menyen: merker som tegnes i banen (spøkelset, beste 5 s og 10 s, toppwatt). */
+  let layersOpen = $state(false);
+  const hasGhost = $derived(f200s.some((r) => r.segment.block === blockIdx && r.ideal));
+  /** Hvor spøkelset står på skjermen i 3D, til merkelappen «Ideell» med strek. */
+  let ghostXY = $state<{ x: number; y: number } | null>(null);
   const ghost = $derived.by((): { meters: number; lateral: number } | null => {
     if (!ghostOn || !block || !view) return null;
     for (const r of f200s) {
@@ -902,27 +928,51 @@
   {#key screenKey}
     <main class="screen {screen.name}" out:leave in:fly={{ x: slideDir * 70, y: slideDir ? 0 : 12, duration: slideDir ? dur * 1.6 : dur, easing: slideDir ? backOut : undefined }} onintroend={() => (slideDir = 0)}>
       {#if screen.name === 'insight'}
+        {@const losses = findings.filter((f) => f.kind === 'loss')}
+        {@const top = losses[0]}
+        {@const bestR = f200s.find((r) => r.segment.id === bestF200)}
         <div class="insight">
-          <h1 class="hubh">Nøkkelfunn</h1>
-          <p class="meta">{f200s.length} F200 analysert mot din ideelle utførelse med samme energi.</p>
-          <ol class="finds">
-            {#each findings as f, i (f.id)}
-              <li class="find {f.kind}" style:--i={i}>
-                {@render findIcon(f.kind)}
-                <div class="fbody">
-                  <div class="fhead">
-                    <span class="fwhere">{`${segmentLabel(f.report.segment)} · ${fmtLap(f.report.lapTime)} s${f.phaseLabel ? ` · ${f.phaseLabel}` : ''}`}</span>
-                    {#if f.lossS !== null}<span class="fcost">−{f.lossS.toFixed(2).replace('.', ',')} s</span>{/if}
-                  </div>
-                  <p class="ftext">{#if f.kind === 'good'}<b>Best utført.</b>{' '}{/if}{f.text}</p>
-                  <div class="fact">
-                    <button class="btn-primary" onclick={() => showMe(f)}><span aria-hidden="true">▶</span> Vis meg hvor</button>
-                    <button class="linkbtn" onclick={() => readMore(f)}>Les mer ›</button>
-                  </div>
-                </div>
-              </li>
+          <p class="kicker">{sessionDay} · Asker · {f200s.length} F200</p>
+          {#if top}
+            <h1 class="ih">Jobb med: <em>{FOCUS[top.phase ?? 'sprint']}</em></h1>
+            <p class="ilead">Mest å hente på {segmentLabel(top.report.segment)}: ca {nb2(top.totalS ?? 0)} s mot din ideelle F200 med samme energi.{#if bestR && bestR.segment.id !== top.report.segment.id}{` ${segmentLabel(bestR.segment)} var nærmest planen.`}{/if}</p>
+          {:else}
+            <h1 class="ih">Godt kjørt</h1>
+            <p class="ilead">Ingen F200 lå mer enn noen hundredeler fra din ideelle F200 med samme energi.</p>
+          {/if}
+
+          <div class="istrip" aria-label="Alle F200 i treningen">
+            {#each f200s as r (r.segment.id)}
+              {@const tot = r.losses ? Math.max(0, r.lapTime - r.losses.fromP2) : r.ideal?.gainS ?? null}
+              {@const maxTot = Math.max(0.05, ...f200s.map((x) => (x.losses ? Math.max(0, x.lapTime - x.losses.fromP2) : x.ideal?.gainS ?? 0)))}
+              <button class="srow" onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
+                <span class="sname">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<i class="sbest">Best</i>{/if}</span>
+                <span class="stime">{nb2(r.lapTime, 3)}</span>
+                <span class="sbar" aria-hidden="true"><i style:width="{tot !== null ? (100 * tot) / maxTot : 0}%"></i></span>
+                <span class="sgap">{tot !== null ? `${nb2(tot)} s å hente` : '–'}</span>
+              </button>
             {/each}
-          </ol>
+          </div>
+
+          {#if losses.length}
+            <ol class="ilist">
+              {#each losses as f, i (f.id)}
+                <li style:--i={i}>
+                  <span class="inum" aria-hidden="true">{i + 1}</span>
+                  <div>
+                    <p class="inote">{f.text}</p>
+                    <p class="imeta">
+                      {#if f.lossS !== null}<span class="icost">kan ha kostet ca {nb2(f.lossS)} s</span>{/if}
+                      <button class="ilink" onclick={() => showMe(f)}>▶ Vis meg hvor</button>
+                    </p>
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+
+          <p class="ifoot">Tidene er anslag. De kommer fra en modell av deg, sykkelen og banen, regnet ut fra watt og fart i denne treningen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
+
           <button class="tile next" onclick={() => nav('#/funnet')}>
             <span class="tn">Alle drag</span><span class="tc"><Roll value={nDrag} /></span>
             <span class="ts">F200, intervaller og resten av treningen</span>
@@ -944,7 +994,7 @@
               <div class="rtop"><h2>Nøkkelfunn</h2><ExportBar kind="pdf" target={() => [rsecs[1]]} name="Nøkkelfunn {day}" /></div>
               <ol class="rfinds">
                 {#each findings as f (f.id)}
-                  <li class:good={f.kind === 'good'}><b>{segmentLabel(f.report.segment)}{f.phaseLabel ? ` · ${f.phaseLabel}` : ''}:</b> {f.kind === 'good' ? 'Best utført. ' : ''}{f.text}</li>
+                  <li class:good={f.kind === 'good'}><b>{segmentLabel(f.report.segment)}{f.phaseLabel ? ` · ${f.phaseLabel}` : ''}:</b> {f.kind === 'good' ? 'Best utført. ' : ''}{f.text}{f.lossS !== null ? ` Kostet ca ${f.lossS.toFixed(2).replace('.', ',')} s.` : ''}</li>
                 {/each}
               </ol>
             </section>
@@ -1162,7 +1212,7 @@
         <div class="player" class:land={dock !== 'bottom'} bind:clientWidth={pw} bind:clientHeight={ph}>
           <div class="stagebox" bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style:left="{dock === 'left' && !dmin ? snaps[0] : 0}px" style:right="{dock === 'right' && !dmin ? snaps[0] : 0}px" style:bottom="{dock === 'bottom' ? (dmin ? 64 : snaps[0]) : 0}px">
             {#if mode3d}
-              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} minimal={!!focus} />
+              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
             {:else}
               <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? null} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} />
             {/if}
@@ -1172,10 +1222,28 @@
                 <button class:sel={!mode3d} aria-pressed={!mode3d} onclick={() => (mode3d = false)}>2D</button>
                 <button class:sel={mode3d} aria-pressed={mode3d} onclick={() => (mode3d = true)}>3D</button>
               </div>
-              {#if f200s.some((r) => r.segment.block === blockIdx && r.ideal)}
-                <button class="ghostbtn" class:sel={ghostOn} aria-pressed={ghostOn} onclick={() => (ghostOn = !ghostOn)} title="Din ideelle F200 som en rytter ved siden av deg">Spøkelse</button>
-              {/if}
+                <div class="layers">
+                  <button class="layerbtn" class:sel={layersOpen} aria-expanded={layersOpen} onclick={() => (layersOpen = !layersOpen)}>I banen <span aria-hidden="true">▾</span></button>
+                  {#if layersOpen}
+                    <button class="lscrim" aria-label="Lukk" onclick={() => (layersOpen = false)}></button>
+                    <div class="lmenu" role="group" aria-label="Vis i banen">
+                      {#if hasGhost}<label><input type="checkbox" bind:checked={ghostOn} /><span class="lk ghostk"></span>Ideell (spøkelse)<small></small></label>{/if}
+                      {#if marksAll?.best5}<label><input type="checkbox" bind:checked={showMk.s5} /><span class="lk m5"></span>Beste 5 s<small>{Math.round(marksAll.best5.w)} W</small></label>{/if}
+                      {#if marksAll?.best10}<label><input type="checkbox" bind:checked={showMk.s10} /><span class="lk m10"></span>Beste 10 s<small>{Math.round(marksAll.best10.w)} W</small></label>{/if}
+                      {#if !hasGhost && !marksAll}<p class="lnone">Ingen F200 i denne bolken. Spøkelset og merkene for beste 5 s, 10 s og toppwatt finnes for F200.</p>{/if}
+                      {#if marksAll?.peak}<label><input type="checkbox" bind:checked={showMk.peak} /><span class="lk bolt">⚡</span>Toppwatt<small>{Math.round(marksAll.peak.w)} W</small></label>{/if}
+                    </div>
+                  {/if}
+                </div>
+
             </div>
+            {/if}
+            {#if mode3d && ghost && ghostXY}
+              <svg class="ghosttag" aria-hidden="true">
+                <path d="M{ghostXY.x} {ghostXY.y} Q{ghostXY.x + 10} {ghostXY.y - 30} {ghostXY.x + 34} {ghostXY.y - 38}" />
+                <circle cx={ghostXY.x} cy={ghostXY.y} r="2.2" />
+                <text x={ghostXY.x + 38} y={ghostXY.y - 35}>Ideell</text>
+              </svg>
             {/if}
             {#if focus && focus.report.segment.block === blockIdx}
               {@const ph = focus.report.phases.find((p) => p.key === focus!.phase)}
@@ -1189,7 +1257,7 @@
                 <div class="fbhead">
                   {@render findIcon(focus.kind)}
                   <span class="fbwhere">{segmentLabel(focus.report.segment)}{focus.phaseLabel ? ` · ${focus.phaseLabel}` : ''}</span>
-                  {#if focus.lossS !== null}<span class="fbcost">−{focus.lossS.toFixed(2).replace('.', ',')} s</span>{/if}
+                  {#if focus.lossS !== null}<span class="fbcost">−{focus.lossS.toFixed(2).replace('.', ',')} s{#if focus.totalS}<small>av {focus.totalS.toFixed(2).replace('.', ',')} s</small>{/if}</span>{/if}
                   <button class="fbx" onclick={closeFocus} aria-label="Lukk funnet og vis hele avspilleren">×</button>
                 </div>
                 <p class="fbtext">{focus.text}</p>
@@ -1214,17 +1282,13 @@
           <Drawer side={dock} snaps={snaps} bind:index={drawerIdx} bind:min={dmin} onside={setDock}>
             {#snippet header()}
               <div class="transport">
-                <button class="pp" class:on={playing} onclick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'}>{playing ? '❚❚' : '▶'}</button>
+                <button class="pp" class:on={playing} onclick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'}>
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">{#if playing}<path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z" />{:else}<path d="M8 4.8 19.5 12 8 19.2z" />{/if}</svg>
+                </button>
                 <input type="range" min={view.t0} max={view.t1} step="0.05" bind:value={cursor} oninput={scrub} aria-label="Tidspunkt" />
                 <span class="t">{fmtTime(cursor)}</span>
+                <button class="rate" onclick={() => { const r = [0.5, 1, 2, 4]; rate = r[(r.indexOf(rate) + 1) % r.length] ?? 1; }} title="Avspillingsfart" aria-label="Avspillingsfart {rate}×">{rate}×</button>
               </div>
-              {#if marksAll && (marksAll.best5 || marksAll.best10 || marksAll.peak)}
-                <div class="mktog" role="group" aria-label="Vis i banen">
-                  {#if marksAll.best5}<label class:on={showMk.s5}><input type="checkbox" bind:checked={showMk.s5} /><i class="m5"></i>5 s</label>{/if}
-                  {#if marksAll.best10}<label class:on={showMk.s10}><input type="checkbox" bind:checked={showMk.s10} /><i class="m10"></i>10 s</label>{/if}
-                  {#if marksAll.peak}<label class:on={showMk.peak}><input type="checkbox" bind:checked={showMk.peak} /><b class="bolt">⚡</b>Toppwatt</label>{/if}
-                </div>
-              {/if}
               {#if !dmin}<dl class="now">
                 <div><dt>Runde</dt><dd>{#if pos?.lap != null}<Roll value={pos.lap} intro={false} ms={500} />{:else}–{/if}<small> / {block.lapTimes.length}</small></dd></div>
                 <div><dt>Fart</dt><dd>{#if speedNow != null}<Roll value={Math.round(speedNow * 10) / 10} digits={1} intro={false} ms={260} />{:else}–{/if}<small> km/t</small></dd></div>
@@ -1232,44 +1296,40 @@
                 <div><dt>Posisjon</dt><dd>{pos?.lap != null ? pos.meters.toFixed(0) : '–'}<small> m</small></dd></div>
               </dl>{/if}
             {/snippet}
-            <div class="dopts">
-              {#if timing.blocks.length > 1}
-                <select value={blockIdx} onchange={(e) => { const i = Number((e.currentTarget as HTMLSelectElement).value); selectBlock(i); history.replaceState(null, '', `#/spill/${i}`); route = { name: 'play', block: i }; }} aria-label="Bolk">
-                  {#each timing.blocks as b, i}<option value={i}>Bolk {i + 1} · {fmtClock(b.startMs)}</option>{/each}
-                </select>
-              {/if}
-              <select bind:value={rate} aria-label="Avspillingsfart">
-                {#each [0.25, 0.5, 1, 2, 4, 8] as r}<option value={r}>{r}×</option>{/each}
-              </select>
-              <div class="seg xm" role="group" aria-label="X-akse">
-                <button class:sel={xMode === 'time'} aria-pressed={xMode === 'time'} onclick={() => (xMode = 'time')}>Tid</button>
-                <button class:sel={xMode === 'dist'} aria-pressed={xMode === 'dist'} onclick={() => (xMode = 'dist')} disabled={!view.hasRide}>Distanse</button>
-              </div>
-              <select bind:value={windowLaps} aria-label="Runder i grafene">
-                {#each [...new Set([...LAP_CHOICES, windowLaps])].filter((n) => n > 0).sort((a, b) => a - b) as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
-                <option value={0}>Alle runder</option>
-              </select>
-            </div>
             {#if wbalView}
-              <div class="battery">
-                <Battery title={idealBat ? 'Deg' : 'W′'} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
-                {#if idealBat}<Battery title="Ideell innsats" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
-              </div>
+              <section class="psec">
+                <h4>Energi</h4>
+                <div class="battery">
+                  <Battery title={idealBat ? 'Deg' : 'W′'} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
+                  {#if idealBat}<Battery title="Ideell" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
+                </div>
+              </section>
             {/if}
-            {#if marks}
-              <div class="wlegend">
-                {#if marks.best10}<span class="mk"><i class="m10"></i>beste 10 s {Math.round(marks.best10.w)} W</span>{/if}
-                {#if marks.best5}<span class="mk"><i class="m5"></i>beste 5 s {Math.round(marks.best5.w)} W</span>{/if}
-                {#if marks.peak}<span class="mk"><b class="bolt">⚡</b>toppwatt {Math.round(marks.peak.w)} W</span>{/if}
+            <section class="psec">
+              <h4>Grafer</h4>
+              <div class="dopts">
+                {#if timing.blocks.length > 1}
+                  <select value={blockIdx} onchange={(e) => { const i = Number((e.currentTarget as HTMLSelectElement).value); selectBlock(i); history.replaceState(null, '', `#/spill/${i}`); route = { name: 'play', block: i }; }} aria-label="Bolk">
+                    {#each timing.blocks as b, i}<option value={i}>Bolk {i + 1} · {fmtClock(b.startMs)}</option>{/each}
+                  </select>
+                {/if}
+                <select bind:value={windowLaps} aria-label="Runder i grafene">
+                  {#each [...new Set([...LAP_CHOICES, windowLaps])].filter((n) => n > 0).sort((a, b) => a - b) as n}<option value={n}>{n} {n === 1 ? 'runde' : 'runder'}</option>{/each}
+                  <option value={0}>Alle runder</option>
+                </select>
+                <div class="seg xm" role="group" aria-label="X-akse">
+                  <button class:sel={xMode === 'time'} aria-pressed={xMode === 'time'} onclick={() => (xMode = 'time')}>Tid</button>
+                  <button class:sel={xMode === 'dist'} aria-pressed={xMode === 'dist'} onclick={() => (xMode = 'dist')} disabled={!view.hasRide}>Distanse</button>
+                </div>
               </div>
-            {/if}
             <div class="charts">
-              <Chart title="Fart" unit="km/t" digits={1} series={view.speed} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={140} />
+              <Chart title="Fart" unit="km/t" digits={1} series={speedSeries} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={140} />
               <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={130} />
               <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={90} />
               {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={80} />{/if}
               <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={95} showAxis />
             </div>
+            </section>
             <details class="laps">
               <summary>Rundetider i bolken ({block.lapTimes.length})</summary>
               <div class="lapscroll">
@@ -1462,7 +1522,6 @@
 
   /* Oversikt: knutepunkt med én flis per type drag */
   .hub { display: flex; flex-direction: column; gap: 6px; }
-  .insight { max-width: 720px; margin: 0 auto; }
   .report { max-width: 1100px; margin: 0 auto; display: grid; gap: 18px; }
   .rsec { padding: 14px 4px; border-bottom: 1px solid var(--grid); background: var(--surface-0, var(--bg, transparent)); }
   .rhead { display: grid; gap: 6px; }
@@ -1470,23 +1529,45 @@
   .rtop { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .rtop h2 { margin: 0; font-size: 22px; }
   .rfinds { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 15px; line-height: 1.45; }
-  .finds { list-style: none; margin: 18px 0 22px; padding: 0; }
-  .finds::before { content: ''; display: block; height: 6px; background: var(--stripes); }
-  .find { display: grid; grid-template-columns: auto 1fr; gap: 14px; padding: 18px 2px; border-bottom: 1px solid var(--grid);
-    animation: tile-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both; animation-delay: calc(var(--i) * 90ms + 150ms); }
-  .ficon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--brand-ink); color: var(--brand-yellow); flex: none; }
-  .ficon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .ficon.good { background: var(--brand-yellow); color: var(--brand-ink); }
+  .ficon { display: inline-grid; place-items: center; color: var(--text-primary); flex: none; }
+  .ficon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ficon.good { color: var(--brand-yellow); }
   .ficon.good svg { fill: currentColor; stroke: none; }
-  @media (prefers-color-scheme: dark) { .ficon.loss { background: var(--brand-cream); color: var(--brand-ink); } }
-  .fhead { display: flex; align-items: baseline; gap: 10px; }
-  .fwhere { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
-  .fcost { font-style: italic; font-weight: 900; font-size: 22px; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--brand-red); white-space: nowrap; }
-  .ftext { margin: 4px 0 12px; font-size: 18px; line-height: 1.4; text-wrap: pretty; }
-  .fact { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-  .linkbtn { border: 0; background: none; padding: 6px 2px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-  .linkbtn:hover { background: none; }
+  .fbcost small { display: block; font-size: 11px; font-style: normal; font-weight: 600; letter-spacing: 0; text-align: right; color: rgb(239 229 211 / 0.7); }
+  .linkbtn { border: 0; background: none; padding: 6px 2px; font-size: 14px; font-weight: 600; color: var(--text-secondary); }
+  .linkbtn:hover { background: none; color: var(--text-primary); }
+  /* Nøkkelfunn: konklusjon først, alle F200 i en stripe, så det vi så, nummerert */
+  .insight { max-width: 680px; margin: 0 auto; }
+  .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
+  .ih { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
+  .ih em { font-style: italic; font-weight: 900; }
+  .ilead { margin: 8px 0 18px; font-size: 17px; line-height: 1.45; color: var(--text-secondary); text-wrap: pretty; }
+  .istrip { display: grid; }
+  .istrip::before { content: ''; display: block; height: 6px; background: var(--stripes); }
+  .srow { display: grid; grid-template-columns: 1fr auto 70px 7.5em; align-items: center; gap: 12px; padding: 11px 2px; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0; background: none; text-align: left; font-size: 15px; }
+  .srow:hover { background: var(--surface-2); }
+  .sname { font-weight: 800; font-style: italic; }
+  .sbest { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; background: var(--brand-yellow); color: var(--brand-ink); }
+  .stime { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .sbar { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }
+  .sbar i { display: block; height: 100%; background: var(--brand-red); border-radius: 3px; }
+  .sgap { font-size: 13px; color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+  .ilist { list-style: none; margin: 22px 0 0; padding: 0; }
+  .ilist li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--grid); animation: tile-in 0.4s ease-out both; animation-delay: calc(var(--i) * 80ms + 120ms); }
+  .inum { font-style: italic; font-weight: 900; font-size: 22px; line-height: 1.1; color: var(--brand-red); }
+  .inote { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+  .imeta { margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 14px; }
+  .icost { color: var(--brand-red); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ilink { border: 0; background: none; padding: 2px 0; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+  .ilink:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+  .ifoot { margin: 18px 0 20px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+  @media (max-width: 480px) { .srow { grid-template-columns: 1fr auto 6.5em; } .sbar { display: none; } .ih { font-size: 26px; } }
   /* Funnet i avspilleren: flytende boks som kan dras, med strek ned til stedet i banen */
+  /* Merkelappen til spøkelset: liten tekst med en myk strek ned til rytteren */
+  .ghosttag { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
+  .ghosttag path { fill: none; stroke: var(--brand-cream); stroke-width: 1.3; stroke-dasharray: 4 3; opacity: 0.8; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5)); }
+  .ghosttag circle { fill: var(--brand-cream); opacity: 0.9; }
+  .ghosttag text { font-size: 12px; font-weight: 800; font-style: italic; fill: var(--brand-cream); paint-order: stroke; stroke: rgb(0 0 0 / 0.45); stroke-width: 3px; }
   .leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
   .leader path { fill: none; stroke: var(--brand-yellow); stroke-width: 2; stroke-dasharray: 5 4; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6)); }
   .leader .anchor { fill: var(--brand-yellow); }
@@ -1498,29 +1579,20 @@
   .fbox::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--stripes); }
   .fbox.dragging { cursor: grabbing; box-shadow: 0 14px 36px rgb(0 0 0 / 0.55); }
   .fbhead { display: flex; align-items: center; gap: 10px; }
-  .fbhead .ficon { width: 28px; height: 28px; background: var(--brand-cream); color: var(--brand-ink); }
-  .fbhead .ficon.good { background: var(--brand-yellow); }
-  .fbhead .ficon svg { width: 16px; height: 16px; }
+  .fbhead .ficon { color: var(--brand-cream); }
+  .fbhead .ficon.good { color: var(--brand-yellow); }
+  .fbhead .ficon svg { width: 18px; height: 18px; }
   .fbwhere { flex: 1; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.75; }
-  .fbcost { font-style: italic; font-weight: 900; font-size: 18px; color: var(--brand-yellow); }
+  .fbcost { text-align: right; line-height: 1.05; font-style: italic; font-weight: 900; font-size: 18px; color: var(--brand-yellow); }
   .fbx { border: 0; background: none; color: var(--brand-cream); font-size: 22px; line-height: 1; padding: 0 2px; }
   .fbx:hover { background: none; opacity: 0.7; }
-  .fbtext { margin: 8px 0 4px; font-size: 15px; line-height: 1.4; }
+  .fbtext { margin: 8px 0 4px; font-size: 15px; font-weight: 600; line-height: 1.4; }
   .fbmore { font-size: 14px; line-height: 1.45; opacity: 0.9; border-top: 1px solid rgb(239 229 211 / 0.2); margin-top: 6px; padding-top: 6px; }
   .fbmore p { margin: 0 0 6px; }
   .fbnums { font-variant-numeric: tabular-nums; opacity: 0.75; }
   .fbtoggle, .fblink { border: 0; background: none; color: var(--brand-yellow); padding: 4px 0; font-size: 13px; font-weight: 700; }
   .fbtoggle:hover, .fblink:hover { background: none; text-decoration: underline; }
   .fblink { display: block; }
-  /* Merker i banen, slås på i avspillingskontrollen */
-  .mktog { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px; }
-  .mktog label { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--grid-strong); border-radius: 999px; font-size: 12px; cursor: pointer; user-select: none; }
-  .mktog label.on { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
-  @media (prefers-color-scheme: dark) { .mktog label.on { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
-  .mktog input { position: absolute; opacity: 0; pointer-events: none; }
-  .mktog label:has(input:focus-visible) { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
-  .mktog .m5 { display: inline-block; width: 14px; height: 9px; border-radius: 2px; background: color-mix(in srgb, var(--brand-red) 60%, transparent); }
-  .mktog .m10 { display: inline-block; width: 14px; height: 9px; border-radius: 2px; background: repeating-linear-gradient(45deg, var(--brand-yellow) 0 3px, transparent 3px 6px); }
   .hubh { margin: 4px 0 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
   .hubh b { font-style: italic; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-top: 14px; }
@@ -1617,8 +1689,30 @@
   .stagebox { position: absolute; left: 0; top: 0; right: 0; bottom: 150px; }
   /* Smal skuff fra siden: tallene i to kolonner */
   .player.land .now { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2px; }
-  .ghostbtn { padding: 3px 12px; }
-  .ghostbtn.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); }
+  .layers { position: relative; }
+  .layerbtn { padding: 3px 12px; }
+  .layerbtn span { font-size: 10px; margin-left: 2px; }
+  .layerbtn.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); }
+  .lscrim { position: fixed; inset: 0; z-index: 4; background: none; border: 0; padding: 0; cursor: default; }
+  .lscrim:hover { background: none; }
+  .lmenu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 5; min-width: 220px; padding: 6px; display: grid; gap: 2px; overflow: hidden;
+    background: var(--brand-ink); color: var(--brand-cream); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.4); }
+  .lmenu::before { content: ''; display: block; height: 3px; margin: -6px -6px 4px; background: var(--stripes); }
+  .lmenu label { display: grid; grid-template-columns: 16px 18px 1fr auto; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+  .lmenu label:hover { background: rgb(239 229 211 / 0.08); }
+  .lmenu input { accent-color: var(--brand-yellow); margin: 0; }
+  .lmenu small { font-size: 12px; opacity: 0.65; font-variant-numeric: tabular-nums; }
+  .lnone { margin: 4px 8px 6px; font-size: 13px; line-height: 1.4; opacity: 0.75; max-width: 240px; }
+  .lk { display: inline-block; width: 16px; height: 10px; border-radius: 2px; }
+  .lk.ghostk { border: 1.5px dashed var(--brand-cream); background: rgb(239 229 211 / 0.25); }
+  .lk.m5 { background: color-mix(in srgb, var(--brand-red) 60%, transparent); }
+  .lk.m10 { background: repeating-linear-gradient(45deg, var(--brand-yellow) 0 3px, transparent 3px 6px); }
+  .lk.bolt { width: auto; height: auto; color: var(--brand-yellow); font-size: 12px; }
+  /* Panelet: avspilling øverst, så Energi og Grafer som rolige seksjoner */
+  .psec { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--grid); }
+  .psec h4 { margin: 0 0 8px; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); }
+  .psec .battery { margin-top: 0; }
+  .rate { flex: none; padding: 3px 8px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; border-radius: 999px; min-width: 38px; }
   .ptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; align-items: center; z-index: 2; }
   .seg { display: flex; gap: 4px; }
   .seg button { padding: 3px 12px; }
@@ -1641,9 +1735,15 @@
   .now dd { margin: 0; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .now small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
   .transport { display: flex; align-items: center; gap: 10px; }
-  .transport input[type='range'] { flex: 1 1 auto; min-width: 0; accent-color: var(--brand-red); }
-  .pp { flex: none; width: 48px; height: 40px; border-radius: 10px; font-size: 16px; background: var(--brand-red); color: #fff; border-color: var(--brand-red); }
-  .pp:hover { background: #d92a30; }
+  .transport input[type='range'] { flex: 1 1 auto; min-width: 0; accent-color: var(--brand-yellow); }
+  /* Avspilling i logoens stil: svart og krem, fargestripene under når den spiller */
+  .pp { position: relative; flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+    background: var(--brand-ink); color: var(--brand-cream); border: 2px solid var(--brand-cream); transition: transform 0.15s; }
+  .pp svg { fill: currentColor; }
+  .pp:hover { background: var(--brand-ink); transform: scale(1.06); }
+  .pp:active { transform: scale(0.95); }
+  .pp::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -7px; height: 3px; border-radius: 2px; background: var(--stripes); opacity: 0; transform: scaleX(0.3); transition: opacity 0.2s, transform 0.25s; }
+  .pp.on::after { opacity: 1; transform: none; }
   .t { flex: none; font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; min-width: 52px; text-align: right; }
   .dopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 2px; }
   .charts { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 8px; }

@@ -187,14 +187,14 @@
   <!-- Watt midt i banen -->
   {#if timer === null}
     <text x="0" y="1.5" class="watt">{watt === null ? '–' : Math.round(watt)}</text>
-    <text x="0" y="7" class="watt-unit">watt</text>
+    <text x="0.5" y="7" class="watt-unit">WATT</text>
   {:else}
     <text x="0" y="-1" class="watt">{watt === null ? '–' : Math.round(watt)}</text>
     <text x="-2" y="7.5" class="watt f200t tl">{timer.toFixed(2)}</text>
     {#if delta !== null}<text x="2" y="7.5" class="watt f200t tr" class:behind={delta > 0.005}>{delta >= 0 ? '+' : '−'}{Math.abs(delta).toFixed(2)}</text>{/if}
   {/if}
 
-  {#if gdot}<circle cx={gdot.x} cy={gdot.y} r="2.2" class="ghost"><title>Din ideelle F200</title></circle>{/if}
+  {#if gdot}<circle cx={gdot.x} cy={gdot.y} r="2.2" class="ghost"><title>Din ideelle F200</title></circle><path d="M{gdot.x + 1.4} {gdot.y - 1.4} Q{gdot.x + 3} {gdot.y - 5.5} {gdot.x + 6} {gdot.y - 6.4}" class="ghostline" /><text x={gdot.x + 6.4} y={gdot.y - 6} class="ghostlab">Ideell</text>{/if}
   <circle cx={dot.x} cy={dot.y} r="2.6" class="dot-ring" class:inactive={!active} />
   <circle cx={dot.x} cy={dot.y} r="1.8" class="dot" class:inactive={!active} />
 </svg>
@@ -213,12 +213,16 @@
   .finish-w { stroke: var(--track-white); stroke-width: 0.72; }
   .finish-b { stroke: var(--track-line); stroke-width: 0.08; }
   .label { font-size: 2.2px; fill: var(--text-secondary); text-anchor: middle; }
-  .watt { font-size: 13px; font-weight: 700; fill: var(--text-primary); text-anchor: middle; dominant-baseline: middle; font-variant-numeric: tabular-nums; }
-  .watt-unit { font-size: 3px; fill: var(--text-secondary); text-anchor: middle; dominant-baseline: middle; }
+  /* Samme skrift som på gulvet i 3D: kursiv og tung, WATT med luft mellom bokstavene */
+  .watt, .watt-unit { font-family: system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; font-style: italic; }
+  .watt { font-size: 13px; font-weight: 800; fill: var(--text-primary); text-anchor: middle; dominant-baseline: middle; font-variant-numeric: tabular-nums; }
+  .watt-unit { font-size: 3px; font-weight: 700; letter-spacing: 0.28em; fill: var(--text-secondary); text-anchor: middle; dominant-baseline: middle; }
   .trail { stroke-width: 0.9; stroke-linecap: round; }
   .m5 { fill: var(--brand-red); opacity: 0.4; }
   .mf { fill: #fff; opacity: 0.45; }
   .mf.good { fill: var(--brand-yellow); }
+  .ghostlab { font-size: 1.9px; font-weight: 800; font-style: italic; fill: var(--brand-cream); paint-order: stroke; stroke: rgb(0 0 0 / 0.5); stroke-width: 0.35px; }
+  .ghostline { fill: none; stroke: var(--brand-cream); stroke-width: 0.22; stroke-dasharray: 0.7 0.5; opacity: 0.85; }
   .ghost { fill: var(--brand-cream); fill-opacity: 0.45; stroke: var(--brand-cream); stroke-width: 0.4; stroke-dasharray: 0.8 0.6; }
   .blink { animation: blink 0.7s ease-in-out infinite; }
   @keyframes blink { 50% { opacity: 0.15; } }

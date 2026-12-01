@@ -20,9 +20,16 @@
   const pt = (i: number, v: number) => ({ x: cx + Math.cos(ang(i)) * R * (v / 100), y: cy + Math.sin(ang(i)) * R * (v / 100) });
   const poly = (vals: number[]) => vals.map((v, i) => { const p = pt(i, v); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join(' ');
   let hover = $state<number | null>(null);
+  /** Spideren vokser først når den faktisk vises (på mobil ligger den i en sveipbar rekke og er skjult til du sveiper dit). */
+  let seen = $state(false);
+  function onView(node: HTMLElement) {
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting && e.intersectionRatio > 0.5)) { seen = true; io.disconnect(); } }, { threshold: [0, 0.5, 1] });
+    io.observe(node);
+    return { destroy: () => io.disconnect() };
+  }
 </script>
 
-<div class="spider">
+<div class="spider" class:seen use:onView>
   <svg viewBox="0 0 {W} {H}" role="img" aria-label="Utførelse mot ideell innsats, edderkoppdiagram">
     {#each [25, 50, 75] as ring}
       <polygon points={poly(scores.map(() => ring))} class="ring" />
@@ -47,7 +54,7 @@
     {/each}
   </svg>
   <div class="legend">
-    <span><i class="sw you"></i>Deg</span>
+    <span><i class="sw me"></i>Deg</span>
     <span><i class="sw perfect"></i>Ideell innsats (100)</span>
   </div>
   {#if hover !== null}
@@ -63,9 +70,12 @@
   .axis { stroke: var(--grid); stroke-width: 1; }
   .perfect { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 3; }
   /* Spideren vokser ut fra midten når den vises */
-  .you, .dot { transform-origin: 200px 154px; animation: grow 0.7s cubic-bezier(0.34, 1.4, 0.6, 1) both; }
+  svg .you, svg .dot { transform-origin: 200px 154px; transform: scale(0); opacity: 0; }
+  .seen svg .you, .seen svg .dot { animation: grow 0.7s cubic-bezier(0.34, 1.4, 0.6, 1) both; }
   @keyframes grow { from { transform: scale(0); opacity: 0; } to { transform: none; opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .you, .dot { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { svg .you, svg .dot { animation: none; transform: none; opacity: 1; } }
+  /* Ved nedlasting som bilde eller PDF: vis spideren ferdig tegnet */
+  :global(body.exporting) svg .you, :global(body.exporting) svg .dot { animation: none; transform: none; opacity: 1; }
   .you { fill: color-mix(in srgb, var(--series-1) 22%, transparent); stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; }
   .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
   .hit { fill: transparent; cursor: default; }
