@@ -7,13 +7,15 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, lateral = 0, trail = [], marks = null, wattMax = 1000 }: {
+  let { config, meters, active = true, watt = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
     /** Spor bak rytteren, farget etter watt. */
     trail?: TrailPoint[];
     /** Beste 5 s og 10 s og toppwatt for en F200. */
     marks?: PowerMarks | null;
     wattMax?: number;
+    /** Fyll hele høyden til forelderen (avspilleren i fullskjerm). */
+    fill?: boolean;
   } = $props();
 
   let host: HTMLDivElement;
@@ -254,17 +256,26 @@
     controls.maxDistance = 250;
     resetView = () => {
       follow = false;
-      camera.position.set(0, 55, 70);
+      // Høy skjerm (portrett): se banen fra langsiden og høyere opp, så langsiden går oppover og banen fyller høyden
+      if (camera.aspect < 0.9) camera.position.set(47, 92, 0);
+      else camera.position.set(0, 55, 70);
       controls.target.set(0, 0, 0);
       controls.update();
     };
     resetView();
 
     const resize = () => {
-      const w = host.clientWidth, h = Math.round(w * 0.6);
+      const w = host.clientWidth, h = fill ? Math.max(120, host.clientHeight) : Math.round(w * 0.6);
       renderer.setSize(w, h);
+      const wasTall = camera.aspect < 0.9;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      // Snudd telefon: start oversikten på nytt i riktig retning
+      if (fill && wasTall !== camera.aspect < 0.9 && !follow) resetView();
+      // Wattallet på gulvet leses fra kameraet: snudd og mindre når banen står på høykant
+      const tall = camera.aspect < 0.9;
+      floor.rotation.set(-Math.PI / 2, 0, tall ? Math.PI / 2 : 0);
+      floor.scale.setScalar(tall ? 0.5 : 1);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(host);
@@ -331,17 +342,19 @@
   }
 </script>
 
-<div class="wrap">
+<div class="wrap" class:fill>
   <div class="canvas" bind:this={host}></div>
   <div class="tools">
     <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
     <button onclick={() => resetView()}>Oversikt</button>
   </div>
-  <p class="help">{follow ? "Kameraet sitter på styret og følger linja du kjørte. Trykk Oversikt for å gå ut." : "Dra for å rotere, scroll for zoom, høyreklikk og dra for å flytte."}</p>
+  {#if !fill}<p class="help">{follow ? "Kameraet sitter på styret og følger linja du kjørte. Trykk Oversikt for å gå ut." : "Dra for å rotere, scroll for zoom, høyreklikk og dra for å flytte."}</p>{/if}
 </div>
 
 <style>
   .wrap { position: relative; }
+  .wrap.fill, .wrap.fill .canvas { height: 100%; }
+  .wrap.fill .canvas { border-radius: 0; }
   .canvas { width: 100%; border-radius: 8px; overflow: hidden; touch-action: none; }
   .canvas :global(canvas) { display: block; }
   .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }

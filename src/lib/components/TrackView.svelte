@@ -4,7 +4,7 @@
   import { defaultParams } from '../track3d';
   import { wattColor, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, lateral = 0, trail = [], marks = null, wattMax = 1000 }: {
+  let { config, meters, active = true, watt = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null;
     /** Sideposisjon: 0 = svart, 0.5 = blå, 1 = vantet. */
     lateral?: number;
@@ -13,6 +13,7 @@
     /** Beste 5 s og 10 s og toppwatt for en F200. */
     marks?: PowerMarks | null;
     wattMax?: number;
+    fill?: boolean;
   } = $props();
 
   const S = $derived(config.straight);
@@ -86,7 +87,7 @@
   const labelPos = $derived(pointFromFinish(config, 0));
 </script>
 
-<svg viewBox={vb} class="track" role="img" aria-label="Banen med posisjon">
+<svg viewBox={vb} class="track" class:fill role="img" aria-label="Banen med posisjon">
   <!-- Banedekke -->
   <path d="{outerEdge} {innerEdge}" class="surface" fill-rule="evenodd" />
   <!-- Sikkerhetssone innenfor -->
@@ -124,6 +125,7 @@
 
 <style>
   .track { width: 100%; height: auto; display: block; }
+  .track.fill { height: 100%; }
   .surface { fill: var(--track-surface); stroke: none; }
   .safety { fill: none; stroke: var(--track-safety); }
   .azur { fill: none; stroke: var(--track-azur); }

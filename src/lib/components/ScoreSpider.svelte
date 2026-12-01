@@ -62,6 +62,10 @@
   .ring { fill: none; stroke: var(--grid); stroke-width: 1; }
   .axis { stroke: var(--grid); stroke-width: 1; }
   .perfect { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  /* Spideren vokser ut fra midten når den vises */
+  .you, .dot { transform-origin: 200px 154px; animation: grow 0.7s cubic-bezier(0.34, 1.4, 0.6, 1) both; }
+  @keyframes grow { from { transform: scale(0); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .you, .dot { animation: none; } }
   .you { fill: color-mix(in srgb, var(--series-1) 22%, transparent); stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; }
   .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
   .hit { fill: transparent; cursor: default; }

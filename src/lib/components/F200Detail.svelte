@@ -7,9 +7,24 @@
   import WattMap from './WattMap.svelte';
   import HillMap from './HillMap.svelte';
   import Slides, { type Slide } from './Slides.svelte';
+  import PhaseRibbon from './PhaseRibbon.svelte';
+  import { send, receive } from '../flip';
   import Roll from './Roll.svelte';
 
-  let { report, onplay, best = false, fastest = false, potential = false, lane = null }: { report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean; potential?: boolean; lane?: { x0: number; x1: number; m: number }[] | null } = $props();
+  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '' }: {
+    report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean; potential?: boolean; lane?: { x0: number; x1: number; m: number }[] | null;
+    /** Bla til forrige/neste F200 (sveip sidelengs på toppen, eller pilene). pos = «2 av 3». */
+    onprev?: (() => void) | null; onnext?: (() => void) | null; pos?: string;
+  } = $props();
+  // Sveip sidelengs på toppen av siden for å bytte F200
+  let sx = 0, sy = 0, swiping = false;
+  function sdown(e: PointerEvent) { if (e.pointerType === 'mouse') return; sx = e.clientX; sy = e.clientY; swiping = true; }
+  function sup(e: PointerEvent) {
+    if (!swiping) return;
+    swiping = false;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dy) < 50) (dx < 0 ? onnext : onprev)?.();
+  }
   const cp = $derived(report.ideal?.rider.cp ?? null);
   /** kJ over terskel som sekunder på toppwatten i fasen. */
   const eqs = (kj: number | null, w: number | null) => (kj === null || w === null || cp === null || w <= cp + 20 || kj < 0.05 ? null : `≈ ${((kj * 1000) / (w - cp)).toFixed(1)} s på ${Math.round(w)} W`);
@@ -42,8 +57,15 @@
 {#snippet spiderSlide()}<ScoreSpider scores={r.scores} />{/snippet}
 
 <div class="f200">
-  <div class="hero">
-    <div class="time"><b><Roll value={r.lapTime} digits={3} ms={1300} /></b><span>s</span></div>
+  <div class="hero" role="group" aria-label="Tid og handlinger, sveip sidelengs for å bytte F200" onpointerdown={sdown} onpointerup={sup} onpointercancel={() => (swiping = false)}>
+    {#if onprev || onnext}
+      <div class="pager">
+        <button onclick={() => onprev?.()} disabled={!onprev} aria-label="Forrige F200">‹</button>
+        <span>{pos}</span>
+        <button onclick={() => onnext?.()} disabled={!onnext} aria-label="Neste F200">›</button>
+      </div>
+    {/if}
+    <div class="time" in:receive|global={{ key: `t-${r.segment.id}` }} out:send|global={{ key: `t-${r.segment.id}` }}><b><Roll value={r.lapTime} digits={3} ms={1300} /></b><span>s</span></div>
     <div class="meta">
       {#if best}<span class="badge best">★ Best utført</span>{/if}
       {#if fastest}<span class="badge">Raskest</span>{/if}
@@ -70,9 +92,10 @@
         {@const gap = r.lapTime - r.losses.fromP2}
         <p class="idealrun">Din ideelle F200 med samme energi som du brukte: <b>{r.losses.fromP2.toFixed(2)} s</b>. Den ville {r.idealPlan}. Du kjørte {r.lapTime.toFixed(2)} s{gap > 0.01 ? `, ${gap.toFixed(2)} s fra planen. Her er hvor tiden gikk:` : ', like raskt eller raskere enn planen. Fasene viser hva som fortsatt kan forbedres.'}</p>
       {/if}
+      <PhaseRibbon phases={r.phases} gap={r.losses ? r.lapTime - r.losses.fromP2 : null} />
       <ol>
         {#each r.phases as ph, i (ph.key)}
-          <li class="ph {ph.status}">
+          <li class="ph {ph.status}" style:--i={i}>
             <div class="phtop">
               <span class="num">{i + 1}</span>
               <b>{ph.label}</b>
@@ -204,7 +227,12 @@
   .vis { border: 1px solid var(--grid); border-radius: 14px; padding: 12px; }
   .phases { border: 0; padding: 0; }
   .phases ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
-  .ph { border: 1px solid var(--grid-strong); border-radius: 12px; padding: 10px 12px 8px; background: var(--surface-1); }
+  .ph { border: 1px solid var(--grid-strong); border-radius: 12px; padding: 10px 12px 8px; background: var(--surface-1); animation: rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; animation-delay: calc(0.12s * var(--i)); }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .ph { animation: none; } }
+  .pager { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-end; margin-bottom: -6px; font-size: 12px; color: var(--text-secondary); }
+  .pager button { width: 34px; height: 30px; padding: 0; font-size: 20px; line-height: 1; border-radius: 8px; }
+  .pager button:disabled { opacity: 0.3; cursor: default; }
   .phtop { display: flex; align-items: center; gap: 8px; }
   .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-2); }
   .phtop b { flex: 1; font-size: 15px; }
