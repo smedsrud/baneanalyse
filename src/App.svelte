@@ -25,7 +25,7 @@
   import { wbal, minW0, wbalSeries } from './lib/wbal';
   import { idealUsedAt, f200Profile, meanMax, fitCadence } from './lib/ideal';
   import { buildReport } from './lib/report';
-  import { wattGradient, type TrailPoint, type PowerMarks } from './lib/wattColor';
+  import type { PowerMarks } from './lib/wattColor';
 
   const track = ASKER;
 
@@ -194,20 +194,6 @@
   }
   const lateral = $derived(latAt(cursor, pos));
 
-  /** Spor bak rytteren: den siste runden, farget etter watt og tegnet i høyden rytteren kjørte. */
-  const trail = $derived.by((): TrailPoint[] => {
-    if (!view?.power[0] || !block) return [];
-    const p = block.passings, pw = view.power[0];
-    // Lengden på runden rytteren er i (eller 20 s utenfor tidtakingen)
-    let span = 20;
-    for (let i = 0; i < p.length - 1; i++) if (cursor >= p[i] && cursor < p[i + 1]) span = Math.min(30, p[i + 1] - p[i]);
-    const out: TrailPoint[] = [];
-    for (let t = Math.max(view.t0, cursor - span); t <= cursor; t += 0.25) {
-      const q = view.positionAt(t);
-      out.push({ m: q.meters, lat: latAt(t, q), w: valueAt(pw, t) });
-    }
-    return out;
-  });
   /** Merker for F200 i bolken: beste 5 s og 10 s og toppwatt (den F200 markøren er i, ellers den første). */
   const marks = $derived.by((): PowerMarks | null => {
     if (!view) return null;
@@ -659,9 +645,9 @@
             </div>
             <div class="trackwrap">
               {#if mode3d}
-                <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
+                <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {marks} wattMax={ridePmax ?? 1000} />
               {:else}
-                <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {trail} {marks} wattMax={ridePmax ?? 1000} />
+                <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} {lateral} {marks} wattMax={ridePmax ?? 1000} />
               {/if}
               {#if wbalView}
                 <div class="battery">
@@ -701,14 +687,11 @@
               <div><dt>Tid i runden</dt><dd>{pos?.lapTime != null ? pos.lapTime.toFixed(1) : '–'}<small> s</small></dd></div>
               <div><dt>Fart</dt><dd>{speedNow != null ? speedNow.toFixed(1) : '–'}<small> km/t</small></dd></div>
             </dl>
-            {#if trail.length}
+            {#if marks}
               <div class="wlegend">
-                <span>Watt</span><span class="ramp" style:background={wattGradient}></span><span class="ends">0–{Math.round(ridePmax ?? 0)} W</span>
-                {#if marks}
-                  <span class="mk"><i class="m5"></i>beste 5 s{marks.best5 ? ` ${Math.round(marks.best5.w)} W` : ''} (innenfor svart)</span>
-                  <span class="mk"><i class="m10"></i>beste 10 s{marks.best10 ? ` ${Math.round(marks.best10.w)} W` : ''} (utenfor)</span>
-                  <span class="mk"><b class="star">★</b>toppwatt{marks.peak ? ` ${Math.round(marks.peak.w)} W` : ''}</span>
-                {/if}
+                <span class="mk"><i class="m5"></i>beste 5 s{marks.best5 ? ` ${Math.round(marks.best5.w)} W` : ''} (innenfor svart)</span>
+                <span class="mk"><i class="m10"></i>beste 10 s{marks.best10 ? ` ${Math.round(marks.best10.w)} W` : ''} (utenfor)</span>
+                <span class="mk"><b class="star">★</b>toppwatt{marks.peak ? ` ${Math.round(marks.peak.w)} W` : ''}</span>
               </div>
             {/if}
             {#if !laterals}<p class="muted">Last inn FIT fra sykkelcomputeren for høyde i banen.</p>{/if}
@@ -907,7 +890,6 @@
   .tcard small { color: var(--text-secondary); }
   .tcard .pct { display: inline; font-size: 13px; color: var(--series-1); }
   .wlegend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
-  .wlegend .ramp { display: inline-block; width: 90px; height: 8px; border-radius: 4px; }
   .wlegend .mk { display: inline-flex; align-items: center; gap: 5px; }
   .wlegend .m5 { display: inline-block; width: 16px; height: 0; border-top: 3px solid var(--marker-5); }
   .wlegend .m10 { display: inline-block; width: 16px; height: 0; border-top: 3px dashed var(--marker-10); }

@@ -17,7 +17,6 @@
   } = $props();
 
   let host: HTMLDivElement;
-  let wattEl: HTMLDivElement | undefined = $state();
   let follow = $state(false);
 
   // Oppdateres fra props, leses i render-løkka
@@ -25,6 +24,8 @@
   let curActive = true;
   let curLateral = 0;
   $effect(() => { curMeters = meters; curActive = active; curLateral = lateral; });
+  let curWatt: number | null = null;
+  $effect(() => { curWatt = watt; });
   let curTrail: TrailPoint[] = [], curMarks: PowerMarks | null = null, curMax = 1000, trailDirty = true, marksDirty = true;
   $effect(() => { curTrail = trail; curMax = wattMax; trailDirty = true; });
   $effect(() => { curMarks = marks; marksDirty = true; });
@@ -98,6 +99,52 @@
         mat(col('--track-line', '#111111')),
       ));
     }
+
+    // Watt malt på gulvet midt i banen: tekstur på et plan som ligger på infield, leses fra hovedsiden
+    const floorCanvas = document.createElement('canvas');
+    floorCanvas.width = 1024; floorCanvas.height = 512;
+    const fctx = floorCanvas.getContext('2d')!;
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    floorTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const inkCss = css.getPropertyValue('--text-primary').trim() || '#191919';
+    const stripeCss = ['--brand-red', '--brand-yellow', '--brand-cyan'].map((n, i) => css.getPropertyValue(n).trim() || ['#f2333a', '#f7c22b', '#1fc2ef'][i]);
+    const halfZ = tg.R - tg.p.inner - 4.6 - 0.8; // innenfor sikkerhetssonen
+    const floorH = 2 * halfZ, floorW = Math.min(config.straight + tg.R, floorH * 2);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorW, floorW / 2),
+      new THREE.MeshStandardMaterial({ map: floorTex, transparent: true, roughness: 0.95, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0.005, 0);
+    scene.add(floor);
+    let drawnWatt: string | null = null, drawnBar = -1;
+    const drawFloor = () => {
+      const txt = curWatt === null ? '–' : String(Math.round(curWatt));
+      const bar = curWatt === null ? 0 : Math.round(Math.max(0, Math.min(1, curWatt / curMax)) * 100);
+      if (txt === drawnWatt && bar === drawnBar) return;
+      drawnWatt = txt; drawnBar = bar;
+      const W = floorCanvas.width, H = floorCanvas.height;
+      fctx.clearRect(0, 0, W, H);
+      fctx.fillStyle = inkCss;
+      fctx.globalAlpha = 0.82;
+      fctx.textAlign = 'center';
+      fctx.textBaseline = 'alphabetic';
+      fctx.font = "italic 800 290px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif";
+      fctx.fillText(txt, W / 2, 300);
+      fctx.font = "italic 700 64px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif";
+      fctx.letterSpacing = '18px';
+      fctx.fillText('WATT', W / 2 + 9, 470);
+      fctx.letterSpacing = '0px';
+      // Tre striper (som logoen), lengde etter watt i forhold til øktas høyeste
+      const bw = 760, x0 = (W - bw) / 2;
+      fctx.globalAlpha = 0.18;
+      fctx.fillRect(x0, 336, bw, 54);
+      fctx.globalAlpha = 0.9;
+      stripeCss.forEach((c, i) => { fctx.fillStyle = c; fctx.fillRect(x0, 336 + i * 18, (bw * bar) / 100, 18); });
+      fctx.globalAlpha = 1;
+      floorTex.needsUpdate = true;
+    };
 
     // Spor (farget etter watt) og F200-merker, bygges på nytt når dataene endres
     const offAt = (d: number, lat: number) => lateralToOffset(lat, tg.blue(d), tg.width(d));
@@ -224,12 +271,13 @@
     resize();
 
     const basis = new THREE.Matrix4();
-    const prevTarget = new THREE.Vector3();
+    let wasFollow = false;
     let raf = 0;
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (trailDirty) { rebuildTrail(); trailDirty = false; }
       if (marksDirty) { rebuildMarks(); marksDirty = false; }
+      drawFloor();
       const d = tg.dFromMeters(curMeters);
       const t = tg.tangent(d), n = tg.surfaceNormal(d);
       const side = new THREE.Vector3().crossVectors(t, n).normalize();
@@ -241,25 +289,28 @@
       for (const m of riderMats) m.color.copy(curActive ? riderColor : new THREE.Color('#999999'));
 
       if (follow) {
-        // Flytt kamera og mål like mye som rytteren flyttet seg, så vinkelen beholdes
-        const target = rider.position.clone().add(new THREE.Vector3(0, 0.8, 0));
-        if (prevTarget.lengthSq() > 0) camera.position.add(target.clone().sub(prevTarget));
-        controls.target.copy(target);
-        prevTarget.copy(target);
-      } else prevTarget.set(0, 0, 0);
-
-      controls.update();
+        // Rytterkamera: på styret, i retningen rytteren kjører, og vippet med doseringen
+        rider.visible = false;
+        controls.enabled = false;
+        const eye = tg.point(d + 0.6, s, 1.05);
+        const ahead = tg.point(d + 14, s, 0.6);
+        camera.up.copy(n);
+        if (!wasFollow) camera.position.copy(eye); else camera.position.lerp(eye, 0.6);
+        camera.lookAt(ahead);
+        if (camera.fov !== 70) { camera.fov = 70; camera.near = 0.05; camera.updateProjectionMatrix(); }
+      } else {
+        if (wasFollow) {
+          rider.visible = true;
+          controls.enabled = true;
+          camera.up.set(0, 1, 0);
+          camera.fov = 45; camera.near = 0.5; camera.updateProjectionMatrix();
+          resetView();
+        }
+        controls.update();
+      }
+      wasFollow = follow;
       renderer.render(scene, camera);
 
-      // Watt midt i banen: projiser midten av infield til skjermen
-      if (wattEl) {
-        const p = new THREE.Vector3(0, 0.5, 0).project(camera);
-        const visible = p.z < 1 && Math.abs(p.x) < 0.85 && Math.abs(p.y) < 0.85;
-        if (visible) {
-          const x = ((p.x + 1) / 2) * host.clientWidth, y = ((1 - p.y) / 2) * renderer.domElement.clientHeight;
-          wattEl.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-        } else wattEl.style.transform = `translate(12px, 10px)`;
-      }
     };
     loop();
 
@@ -282,24 +333,17 @@
 
 <div class="wrap">
   <div class="canvas" bind:this={host}></div>
-  <div class="watt" bind:this={wattEl}>
-    <b>{watt === null ? '–' : Math.round(watt)}</b><span>watt</span>
-  </div>
   <div class="tools">
-    <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Følg rytter</button>
+    <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
     <button onclick={() => resetView()}>Oversikt</button>
   </div>
-  <p class="help">Dra for å rotere, scroll for zoom, høyreklikk og dra for å flytte.</p>
+  <p class="help">{follow ? "Kameraet sitter på styret og følger linja du kjørte. Trykk Oversikt for å gå ut." : "Dra for å rotere, scroll for zoom, høyreklikk og dra for å flytte."}</p>
 </div>
 
 <style>
   .wrap { position: relative; }
   .canvas { width: 100%; border-radius: 8px; overflow: hidden; touch-action: none; }
   .canvas :global(canvas) { display: block; }
-  .watt { position: absolute; top: 0; left: 0; display: flex; align-items: baseline; gap: 6px; pointer-events: none;
-    background: color-mix(in srgb, var(--surface-1) 75%, transparent); padding: 2px 10px; border-radius: 8px; }
-  .watt b { font-size: 34px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
-  .watt span { color: var(--text-secondary); font-size: 13px; }
   .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
