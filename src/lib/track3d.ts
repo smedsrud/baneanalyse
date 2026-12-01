@@ -27,7 +27,7 @@ export function defaultParams(c: TrackConfig): Track3DParams {
     // 6,342 m ved pursuit-linjen (190 m), 6,431 m midt i sving 3–4 (140 m).
     widthStraight: 6.342,
     widthBend: 6.431,
-    inner: 1.2,
+    inner: 1.6, // côte d'azur
     // Målt: svart til blå 2,35 m (midt til midt) langs dekket, lik hele veien rundt.
     blueStraight: 2.35,
     blueBend: 2.35,

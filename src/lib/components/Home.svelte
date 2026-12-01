@@ -10,7 +10,7 @@
     error?: string;
   } = $props();
 
-  /** Introen spilles første gang logoen vises i denne økta. */
+  /** Introen spilles første gang logoen vises i denne treningen. */
   const intro = (() => { try { if (sessionStorage.getItem('tp.intro')) return false; sessionStorage.setItem('tp.intro', '1'); } catch { /* ingen lagring */ } return true; })();
 
   let timingFile = $state<File | null>(null);
@@ -38,6 +38,7 @@
 <div class="home">
   <div class="hero">
     <div class="mark"><Logo animate={intro} /></div>
+    <p class="payoff" class:late={intro}>Your <em>slightly</em> smarter-than-you analysis tool for individual track performances</p>
   </div>
 
   <div class="form">
@@ -51,7 +52,7 @@
         </div>
         <label class="pick">{timingFile ? 'Bytt' : 'Velg'}<input type="file" accept=".csv,.fit" onchange={pick} /></label>
       </div>
-      <div class="plus" aria-hidden="true">+</div>
+      <div class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M5 12h14" /></svg></div>
       <div class="slot" class:ok={rideFile}>
         <span class="ico" aria-hidden="true">{rideFile ? '✓' : '2'}</span>
         <div class="txt">
@@ -81,6 +82,11 @@
   .hero { background: var(--brand-ink); color: var(--brand-cream); padding: max(28px, env(safe-area-inset-top, 0px)) 16px 22px; text-align: center; position: relative; }
   .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--stripes); }
   .mark { width: min(560px, 92%); margin: 0 auto; }
+  .payoff { margin: 14px auto 0; font-size: 14px; line-height: 1.4; letter-spacing: 0.01em; opacity: 0.82; text-wrap: balance; }
+  /* Kommer etter at logoen er ferdig animert */
+  .payoff.late { animation: payin 0.7s ease-out 2.6s both; }
+  @keyframes payin { from { opacity: 0; transform: translateY(6px); } to { opacity: 0.82; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .payoff.late { animation: none; } }
 
   .form { width: min(520px, 100%); box-sizing: border-box; margin: 0 auto; padding: 26px 16px 32px; display: flex; flex-direction: column; gap: 12px; }
   .drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px dashed var(--grid-strong); border-radius: 14px; transition: border-color 0.15s, background 0.15s; }
@@ -91,7 +97,9 @@
   .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .txt b { font-size: 15px; }
   .txt small { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .plus { align-self: center; display: grid; place-items: center; width: 30px; height: 30px; margin: -4px 0; border-radius: 50%; background: var(--text-primary); color: var(--surface-1); font-size: 22px; font-weight: 700; line-height: 1; }
+  /* «+» mellom feltene, i samme stil som 1 og 2 */
+  .plus { align-self: center; width: 30px; height: 30px; margin: -4px 0; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--grid-strong); display: grid; place-items: center; background: var(--surface-1); }
+  .plus svg { display: block; fill: none; stroke: var(--text-secondary); stroke-width: 3; stroke-linecap: round; }
   .pick { flex: none; position: relative; overflow: hidden; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--grid-strong); background: var(--surface-1); font-size: 14px; cursor: pointer; }
   .pick input, .many input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .pick:focus-within, .many:focus-within { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }

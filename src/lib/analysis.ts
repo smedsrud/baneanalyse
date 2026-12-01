@@ -75,6 +75,8 @@ export interface Phase {
   text: string;
   /** Tid tapt i fasen (s): beste mulige sluttid gitt der du var ved starten, mot ved slutten. */
   lossS?: number | null;
+  /** Kort setning om hva som skjedde (uten tidstapet), til nøkkelfunn. */
+  short?: string;
 }
 
 export interface Split {
@@ -234,11 +236,11 @@ export interface F200Options {
   wbalSize?: number | null;
   /** Rytter og sykkel (kg). */
   massKg?: number | null;
-  /** Målt toppwatt i økta (W). */
+  /** Målt toppwatt i treningen (W). */
   pmax?: number | null;
   /** Høydeprofil for tilløpet med ideell innsats. */
   profile?: Profile | null;
-  /** Beste wattsnitt i økta, indeks = sekunder (se meanMax). */
+  /** Beste wattsnitt i treningen, indeks = sekunder (se meanMax). */
   mmp?: number[] | null;
   /** Meter per pedalomdreining i bolken (fastnav). */
   mpr?: number | null;
@@ -367,7 +369,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let cond3: IdealResult | null = null;
   let lineBest: number | null = null;
   if (cdA && ftp && o.wbalSize && o.massKg && entry && wkjApproach !== null && prof) {
-    // Sprintmodell fra dine beste wattsnitt i økta (1–15 s). Uten dem: målt topp og standard fall.
+    // Sprintmodell fra dine beste wattsnitt i treningen (1–15 s). Uten dem: målt topp og standard fall.
     const fit = o.mmp ? fitSprint(ftp, o.mmp) : null;
     const pmax = fit?.pmax ?? Math.max(o.pmax ?? 0, peak?.v ?? 0);
     const tauF = fit?.tauF ?? PHYS.tauF;
@@ -731,6 +733,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         ? `Rolig inn og opp i banen med snitt ${Math.round(avg)} W${w < 0.05 ? ', godt under terskel' : ''}. Riktig utført.`
         : `Du brukte mer kraft enn nødvendig på å komme opp i banen: topp ${Math.round(ph1.maxW ?? 0)} W${(ph1.maxW ?? 0) > ftp + 20 && w > 0.05 ? `, rundt ${((w * 1000) / ((ph1.maxW ?? 0) - ftp)).toFixed(0)} s over terskel` : ''}. Dette skal være nesten gratis: rull inn og la banen gjøre jobben.`;
     }
+    if (ph1.status !== 'ok') ph1.short = `Du brukte mer kraft enn nødvendig på å komme opp i banen (topp ${Math.round(ph1.maxW ?? 0)} W)`;
     // 2: sporvalg og holde igjen. Feil her er å gå over terskel; tidstapet kommer fra tapsregnskapet under.
     {
       const w = ph2.wkj ?? 0;
@@ -756,6 +759,10 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
           : heavy ? `${long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn nødvendig, og` : 'Du'} akselererte likevel fortsatt inne i 200m (toppfart ${f1(r.topKmh)} km/t etter start/mål). Det tyder på tungt gir eller for lav fart inn i sprinten.`
           : long > 1.5 ? `Du gikk full gass for tidlig: ${f1(long)} s lenger enn nødvendig, og det koster watt på 200m.` : 'Timingen er god.');
       ph3.status = late || long > 3 ? 'bad' : heavy || long > 1.5 ? 'warn' : 'ok';
+      ph3.short = late ? 'Sprinten mot start/mål startet for sent, og toppfarten kom først inne i 200 m'
+        : heavy ? 'Du akselererte fortsatt inne i 200 m. Det tyder på tungt gir eller for lav fart inn i sprinten'
+        : long > 1.5 ? `Du gikk full gass ${f1(long)} s tidligere enn nødvendig, og manglet krefter på 200 m`
+        : 'Sprinten mot start/mål kunne vært fordelt bedre';
       r.idealPlan = id ? plan(id) : null;
     }
     // 4: holde farten. Sammenlign med full innsats fra start med farten og friskheten du hadde.
@@ -763,6 +770,9 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       const d = r.dropPct ?? 0;
       const left = r.balFinish !== null && r.balSize ? (100 * r.balFinish) / r.balSize : null;
       ph4.status = d > 8 ? 'bad' : d > 5 || (left !== null && left > 40) ? 'warn' : 'ok';
+      ph4.short = d > 5 ? `Farten falt ${d.toFixed(1)} % gjennom 200 m`
+        : left !== null && left > 40 ? `Du hadde ${Math.round(left)} % av kreftene igjen ved mål`
+        : 'Du kunne holdt farten bedre gjennom 200 m';
       ph4.text = `${f1(r.entryKmh)} → ${f1(r.exitKmh)} km/t gjennom 200m, snitt ${Math.round(r.avgW ?? 0)} W. `
         + (r.losses?.fromLine != null ? `Med full innsats hele veien fra farten du hadde ved start/mål, var ca ${r.losses.fromLine.toFixed(2)} s mulig. ` : '')
         + (d > 5 ? 'Stort fartsfall: hold deg aero og press helt til mål. ' : '')
@@ -783,6 +793,9 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       // Fase 2 med tap: forklar at utgangspunktet inn mot opptrappingen kostet tid
       if ((ph2.lossS ?? 0) > 0.04) {
         const lateStart = ideal && ideal.windW > ftp + 20 && ideal.windX > ph3.x0 + 15;
+        ph2.short = lateStart ? `Opptrappingen mot spurten startet ${Math.round(ideal!.windX - ph3.x0)} m senere enn i din ideelle F200`
+          : (ph2.wkj ?? 0) > 0.4 ? `Du brukte mer watt enn nødvendig før spurten (${f1(ph2.wkj)} kJ over terskel mens du bygget fart)`
+          : 'Du hadde for lite fart eller høyde inn mot spurten';
         ph2.text = ph2.text.replace(' Riktig utført.', '') + (lateStart
           ? ` Du startet opptrappingen ${Math.round(ideal!.windX - ph3.x0)} m senere enn i din ideelle F200 (${at(ideal!.windX)}). Det kostet ca ${ph2.lossS!.toFixed(2)} s.`
           : ` Utgangspunktet inn mot opptrappingen kostet ca ${ph2.lossS!.toFixed(2)} s: for lav fart eller for lite høyde å dykke fra, sammenlignet med din ideelle F200.`);
@@ -849,7 +862,7 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   const vLine = ideal.targetKmh, vMax = Math.max(ideal.maxEntryKmh, vLine);
   sc.push({ key: 'line', label: 'Fart ved start/mål', weight: 2, value: clamp100(100 - (100 * (vMax - vLine)) / (0.08 * vMax)),
     actual: `${fmt(vLine)} km/t`, perfect: `${fmt(vMax)} km/t`,
-    note: 'Farten over start/mål er det tilløpet skal gi. Mot den høyeste farten modellen kan nå med dine beste wattsnitt i økta (8 % under gir 0). Teller dobbelt.' });
+    note: 'Farten over start/mål er det tilløpet skal gi. Mot den høyeste farten modellen kan nå med dine beste wattsnitt i treningen (8 % under gir 0). Teller dobbelt.' });
   // 1. Billig tilløp: W′ brukt før hoppunktet med ideell innsats, mot ideell innsats (terskel og opptrapping)
   const early = usedUntil(ideal.jumpX), idealEarly = idealUsedAt(ideal, ideal.jumpX);
   sc.push({ key: 'cheap', label: 'Effektivt tilløp', value: clamp100(100 - (100 * Math.max(0, early - idealEarly)) / (0.4 * w0)),
@@ -887,7 +900,7 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   // 7. Tømt på 200m: snittwatt mot kapasiteten etter like lang tid i full innsats
   if (r.capacityPct !== null) sc.push({ key: 'empty', label: 'Anaerob kapasitet brukt', value: clamp100(r.capacityPct),
     actual: `${Math.round(r.avgW ?? 0)} W (${Math.round(r.capacityPct)} %)`, perfect: `${Math.round(r.capacityW ?? 0)} W`,
-    note: 'Snittwatt på 200m mot det du har vist du klarer (beste snitt 1–15 s i økta) etter like lang tid i full innsats. Under 100 % betyr krefter igjen.' });
+    note: 'Snittwatt på 200m mot det du har vist du klarer (beste snitt 1–15 s i treningen) etter like lang tid i full innsats. Under 100 % betyr krefter igjen.' });
   // 6. Andel av W′ brukt på 200m mot ideell innsats
   const fly = r.wkjFlying ?? 0;
   const share = before + fly > 0 ? fly / (before + fly) : 0;

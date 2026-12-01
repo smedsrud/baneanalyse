@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.222.0",
+    "html-to-image": "1.11.13",
+    "jspdf": "4.2.1",
     "svelte-detent": "0.2.0",
     "three": "^0.170.0"
   }

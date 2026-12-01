@@ -2,7 +2,7 @@ import type { BlockView } from './model';
 import { mean, bestRolling, median } from './stats';
 
 /**
- * Gjenkjenner hva økta inneholdt, ut fra rundetider (alltid) og watt (hvis sykkelcomputer).
+ * Gjenkjenner hva treningen inneholdt, ut fra rundetider (alltid) og watt (hvis sykkelcomputer).
  * Segmentene følger runder, ikke VinkSite-bolker, men går aldri på tvers av bolker.
  */
 export type SegmentType = 'warmup' | 'interval' | 'tempo' | 'rest' | 'f200' | 'sprint' | 'cooldown' | 'easy';

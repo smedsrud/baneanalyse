@@ -7,15 +7,18 @@
   import WattMap from './WattMap.svelte';
   import HillMap from './HillMap.svelte';
   import Slides, { type Slide } from './Slides.svelte';
-  import PhaseRibbon from './PhaseRibbon.svelte';
   import { send, receive } from '../flip';
   import Roll from './Roll.svelte';
+  import ExportBar from './ExportBar.svelte';
 
-  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '' }: {
+  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '', full = false, title = '' }: {
     report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean; potential?: boolean; lane?: { x0: number; x1: number; m: number }[] | null;
     /** Bla til forrige/neste F200 (sveip sidelengs på toppen, eller pilene). pos = «2 av 3». */
     onprev?: (() => void) | null; onnext?: (() => void) | null; pos?: string;
+    /** Rapportvisning: alle grafene under hverandre, hver med nedlasting og deling. title = navnet på F200-en. */
+    full?: boolean; title?: string;
   } = $props();
+  const figs: Record<string, HTMLElement> = {};
   // Sveip sidelengs på toppen av siden for å bytte F200
   let sx = 0, sy = 0, swiping = false;
   function sdown(e: PointerEvent) { if (e.pointerType === 'mouse') return; sx = e.clientX; sy = e.clientY; swiping = true; }
@@ -76,7 +79,16 @@
     {#if onplay}<button class="btn-primary play" onclick={onplay}><span aria-hidden="true">▶</span> Spill av på banen</button>{/if}
   </div>
 
-  {#if slides.length}<div class="vis"><Slides {slides} /></div>{/if}
+  {#if full}
+    <div class="figs">
+      {#each slides as sl (sl.key)}
+        <figure class="fig" bind:this={figs[sl.key]}>
+          <figcaption><span><b>{title}</b> · {sl.label}</span><ExportBar target={() => [figs[sl.key]]} name="{title} {sl.label}" /></figcaption>
+          {@render sl.body()}
+        </figure>
+      {/each}
+    </div>
+  {:else if slides.length}<div class="vis"><Slides {slides} /></div>{/if}
 
   {#if r.missing.length}
     <div class="missing" role="status">
@@ -92,10 +104,9 @@
         {@const gap = r.lapTime - r.losses.fromP2}
         <p class="idealrun">Din ideelle F200 med samme energi som du brukte: <b>{r.losses.fromP2.toFixed(2)} s</b>. Den ville {r.idealPlan}. Du kjørte {r.lapTime.toFixed(2)} s{gap > 0.01 ? `, ${gap.toFixed(2)} s fra planen. Her er hvor tiden gikk:` : ', like raskt eller raskere enn planen. Fasene viser hva som fortsatt kan forbedres.'}</p>
       {/if}
-      <PhaseRibbon phases={r.phases} gap={r.losses ? r.lapTime - r.losses.fromP2 : null} />
       <ol>
         {#each r.phases as ph, i (ph.key)}
-          <li class="ph {ph.status}" style:--i={i}>
+          <li class="ph {ph.status}" id="fase-{ph.key}" style:--i={i}>
             <div class="phtop">
               <span class="num">{i + 1}</span>
               <b>{ph.label}</b>
@@ -208,7 +219,7 @@
     {/if}
     <Checks checks={r.checks} />
     {#if id}
-      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i økta), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp med ideell innsats fra toppen: {Math.round(id.jumpX)} m før start/mål ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
+      <p class="muted">Modellen: {(id.rider.massKg).toFixed(1)} kg, CdA {r.cdA?.toFixed(3)} m² (fra 200 m), terskel {Math.round(id.rider.cp)} W, sprintwatt {Math.round(id.rider.pmax)} W fersk, fall med tidskonstant {Math.round(id.rider.tauF)} s (tilpasset dine beste snitt 1–15 s i treningen), dykk {id.profile.H.toFixed(1)} m ut av sving 4. Hopp med ideell innsats fra toppen: {Math.round(id.jumpX)} m før start/mål ({r.idealJumpPlace}), {id.jumpS.toFixed(1)} s, snitt {Math.round(id.jumpW)} W.</p>
     {/if}
   </section>
 </div>
@@ -225,7 +236,12 @@
   .badge.best { background: var(--brand-yellow); border-color: var(--brand-yellow); color: var(--brand-ink); }
   .play { display: inline-flex; align-items: center; gap: 8px; }
   .vis { border: 1px solid var(--grid); border-radius: 14px; padding: 12px; }
+  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; margin: 14px 0; }
+  .fig { margin: 0; padding: 10px 12px; border: 1px solid var(--grid); border-radius: 12px; background: var(--surface-1); }
+  .fig figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin-bottom: 6px; }
   .phases { border: 0; padding: 0; }
+  .ph:target, .ph.flash { animation: flash 1.6s ease-out 0.3s 2; }
+  @keyframes flash { 50% { box-shadow: 0 0 0 3px var(--brand-yellow); } }
   .phases ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
   .ph { border: 1px solid var(--grid-strong); border-radius: 12px; padding: 10px 12px 8px; background: var(--surface-1); animation: rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; animation-delay: calc(0.12s * var(--i)); }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

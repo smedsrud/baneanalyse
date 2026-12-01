@@ -1,0 +1,69 @@
+import type { F200Report, Phase } from './analysis';
+
+/** Et nøkkelfunn: en setning om hva som skjedde, hva det kostet, og hvor i bolken det skjedde. */
+export interface Finding {
+  id: string;
+  /** F200-en funnet gjelder. */
+  report: F200Report;
+  kind: 'loss' | 'good';
+  phase: Phase['key'] | null;
+  phaseLabel: string | null;
+  /** Hele setningen som vises. */
+  text: string;
+  /** Tid tapt (s), om den finnes. */
+  lossS: number | null;
+  /** Fasen i bolkens tid, og øyeblikket det skjer (avspillingen starter to sekunder før). */
+  t0: number;
+  t1: number;
+  at: number;
+  /** Utfyllende forklaring (fasens tekst). */
+  detail: string;
+}
+
+/** Øyeblikket i fasen funnet handler om. */
+function momentOf(p: Phase): number {
+  if (p.key === 'speed') return p.t1; // der opptrappingen startet
+  if (p.key === 'sprint') return p.t0;
+  return (p.t0 + p.t1) / 2;
+}
+
+const s2 = (x: number) => x.toFixed(2).replace('.', ',');
+
+/**
+ * De største tidstapene på tvers av alle F200 (maks tre), og det som var best utført.
+ * Tapene kommer fra fasene: hvor mye raskere 200m kunne vært gitt det du hadde ved starten av fasen, mot ved slutten.
+ */
+export function keyFindings(reports: F200Report[], bestId: string | null, max = 3): Finding[] {
+  const losses: Finding[] = [];
+  for (const r of reports) {
+    for (const p of r.phases) {
+      const l = p.lossS ?? 0;
+      if (l <= 0.04 || !p.short) continue;
+      losses.push({
+        id: `${r.segment.id}:${p.key}`, report: r, kind: 'loss', phase: p.key, phaseLabel: p.label,
+        text: `${p.short}. Det kostet ca ${s2(l)} s.`, lossS: l, t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text,
+      });
+    }
+  }
+  losses.sort((a, b) => (b.lossS ?? 0) - (a.lossS ?? 0));
+  const out = losses.slice(0, max);
+  // Er det færre enn tre tidstap: ta med for mye kraft for å komme opp i banen (uten tidstap å vise)
+  if (out.length < max) {
+    for (const r of reports) {
+      const p = r.phases.find((x) => x.key === 'height' && x.short);
+      if (p && out.length < max) out.push({ id: `${r.segment.id}:height`, report: r, kind: 'loss', phase: 'height', phaseLabel: p.label, text: `${p.short}.`, lossS: null, t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text });
+    }
+  }
+  const best = reports.find((r) => r.segment.id === bestId) ?? (reports.length === 1 ? reports[0] : null);
+  if (best?.ideal) {
+    const p4 = best.phases.find((x) => x.key === 'hold');
+    const gap = best.ideal.gainS;
+    out.push({
+      id: `${best.segment.id}:best`, report: best, kind: 'good', phase: null, phaseLabel: null,
+      text: gap <= 0.04 ? 'Utført helt i tråd med din ideelle F200.' : `Bare ${s2(gap)} s fra din ideelle F200 med samme energi.`,
+      lossS: null, t0: p4?.t0 ?? best.t0, t1: p4?.t1 ?? best.t1, at: p4?.t0 ?? best.t0,
+      detail: best.idealPlan ? `Din ideelle F200 med samme energi ville ${best.idealPlan}, og du var nær den planen.` : '',
+    });
+  }
+  return out;
+}

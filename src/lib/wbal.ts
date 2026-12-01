@@ -1,7 +1,7 @@
 import type { RideSample, Series } from './types';
 
 /**
- * Anaerob reserve (W′, "batteriet") gjennom økta, Skibas differensialmodell (Skiba mfl. 2015):
+ * Anaerob reserve (W′, "batteriet") gjennom treningen, Skibas differensialmodell (Skiba mfl. 2015):
  * - Over terskel (CP): tappes med (P − CP) per sekund.
  * - Under terskel: lades med (W′0 − W′bal) · (CP − P) / W′0 per sekund, altså raskere jo tommere og jo roligere.
  * CP settes lik terskelwatt (FTP). W′0 er batteriets størrelse (J).
@@ -22,7 +22,7 @@ export function wbal(samples: RideSample[], cp: number, w0: number): number[] {
   return out;
 }
 
-/** Minste batteri (J) som ikke går tomt i økta: et nedre anslag for W′. */
+/** Minste batteri (J) som ikke går tomt i treningen: et nedre anslag for W′. */
 export function minW0(samples: RideSample[], cp: number): number {
   let lo = 1000, hi = 80000;
   if (Math.min(...wbal(samples, cp, hi)) < 0) return hi;

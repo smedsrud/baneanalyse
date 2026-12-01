@@ -90,7 +90,7 @@ export const CAD_OPT_DEFAULT = 125;
 export const PHYS = { rho: 1.18, crr: 0.004, eta: 0.98, g: 9.81, rot: 1.03, tauF: 20 };
 
 /**
- * Tilpasser sprintmodellen til rytterens beste wattsnitt i økta (1–15 s):
+ * Tilpasser sprintmodellen til rytterens beste wattsnitt i treningen (1–15 s):
  * snitt over d s med full innsats = CP + A · τf/d · (1 − e^(−d/τf)), A = Pmax − CP.
  * mmp[d] = beste snitt over d sekunder. Gir Pmax og τf som aldri lover mer enn rytteren har vist.
  */

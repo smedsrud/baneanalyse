@@ -19,7 +19,7 @@ export function parseRideFit(buf: ArrayBuffer, name: string): Ride {
     power: num(r.power),
   }));
 
-  // Siste lap-melding er avslutningen av økta, ikke et trykk.
+  // Siste lap-melding er avslutningen av treningen, ikke et trykk.
   const lapMsgs: any[] = messages.lapMesgs ?? [];
   const lapPresses = lapMsgs
     .slice(0, -1)

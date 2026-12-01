@@ -1,5 +1,5 @@
 /**
- * Fargeskala for watt: én fargetone fra lys (lav watt) til mørk rød (toppwatt i økta).
+ * Fargeskala for watt: én fargetone fra lys (lav watt) til mørk rød (toppwatt i treningen).
  * Samme skala i 2D og 3D, og i forklaringen under banen.
  */
 const STOPS: [number, [number, number, number]][] = [
@@ -34,7 +34,9 @@ export const wattGradient = `linear-gradient(90deg, ${STOPS.map(([t, c]) => `rgb
 export interface TrailPoint { m: number; lat: number; w: number | null }
 export interface PowerMarks {
   /** Beste 5 s og 10 s (meter etter start/mål, fra og til), og toppwatt. */
-  best5: { m0: number; m1: number; w: number } | null;
-  best10: { m0: number; m1: number; w: number } | null;
+  best5: { m0: number; m1: number; w: number; t0: number; t1: number } | null;
+  best10: { m0: number; m1: number; w: number; t0: number; t1: number } | null;
   peak: { m: number; w: number } | null;
+  /** Et nøkkelfunn som vises i banen (meter etter start/mål og bolkens tid). */
+  focus?: { m0: number; m1: number; t0: number; t1: number; good: boolean } | null;
 }

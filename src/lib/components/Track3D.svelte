@@ -7,8 +7,13 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, cadence = null, hr = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false }: {
+  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, minimal = false }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
+    /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen på skjermen sendes til onpin. */
+    pin?: number | null;
+    onpin?: (p: { x: number; y: number } | null) => void;
+    /** Bare banen: skjul kameraknappene. */
+    minimal?: boolean;
     /** Spor bak rytteren, farget etter watt. */
     trail?: TrailPoint[];
     /** Beste 5 s og 10 s og toppwatt for en F200. */
@@ -19,6 +24,15 @@
     /** Kadens (rpm) og puls (bpm) nå, til HUD-en i rytterkameraet. */
     cadence?: number | null;
     hr?: number | null;
+    /** Tidspunkt i bolken (for blinking i beste 5 s og 10 s). */
+    time?: number;
+    /** F200: tid gjennom 200m (s) og tid tapt mot ideell innsats (s), vist på gulvet. */
+    timer?: number | null;
+    /** 200m er ferdig: vis sluttiden med tusendeler. */
+    timerDone?: boolean;
+    delta?: number | null;
+    /** Spøkelsesrytteren (din ideelle F200): meter etter start/mål og høyde i banen. */
+    ghost?: { meters: number; lateral: number } | null;
   } = $props();
 
   let host: HTMLDivElement;
@@ -34,11 +48,14 @@
   let curActive = true;
   let curLateral = 0;
   $effect(() => { curMeters = meters; curActive = active; curLateral = lateral; });
-  let curWatt: number | null = null;
-  $effect(() => { curWatt = watt; });
+  let curWatt: number | null = null, curTime = 0, curTimer: number | null = null, curDelta: number | null = null;
+  let curGhost: { meters: number; lateral: number } | null = null, curDone = false;
+  $effect(() => { curWatt = watt; curTime = time; curTimer = timer; curDelta = delta; curGhost = ghost; curDone = timerDone; });
   let curTrail: TrailPoint[] = [], curMarks: PowerMarks | null = null, curMax = 1000, trailDirty = true, marksDirty = true;
   $effect(() => { curTrail = trail; curMax = wattMax; trailDirty = true; });
   $effect(() => { curMarks = marks; marksDirty = true; });
+  let curPin: number | null = null, curOnPin: typeof onpin = undefined, lastPin = '';
+  $effect(() => { curPin = pin; curOnPin = onpin; lastPin = ''; });
 
   let resetView = () => {};
 
@@ -93,21 +110,23 @@
     line((d) => tg.blue(d), 0.14, col('--track-blue', '#1d5fd1'));
 
     // Tverrstreker (meter etter start/mål)
-    const cross = (m: number, w: number, c: THREE.Color, s0 = -tg.p.inner, s1?: (d: number) => number) => {
+    // Tverrstreker går fra svart strek til vantet, ikke over côte d'azur
+    const cross = (m: number, w: number, c: THREE.Color, s0 = 0, s1?: (d: number) => number) => {
       const d = tg.dFromMeters(m);
       scene.add(new THREE.Mesh(
-        patch((dd, u) => tg.point(dd, s0 + u * ((s1 ?? tg.width.bind(tg))(dd) - s0), 0.03), d - w / 2, d + w / 2, 1, 8),
+        patch((dd, u) => tg.point(dd, s0 + u * ((s1 ?? tg.width.bind(tg))(dd) - s0), 0.04), d - w / 2, d + w / 2, 1, 16),
         mat(c),
       ));
     };
-    cross(0, 0.35, col('--track-white', '#ffffff'));
+    // Start/mål: 72 cm bred hvit strek fra svart strek til vantet, med svart midtfelt
+    cross(0, 0.72, col('--track-white', '#ffffff'));
     for (const m of config.pursuit) cross(m, 0.08, col('--track-red', '#d22b2b'));
     cross(100, 0.08, col('--track-line', '#111111'));
     // Svart midtfelt i start/mål-streken
     {
       const d = tg.dFromMeters(0);
       scene.add(new THREE.Mesh(
-        patch((dd, u) => tg.point(dd, -tg.p.inner + u * (tg.width(dd) + tg.p.inner), 0.035), d - 0.05, d + 0.05, 1, 8),
+        patch((dd, u) => tg.point(dd, u * tg.width(dd), 0.05), d - 0.04, d + 0.04, 1, 16),
         mat(col('--track-line', '#111111')),
       ));
     }
@@ -130,32 +149,77 @@
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0.005, 0);
     scene.add(floor);
-    let drawnWatt: string | null = null, drawnBar = -1;
+    let drawnKey = '', floorFlipped = false;
+    const font = (px: number, w = 800) => `italic ${w} ${px}px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif`;
     const drawFloor = () => {
       const txt = curWatt === null ? '–' : String(Math.round(curWatt));
       const bar = curWatt === null ? 0 : Math.round(Math.max(0, Math.min(1, curWatt / curMax)) * 100);
-      if (txt === drawnWatt && bar === drawnBar) return;
-      drawnWatt = txt; drawnBar = bar;
+      const key = `${txt}|${bar}`;
+      if (key === drawnKey) return;
+      drawnKey = key;
       const W = floorCanvas.width, H = floorCanvas.height;
       fctx.clearRect(0, 0, W, H);
       fctx.fillStyle = inkCss;
       fctx.globalAlpha = 0.82;
       fctx.textAlign = 'center';
       fctx.textBaseline = 'alphabetic';
-      fctx.font = "italic 800 290px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif";
+      const bw = 760, x0 = (W - bw) / 2;
+      const stripes = (y: number, h: number) => {
+        fctx.globalAlpha = 0.18; fctx.fillStyle = inkCss; fctx.fillRect(x0, y, bw, h);
+        fctx.globalAlpha = 0.9;
+        stripeCss.forEach((c, i) => { fctx.fillStyle = c; fctx.fillRect(x0, y + (i * h) / 3, (bw * bar) / 100, h / 3); });
+        fctx.globalAlpha = 0.82; fctx.fillStyle = inkCss;
+      };
+      fctx.font = font(290);
       fctx.fillText(txt, W / 2, 300);
-      fctx.font = "italic 700 64px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif";
+      stripes(336, 54);
+      fctx.font = font(64, 700);
       fctx.letterSpacing = '18px';
       fctx.fillText('WATT', W / 2 + 9, 470);
       fctx.letterSpacing = '0px';
-      // Tre striper (som logoen), lengde etter watt i forhold til øktas høyeste
-      const bw = 760, x0 = (W - bw) / 2;
-      fctx.globalAlpha = 0.18;
-      fctx.fillRect(x0, 336, bw, 54);
-      fctx.globalAlpha = 0.9;
-      stripeCss.forEach((c, i) => { fctx.fillStyle = c; fctx.fillRect(x0, 336 + i * 18, (bw * bar) / 100, 18); });
       fctx.globalAlpha = 1;
       floorTex.needsUpdate = true;
+    };
+
+    // F200-tid og tapt tid malt i sikkerhetssonen på langsiden nærmest kameraet
+    const zoneCanvas = document.createElement('canvas');
+    zoneCanvas.width = 1024; zoneCanvas.height = 160;
+    const zctx = zoneCanvas.getContext('2d')!;
+    const zoneTex = new THREE.CanvasTexture(zoneCanvas);
+    zoneTex.colorSpace = THREE.SRGBColorSpace;
+    zoneTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const zoneMid = tg.p.inner + 0.6 + 2; // midt i sikkerhetssonen, m innenfor svart
+    const zone = new THREE.Mesh(
+      new THREE.PlaneGeometry(22, 22 * (160 / 1024)),
+      new THREE.MeshStandardMaterial({ map: zoneTex, transparent: true, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+    );
+    zone.visible = false;
+    scene.add(zone);
+    let zoneKey = '';
+    const drawZone = () => {
+      if (curTimer === null || follow) { zone.visible = false; zoneKey = ''; return; }
+      // Hundredeler mens det går, tusendeler (som tidtakingen) når 200m er ferdig
+      const tm = curTimer.toFixed(curDone ? 3 : 2);
+      const dl = curDelta === null ? '' : `${curDelta >= 0 ? '+' : '−'}${Math.abs(curDelta).toFixed(2)}`;
+      const key = `${tm}|${dl}`;
+      zone.visible = true;
+      if (key === zoneKey) return;
+      zoneKey = key;
+      const W = zoneCanvas.width, H = zoneCanvas.height;
+      zctx.clearRect(0, 0, W, H);
+      zctx.font = font(124);
+      zctx.textBaseline = 'middle';
+      zctx.globalAlpha = 0.9;
+      zctx.fillStyle = inkCss;
+      zctx.textAlign = dl ? 'right' : 'center';
+      zctx.fillText(tm, dl ? W / 2 - 30 : W / 2, H / 2 + 6);
+      if (dl) {
+        zctx.textAlign = 'left';
+        zctx.fillStyle = curDelta! > 0.005 ? (css.getPropertyValue('--brand-red').trim() || '#f2333a') : inkCss;
+        zctx.fillText(dl, W / 2 + 30, H / 2 + 6);
+      }
+      zctx.globalAlpha = 1;
+      zoneTex.needsUpdate = true;
     };
 
     // Spor (farget etter watt) og F200-merker, bygges på nytt når dataene endres
@@ -179,7 +243,7 @@
     const clear = (grp: THREE.Group) => {
       for (const o of [...grp.children]) {
         grp.remove(o);
-        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+        if (o instanceof THREE.Mesh) { o.geometry.dispose(); const mt = o.material as THREE.MeshBasicMaterial; mt.map?.dispose(); mt.dispose(); }
       }
     };
     const trailGroup = new THREE.Group(), marksGroup = new THREE.Group();
@@ -194,17 +258,116 @@
       const n = Math.max(2, Math.ceil(Math.abs(m1 - m0) / 1));
       return Array.from({ length: n + 1 }, (_, i) => ({ d: tg.dFromMeters(m0 + ((m1 - m0) * i) / n), s }));
     };
+    /** Flate på banedekket mellom d0 og d1 og fra s0(d) til s1(d), med uv (u langs banen, v på tvers). */
+    const surface = (d0: number, d1: number, s0: (d: number) => number, s1: (d: number) => number, lift: number, nd: number, ns = 2, flipU = false, flipV = false) => {
+      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      for (let i = 0; i <= nd; i++) {
+        const d = d0 + ((d1 - d0) * i) / nd;
+        for (let j = 0; j <= ns; j++) {
+          const sv = s0(d) + ((s1(d) - s0(d)) * j) / ns;
+          const q = tg.point(d, sv, lift);
+          pos.push(q.x, q.y, q.z);
+          uv.push(flipU ? 1 - i / nd : i / nd, flipV ? 1 - j / ns : j / ns);
+        }
+      }
+      const row = ns + 1;
+      for (let i = 0; i < nd; i++) for (let j = 0; j < ns; j++) { const a = i * row + j, b = a + row; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      return g;
+    };
+    const canvasTex = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      draw(cv.getContext('2d')!);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return t;
+    };
+    const flat = (map: THREE.Texture | null, color?: THREE.Color, opacity = 1) =>
+      new THREE.MeshBasicMaterial({ map, color: color ?? 0xffffff, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+    const yellow = css.getPropertyValue('--brand-yellow').trim() || '#f7c22b';
+    const red = css.getPropertyValue('--brand-red').trim() || '#f2333a';
+    /** Skravering: diagonale striper som gjentas langs flaten (én stripe per ca 0,5 m). */
+    const hatchTex = (color: string) => {
+      const t = canvasTex(64, 64, (c) => {
+        c.strokeStyle = color; c.lineWidth = 13; c.lineCap = 'square';
+        for (let k = -64; k <= 128; k += 32) { c.beginPath(); c.moveTo(k, 64); c.lineTo(k + 64, 0); c.stroke(); }
+      });
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    };
+    /** Tekst malt på banen. */
+    const labelTex = (text: string, left = false) => canvasTex(512, 128, (c) => {
+      c.font = "italic 800 84px system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif";
+      c.textAlign = left ? 'left' : 'center'; c.textBaseline = 'middle';
+      const x = left ? 14 : 256;
+      c.lineWidth = 10; c.strokeStyle = 'rgba(0,0,0,0.75)'; c.strokeText(text, x, 68);
+      c.fillStyle = '#ffffff'; c.fillText(text, x, 68);
+    });
+    /** Lyn for toppwatt. */
+    const boltTex = () => canvasTex(256, 256, (c) => {
+      c.beginPath();
+      c.moveTo(150, 8); c.lineTo(52, 140); c.lineTo(118, 140); c.lineTo(92, 248); c.lineTo(206, 100); c.lineTo(138, 100); c.lineTo(176, 8); c.closePath();
+      c.lineJoin = 'round'; c.lineWidth = 12; c.strokeStyle = '#111'; c.stroke();
+      c.fillStyle = yellow; c.fill();
+    });
+    const lo = (d: number) => 0.18, hi = (d: number) => tg.blue(d) - 0.15;
+    /** Tekst over blå strek ved meter m, rad 0 eller 1 (så to tekster ikke dekker hverandre). */
+    const label = (m: number, text: string, row: number) => {
+      const d = tg.dFromMeters(m), len = 6.4;
+      const a = (dd: number) => tg.blue(dd) + 0.2 + row * 1.3, b = (dd: number) => a(dd) + 1.25;
+      // Teksten snus så den leses rett vei fra kameraet: står kameraet utenfor denne delen av banen, roteres den 180°
+      const fr = tg.frame(d - len / 2), toCam = { x: camera.position.x - fr.x, z: camera.position.z - fr.z };
+      const outside = fr.nx * toCam.x + fr.nz * toCam.z > 0;
+      marksGroup.add(new THREE.Mesh(surface(d - len, d, a, b, 0.07, 8, 1, !outside, outside), flat(labelTex(text))));
+    };
+    /** Materialene for 5 s og 10 s, så de kan blinke når syklisten er i dem. */
+    let mat5: THREE.MeshBasicMaterial | null = null, mat10: THREE.MeshBasicMaterial | null = null, matF: THREE.MeshBasicMaterial | null = null;
     const rebuildMarks = () => {
       clear(marksGroup);
+      mat5 = mat10 = matF = null;
       const m = curMarks;
       if (!m) return;
-      if (m.best5) marksGroup.add(ribbon(along(m.best5.m0, m.best5.m1, -0.45), 0.3, col('--marker-5', '#6a4ce2'), 0.05));
-      if (m.best10) marksGroup.add(ribbon(along(m.best10.m0, m.best10.m1, 0.95), 0.3, col('--marker-10', '#00b894'), 0.05));
+      // Nøkkelfunn: hele dekket over blå strek, lyser når syklisten er der
+      if (m.focus) {
+        const d0 = tg.dFromMeters(m.focus.m0), d1 = tg.dFromMeters(m.focus.m1);
+        matF = flat(null, new THREE.Color(m.focus.good ? yellow : '#ffffff'), 0.45);
+        marksGroup.add(new THREE.Mesh(surface(d0, d1, (dd) => tg.blue(dd) + 0.1, (dd) => tg.width(dd) - 0.15, 0.045, Math.max(4, Math.ceil(d1 - d0))), matF));
+      }
+      // Beste 5 s: rød, gjennomsiktig flate over sprinterfeltet (svart til blå)
+      if (m.best5) {
+        const d0 = tg.dFromMeters(m.best5.m0), d1 = tg.dFromMeters(m.best5.m1);
+        mat5 = flat(null, new THREE.Color(red), 0.38);
+        marksGroup.add(new THREE.Mesh(surface(d0, d1, lo, hi, 0.05, Math.max(4, Math.ceil(d1 - d0))), mat5));
+        label(m.best5.m0 + 6.4, `5 s · ${Math.round(m.best5.w)} W`, 1);
+      }
+      // Beste 10 s: gul skravering over det samme feltet
+      if (m.best10) {
+        const d0 = tg.dFromMeters(m.best10.m0), d1 = tg.dFromMeters(m.best10.m1);
+        const t = hatchTex(yellow);
+        t.repeat.set(Math.max(1, (d1 - d0) / 0.9), 3);
+        mat10 = flat(t);
+        marksGroup.add(new THREE.Mesh(surface(d0, d1, lo, hi, 0.06, Math.max(4, Math.ceil(d1 - d0))), mat10));
+        label(m.best10.m0 + 6.4, `10 s · ${Math.round(m.best10.w)} W`, 0);
+      }
+      // Toppwatt: lyn malt i banen, med watt over blå strek
       if (m.peak) {
         const d = tg.dFromMeters(m.peak.m);
-        const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), new THREE.MeshStandardMaterial({ color: col('--marker-star', '#191919'), emissive: col('--marker-star', '#191919'), emissiveIntensity: 0.3 }));
-        st.position.copy(tg.point(d, 0, 0.7));
-        marksGroup.add(st);
+        // Over blå strek, så det synes
+        marksGroup.add(new THREE.Mesh(surface(d - 1.6, d + 1.6, (dd) => tg.blue(dd) + 0.2, (dd) => tg.blue(dd) + 2.6, 0.08, 4, 2, true), flat(boltTex())));
+        // Toppwatt rett ved siden av lynet, like høyt som lynet og større enn de andre tekstene
+        {
+          const a0 = d + 1.1, len = 8.5;
+          const fr = tg.frame(a0 + len / 2), toCam = { x: camera.position.x - fr.x, z: camera.position.z - fr.z };
+          const outside = fr.nx * toCam.x + fr.nz * toCam.z > 0;
+          const sa = (dd: number) => tg.blue(dd) + 0.3, sb = (dd: number) => tg.blue(dd) + 2.4;
+          // Lynet ligger på den siden av teksten som leses først
+          const span: [number, number] = outside ? [a0, a0 + len] : [d - 1.1 - len, d - 1.1];
+          marksGroup.add(new THREE.Mesh(surface(span[0], span[1], sa, sb, 0.07, 8, 1, !outside, outside), flat(labelTex(`${Math.round(m.peak.w)} W`, true))));
+        }
       }
     };
 
@@ -255,6 +418,13 @@
     rider.add(helmet);
     rider.scale.setScalar(RIDER_SCALE);
     scene.add(rider);
+    // Spøkelsesrytteren: samme figur, kremhvit og halvgjennomsiktig
+    const cream = new THREE.Color(css.getPropertyValue('--brand-cream').trim() || '#efe5d3');
+    const ghostMat = new THREE.MeshStandardMaterial({ color: cream, emissive: cream, emissiveIntensity: 0.35, transparent: true, opacity: 0.5, depthWrite: false });
+    const ghostRider = rider.clone(true);
+    ghostRider.traverse((o) => { if (o instanceof THREE.Mesh) o.material = ghostMat; });
+    ghostRider.visible = false;
+    scene.add(ghostRider);
     const riderMats = [riderMat as THREE.MeshStandardMaterial];
 
     // Kamera
@@ -266,8 +436,9 @@
     controls.maxDistance = 250;
     resetView = () => {
       follow = false;
-      // Høy skjerm (portrett): se banen fra langsiden, litt på skrå, så langsidene går oppover og banen fyller høyden
-      if (camera.aspect < 0.9) camera.position.set(80, 62, 0);
+      marksDirty = true; // teksten på banen snus etter kameraets nye plass
+      // Mobil på høykant: din valgte vinkel
+      if (camera.aspect < 0.9) { camera.position.set(54.5, 76.1, 77.9); controls.target.set(2.6, 0.9, -2.5); controls.update(); return; }
       // Bred og lav skjerm (telefon liggende): nærmere, banen er bred nok til å fylle bredden
       else if (fill && camera.aspect > 1.4 && host.clientHeight < 500) camera.position.set(0, 42, 54);
       // Desktop og nettbrett: din valgte vinkel (fra hjørnet), flyttet litt så banen ligger litt til venstre i bildet
@@ -286,7 +457,6 @@
       // Snudd telefon: start oversikten på nytt i riktig retning
       if (fill && wasKind !== kind(camera.aspect) && !follow) resetView();
       // Wattallet ligger langs langsidene og fyller infield, også når banen står på høykant
-      floor.rotation.set(-Math.PI / 2, 0, 0);
       floor.scale.setScalar(camera.aspect < 0.9 ? 1.15 : 1);
     };
     const ro = new ResizeObserver(resize);
@@ -301,6 +471,19 @@
       if (trailDirty) { rebuildTrail(); trailDirty = false; }
       if (marksDirty) { rebuildMarks(); marksDirty = false; }
       drawFloor();
+      // Alt på gulvet leses fra kameraets side: står kameraet på motsatt side av banen (bak), snus det 180°
+      const camSide = camera.position.z - controls.target.z;
+      if (!floorFlipped && camSide < -3) { floorFlipped = true; marksDirty = true; }
+      else if (floorFlipped && camSide > 3) { floorFlipped = false; marksDirty = true; }
+      floor.rotation.set(-Math.PI / 2, 0, floorFlipped ? Math.PI : 0);
+      drawZone();
+      zone.rotation.set(-Math.PI / 2, 0, floorFlipped ? Math.PI : 0);
+      zone.position.set(0, 0.01, (floorFlipped ? -1 : 1) * (tg.R - zoneMid));
+      // Blink i beste 5 s og 10 s mens syklisten kjører dem
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 110);
+      if (matF) { const on = curMarks?.focus && curTime >= curMarks.focus.t0 && curTime <= curMarks.focus.t1; matF.opacity = on ? 0.3 + 0.55 * pulse : 0.4; }
+      if (mat5) { const on = curMarks?.best5 && curTime >= curMarks.best5.t0 && curTime <= curMarks.best5.t1; mat5.opacity = on ? 0.25 + 0.5 * pulse : 0.38; }
+      if (mat10) { const on = curMarks?.best10 && curTime >= curMarks.best10.t0 && curTime <= curMarks.best10.t1; mat10.opacity = on ? 0.35 + 0.65 * pulse : 1; }
       const d = tg.dFromMeters(curMeters);
       const t = tg.tangent(d), n = tg.surfaceNormal(d);
       const side = new THREE.Vector3().crossVectors(t, n).normalize();
@@ -310,6 +493,14 @@
       const s = curLateral < 0 ? off : Math.max(0.25, off);
       rider.position.copy(tg.point(d, s));
       for (const m of riderMats) m.color.copy(curActive ? riderColor : new THREE.Color('#999999'));
+      if (curGhost) {
+        const gd = tg.dFromMeters(curGhost.meters);
+        const gt = tg.tangent(gd), gn = tg.surfaceNormal(gd);
+        basis.makeBasis(gt, gn, new THREE.Vector3().crossVectors(gt, gn).normalize());
+        ghostRider.quaternion.setFromRotationMatrix(basis);
+        ghostRider.position.copy(tg.point(gd, Math.max(0.25, lateralToOffset(curGhost.lateral, tg.blue(gd), tg.width(gd)))));
+        ghostRider.visible = true;
+      } else ghostRider.visible = false;
 
       floor.visible = !follow;
       if (follow) {
@@ -338,6 +529,17 @@
         camText = `x ${f(c.x)} y ${f(c.y)} z ${f(c.z)} · mål ${f(t.x)} ${f(t.y)} ${f(t.z)}`;
       }
       renderer.render(scene, camera);
+      // Hvor stedet i banen havner på skjermen (på dekket litt over blå strek)
+      if (curOnPin) {
+        let out: { x: number; y: number } | null = null;
+        if (curPin !== null) {
+          const pd = tg.dFromMeters(curPin);
+          const v = tg.point(pd, tg.blue(pd) + 0.8, 0.1).project(camera);
+          if (v.z < 1 && Math.abs(v.x) < 4 && Math.abs(v.y) < 4) out = { x: ((v.x + 1) / 2) * host.clientWidth, y: ((1 - v.y) / 2) * host.clientHeight };
+        }
+        const key = out ? `${Math.round(out.x)},${Math.round(out.y)}` : '-';
+        if (key !== lastPin) { lastPin = key; curOnPin(out); }
+      }
 
     };
     loop();
@@ -361,18 +563,27 @@
 
 <div class="wrap" class:fill>
   <div class="canvas" bind:this={host}></div>
-  {#if showCam}<div class="camtxt">{camText}</div>{/if}
+  {#if showCam && !minimal}<div class="camtxt" class:low={fill}>{camText}</div>{/if}
   {#if follow}
-    <!-- HUD i rytterkameraet: watt stort foran rytteren, kadens og puls mindre under -->
-    <div class="hud" aria-live="off">
-      <div class="hw"><b>{watt === null ? '–' : Math.round(watt)}</b><span>W</span></div>
-      <div class="hsub">
-        <div><b>{cadence === null ? '–' : Math.round(cadence)}</b><span>rpm</span></div>
-        <div><b>{hr === null ? '–' : Math.round(hr)}</b><span>bpm</span></div>
+    <!-- Visir med HUD: toning, mørke kanter, refleks, og tallene projisert svakt buet på glasset -->
+    <div class="visor" aria-hidden="true"><i class="glare"></i><i class="edge"></i></div>
+    <div class="hudwrap" aria-live="off">
+      {#if timer !== null}
+        <div class="htop">
+          <b>{timer.toFixed(timerDone ? 3 : 2)}</b>
+          {#if delta !== null}<b class="hd" class:behind={delta > 0.005}>{delta >= 0 ? '+' : '−'}{Math.abs(delta).toFixed(2)}</b>{/if}
+        </div>
+      {/if}
+      <div class="hud">
+        <div class="hw"><b>{watt === null ? '–' : Math.round(watt)}</b><span>W</span></div>
+        <div class="hsub">
+          <div><b>{cadence === null ? '–' : Math.round(cadence)}</b><span>rpm</span></div>
+          <div><b>{hr === null ? '–' : Math.round(hr)}</b><span>bpm</span></div>
+        </div>
       </div>
     </div>
   {/if}
-  <div class="tools">
+  <div class="tools" class:left={fill} class:gone={minimal}>
     <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
     <button onclick={() => resetView()}>Oversikt</button>
   </div>
@@ -385,16 +596,36 @@
   .wrap.fill .canvas { border-radius: 0; }
   .canvas { width: 100%; border-radius: 8px; overflow: hidden; touch-action: none; }
   .canvas :global(canvas) { display: block; }
-  .hud { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%); z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 2px;
-    color: #fff; text-shadow: 0 2px 10px rgb(0 0 0 / 0.7), 0 0 2px rgb(0 0 0 / 0.8); font-variant-numeric: tabular-nums; }
-  .hud b { font-weight: 800; font-style: italic; letter-spacing: -0.01em; }
+  /* Visiret: svak toning, mørke avrundede kanter, kant øverst og en skrå refleks */
+  .visor { position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: 8px; overflow: hidden;
+    background:
+      radial-gradient(ellipse 85% 75% at 50% 58%, transparent 55%, rgb(0 0 0 / 0.55) 100%),
+      linear-gradient(180deg, rgb(40 70 90 / 0.18), rgb(20 30 40 / 0.08)); }
+  .visor .edge { position: absolute; left: -10%; right: -10%; top: -62%; height: 70%; border-radius: 0 0 50% 50%;
+    background: rgb(0 0 0 / 0.78); box-shadow: 0 6px 18px rgb(0 0 0 / 0.5), inset 0 -2px 0 rgb(255 255 255 / 0.12); }
+  .visor .glare { position: absolute; top: -20%; left: 18%; width: 22%; height: 140%; transform: rotate(24deg);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent); }
+  /* HUD projisert på visiret: svakt buet i perspektiv, med glød */
+  .hudwrap { position: absolute; inset: 0; z-index: 3; pointer-events: none; perspective: 700px; }
+  .hud, .htop { position: absolute; left: 50%; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    color: #e9fbff; text-shadow: 0 0 10px rgb(120 220 255 / 0.55), 0 0 2px rgb(0 0 0 / 0.8); font-variant-numeric: tabular-nums; opacity: 0.92; }
+  .hud { bottom: 14%; transform: translateX(-50%) rotateX(14deg); }
+  .htop { top: 13%; flex-direction: row; gap: 18px; align-items: baseline; transform: translateX(-50%) rotateX(-12deg); }
+  .hud b, .htop b { font-weight: 800; font-style: italic; letter-spacing: -0.01em; }
   .hud span { font-size: 12px; font-weight: 600; opacity: 0.85; margin-left: 3px; }
   .hw b { font-size: clamp(44px, 12vmin, 88px); line-height: 1; }
   .hw span { font-size: 16px; }
   .hsub { display: flex; gap: 18px; }
   .hsub b { font-size: clamp(20px, 5vmin, 34px); }
+  .htop b { font-size: clamp(22px, 6vmin, 40px); }
+  .htop .hd { font-size: clamp(18px, 4.6vmin, 30px); }
+  .htop .hd.behind { color: #ff8a8a; text-shadow: 0 0 10px rgb(255 80 80 / 0.55), 0 0 2px rgb(0 0 0 / 0.8); }
   .camtxt { position: absolute; left: 10px; top: 48px; z-index: 3; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.7); color: #fff; font: 11px ui-monospace, monospace; user-select: all; white-space: nowrap; }
-  .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
+  .tools { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; gap: 6px; }
+  /* I avspilleren: under 2D/3D oppe til venstre, så panelet aldri dekker dem */
+  .tools.gone { display: none; }
+  .tools.left { right: auto; left: 10px; top: 46px; }
+  .camtxt.low { top: 84px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
 </style>

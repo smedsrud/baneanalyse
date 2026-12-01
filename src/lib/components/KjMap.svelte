@@ -56,6 +56,12 @@
   /** Én strek per hel runde: snittet for runden, klippet til grafens bredde. */
   const laneCur = $derived((lane ?? []).filter((q) => q.x1 < X_MAX && q.x0 > X_MIN).map((q) => ({ ...q, a: Math.min(X_MAX, q.x0), b: Math.max(X_MIN, q.x1) })));
   const hasLane = $derived(laneCur.length > 0);
+  /** Fra der grafen starter til første passering på start/mål: rullestart uten rundetid, så høyden kan ikke regnes. */
+  const noLane = $derived.by(() => {
+    if (!hasLane) return null;
+    const first = Math.max(...laneCur.map((q) => q.a));
+    return first < X_MAX - 5 ? { a: X_MAX, b: first } : null;
+  });
   const l0 = 258, l1 = 318;
   const yl = (m: number) => l1 - (Math.min(FENCE_M, Math.max(0, m)) / FENCE_M) * (l1 - l0);
   const axisY = $derived(hasLane ? l1 : y1);
@@ -121,6 +127,10 @@
         <text x={padL - 6} y={yl(0) + 3} class="tick" text-anchor="end">svart</text>
         <text x={padL - 6} y={yl(BLUE_M) + 3} class="tick" text-anchor="end">blå</text>
         <text x={padL - 6} y={yl(FENCE_M) + 3} class="tick" text-anchor="end">vant</text>
+        {#if noLane}
+          <rect x={xs(noLane.a)} y={l0} width={xs(noLane.b) - xs(noLane.a)} height={l1 - l0} class="nolane" />
+          <text x={(xs(noLane.a) + xs(noLane.b)) / 2} y={(l0 + l1) / 2 + 3} class="nolanet" text-anchor="middle">{xs(noLane.b) - xs(noLane.a) > 150 ? 'Rullestart fra sikkerhetssonen: høyde ikke målt' : 'Høyde ikke målt'}</text>
+        {/if}
         {#each laneCur as q}
           <line x1={xs(q.a) + 1.5} x2={xs(q.b) - 1.5} y1={yl(q.m)} y2={yl(q.m)} class="lane" />
           {#if xs(q.b) - xs(q.a) > 44}<text x={(xs(q.a) + xs(q.b)) / 2} y={yl(q.m) - 5} class="lanev" text-anchor="middle">{q.m.toFixed(1)} m</text>{/if}
@@ -181,6 +191,8 @@
   .lblue { stroke: var(--track-blue); stroke-width: 1; opacity: 0.8; }
   .lfence { stroke: var(--grid-strong); stroke-width: 1; stroke-dasharray: 3 3; }
   .lane { stroke: var(--series-2); stroke-width: 3; stroke-linecap: round; }
+  .nolane { fill: color-mix(in srgb, var(--text-secondary) 10%, transparent); }
+  .nolanet { font-size: 10px; font-style: italic; fill: var(--text-secondary); }
   .lanev { font-size: 10px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .sw.lapc { width: 0; height: 12px; border-top: 0; border-left: 1px solid var(--grid-strong); }
   .sw.lanec { border-top: 3px solid var(--series-2); }

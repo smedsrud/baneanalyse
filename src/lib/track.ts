@@ -27,10 +27,17 @@ export function trackFromPursuit(length: number, straight: number, pursuitHome: 
 }
 
 /**
- * Asker: pursuit på 190 og 90 m. Langside 40 m midt rundt pursuit-linjen gir
- * sving 4 slutt ved 170 m og sving 1 start ved 10 m (målt: ca 165 og ca 10).
+ * Asker: se ASKER under (målt).
  */
-export const ASKER: TrackConfig = trackFromPursuit(200, 40, 190, 46.7);
+export const ASKER: TrackConfig = {
+  length: 200,
+  // Målt på banen (des. 2026): pursuit-linjene nøyaktig på 190 og 90 m (midt på langsidene), sving 1 starter ca 9 m etter
+  // start/mål. Det gir langsider på 38 m (svingene 62 m, radius ca 19,7 m langs svart) og sving 4 slutt på 171 m (målt ca 172–173).
+  straight: 38,
+  finishAt: 38 - 9,
+  pursuit: [190, 90],
+  bankingBend: 46.7,
+}
 
 export function radius(c: TrackConfig): number {
   return (c.length - 2 * c.straight) / (2 * Math.PI);
