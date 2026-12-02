@@ -34,3 +34,18 @@ export function parseRideFit(buf: ArrayBuffer, name: string): Ride {
   const ftp = num(messages.sessionMesgs?.[0]?.thresholdPower) ?? undefined;
   return { name, samples, lapPresses, speedSource: hasWheel ? 'wheel' : hasCadence ? 'cadence' : 'none', ftp };
 }
+
+/**
+ * Innetrening (Zwift, rulle): fila sier det selv, i økta (sport/undersport «virtual»/«indoor») eller i hvem som laget den.
+ * Filnavnet brukes ikke, det kan endres.
+ */
+export function isIndoorFit(buf: ArrayBuffer): boolean {
+  try {
+    const { messages } = new Decoder(Stream.fromArrayBuffer(buf)).read();
+    const ses = (messages as any).sessionMesgs?.[0] ?? {};
+    const fid = (messages as any).fileIdMesgs?.[0] ?? {};
+    const sub = String(ses.subSport ?? '').toLowerCase(), sport = String(ses.sport ?? '').toLowerCase();
+    const maker = String(fid.manufacturer ?? '').toLowerCase();
+    return /virtual|indoor|trainer|spin/.test(sub) || /virtual/.test(sport) || maker === 'zwift' || maker === 'wahoo_fitness' && /trainer/.test(sub);
+  } catch { return false; }
+}

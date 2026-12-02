@@ -3,6 +3,7 @@
  * Alt blir på denne enheten. Eksport/import er måten å ta backup eller flytte mellom nettlesere.
  */
 import type { TimingSession } from './types';
+import type { SessionSummary } from './profile';
 
 export interface StoredFile { name: string; kind: 'csv' | 'fit'; /** csv som tekst, fit som bytes */ data: string | ArrayBuffer; size: number }
 export interface StoredSession {
@@ -17,29 +18,38 @@ export interface StoredSession {
   timing: StoredFile;
   ride: StoredFile | null;
   created: number;
+  /** Sammendrag til profilen (kraftkurve, stillinger, F200), lagret når økta analyseres. */
+  summary?: SessionSummary;
 }
+/** Innetrening (Zwift eller rulle): bare fila fra sykkelcomputeren, brukes som referanse i profilen. */
+export interface IndoorSession { id: string; date: string; startMs: number; ride: StoredFile; summary: SessionSummary; created: number }
 export type SessionInfo = Omit<StoredSession, 'timing' | 'ride'> & { timing: Omit<StoredFile, 'data'>; ride: Omit<StoredFile, 'data'> | null };
 
 const DB = 'baneanalyse';
 const STORE = 'sessions';
+const INDOOR = 'indoor';
 let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   if (dbp) return dbp;
   dbp = new Promise((res, rej) => {
     if (typeof indexedDB === 'undefined') { rej(new Error('Nettleseren har ikke lokal lagring (IndexedDB).')); return; }
-    const rq = indexedDB.open(DB, 1);
-    rq.onupgradeneeded = () => { rq.result.createObjectStore(STORE, { keyPath: 'id' }); };
+    const rq = indexedDB.open(DB, 2);
+    rq.onupgradeneeded = () => {
+      const db = rq.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(INDOOR)) db.createObjectStore(INDOOR, { keyPath: 'id' });
+    };
     rq.onsuccess = () => res(rq.result);
     rq.onerror = () => rej(rq.error ?? new Error('Kunne ikke åpne lagringen.'));
   });
   dbp.catch(() => { dbp = null; });
   return dbp;
 }
-function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   return open().then((db) => new Promise<T>((res, rej) => {
-    const tx = db.transaction(STORE, mode);
-    const rq = f(tx.objectStore(STORE));
+    const tx = db.transaction(store, mode);
+    const rq = f(tx.objectStore(store));
     rq.onsuccess = () => res(rq.result);
     rq.onerror = () => rej(rq.error);
     tx.onabort = () => rej(tx.error ?? new Error('Lagringen ble avbrutt (kanskje full).'));
@@ -77,6 +87,30 @@ export async function saveSession(s: StoredSession): Promise<boolean> {
   return true;
 }
 export const getSession = (id: string) => run<StoredSession | undefined>('readonly', (st) => st.get(id));
+/** Lagrer sammendraget for profilen på økta. */
+export async function setSummary(id: string, summary: SessionSummary): Promise<void> {
+  const s = await getSession(id);
+  if (!s) return;
+  await run('readwrite', (st) => st.put({ ...s, summary }));
+}
+/** Innetreninger (referanse i profilen). */
+export async function saveIndoor(rec: IndoorSession): Promise<boolean> {
+  const had = await run('readonly', (st) => st.getKey(rec.id), INDOOR);
+  if (had !== undefined) return false;
+  await run('readwrite', (st) => st.put(rec), INDOOR);
+  return true;
+}
+export const listIndoor = () => run<IndoorSession[]>('readonly', (st) => st.getAll(), INDOOR);
+export const deleteIndoor = (id: string) => run('readwrite', (st) => st.delete(id), INDOOR);
+/** Alle økter med rådata (til å koble sykkelfiler på lagrede økter). */
+export const allSessions = () => run<StoredSession[]>('readonly', (st) => st.getAll());
+/** Legger sykkelfila til en lagret økt uten sykkeldata. Økta får ny id (innholdshash), den gamle fjernes. */
+export async function addRide(s: StoredSession, ride: StoredFile): Promise<StoredSession> {
+  const rec: StoredSession = { ...s, ride, id: await hashOf([s.timing.data, ride.data]) };
+  await run('readwrite', (st) => st.put(rec));
+  if (rec.id !== s.id) await run('readwrite', (st) => st.delete(s.id));
+  return rec;
+}
 export const deleteSession = (id: string) => run('readwrite', (st) => st.delete(id));
 
 /** Alle økter uten rådata i resultatet, nyeste først. */
@@ -121,6 +155,7 @@ export async function exportAll(): Promise<{ blob: Blob; count: number; name: st
   const json = JSON.stringify({
     app: 'baneanalyse', version: 1, exported: new Date().toISOString(),
     sessions: all.map((s) => ({ ...s, timing: fileToJson(s.timing), ride: s.ride ? fileToJson(s.ride) : null })),
+    indoor: (await listIndoor()).map((x) => ({ ...x, ride: fileToJson(x.ride) })),
     settings,
   });
   return { blob: new Blob([json], { type: 'application/json' }), count: all.length, name: `baneanalyse-backup-${localDate(Date.now())}.json` };
@@ -138,6 +173,9 @@ export async function importAll(file: File): Promise<ImportResult> {
       const rec: StoredSession = { ...s, timing: fileFromJson(s.timing), ride: s.ride ? fileFromJson(s.ride) : null };
       if (await saveSession(rec)) added++; else skipped++;
     } catch { skipped++; }
+  }
+  for (const x of Array.isArray(j.indoor) ? j.indoor : []) {
+    try { if (await saveIndoor({ ...x, ride: fileFromJson(x.ride) })) added++; else skipped++; } catch { skipped++; }
   }
   let settings = false;
   try {

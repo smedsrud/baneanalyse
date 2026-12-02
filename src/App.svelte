@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parseVinkCsv, parseVinkFit, isVinkFit } from './lib/parse/vinksite';
-  import { parseRideFit } from './lib/parse/fit';
+  import { parseRideFit, isIndoorFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
   import { buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
@@ -24,7 +24,9 @@
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
   import { readFiles, pair } from './lib/group';
-  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, type SessionInfo } from './lib/store';
+  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
+  import { ttNotes, type TT } from './lib/tt';
+  import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, DURATIONS, durLabel, type ProfileInput, type Stance } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
@@ -68,26 +70,28 @@
    */
   type Cat = 'f200' | 'intervaller' | 'annet' | 'egne';
   type Route =
-    | { name: 'home' } | { name: 'insight' } | { name: 'report' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
-    | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'play'; block: number }
+    | { name: 'home' } | { name: 'insight' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
+    | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
     | { name: 'mark'; id: string } | { name: 'edit'; id: string | null };
   function parseHash(h: string): Route {
     const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     if (p[0] === 'funnet') return { name: 'found' };
     if (p[0] === 'innsikt') return { name: 'insight' };
     if (p[0] === 'rapport') return { name: 'report' };
+    if (p[0] === 'profil') return { name: 'profile' };
     if (p[0] === 'innstillinger') return { name: 'settings' };
     if (p[0] === 'f200' && p[1]) return { name: 'f200', id: p[1] };
     if (p[0] === 'f200' || p[0] === 'intervaller' || p[0] === 'annet' || p[0] === 'egne') return { name: 'cat', cat: p[0] };
     if (p[0] === 'merket' && p[1]) return { name: 'mark', id: p[1] };
     if (p[0] === 'merk') return { name: 'edit', id: p[1] || null };
     if (p[0] === 'intervall' && p[1]) return { name: 'interval', id: p[1] };
+    if (p[0] === 'tempo' && p[1]) return { name: 'tt', id: p[1] };
     if (p[0] === 'spill') return { name: 'play', block: Number(p[1]) || 0 };
     return { name: 'home' };
   }
   let route = $state<Route>(typeof location !== 'undefined' ? parseHash(location.hash) : { name: 'home' });
   /** Skjermen som vises: uten data går alt til start. */
-  const screen = $derived<Route>(timing || route.name === 'settings' ? route : { name: 'home' });
+  const screen = $derived<Route>(timing || route.name === 'settings' || route.name === 'profile' ? route : { name: 'home' });
   const screenKey = $derived(screen.name + ('id' in screen ? screen.id ?? '' : 'block' in screen ? screen.block : 'cat' in screen ? screen.cat : ''));
   /** Rulleposisjon per skjerm, så tilbake havner der du var. */
   const scrollAt = new Map<string, number>();
@@ -116,9 +120,11 @@
     : screen.name === 'insight' ? '#/'
     : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
+    : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
     : screen.name === 'found' ? (hasOverview ? '#/innsikt' : '#/')
     : screen.name === 'f200' ? '#/f200'
     : screen.name === 'interval' ? '#/intervaller'
+    : screen.name === 'tt' ? (hasOverview ? '#/innsikt' : '#/funnet')
     : screen.name === 'mark' ? '#/egne'
     : screen.name === 'edit' ? (screen.id ? `#/merket/${encodeURIComponent(screen.id)}` : ownMarks.length ? '#/egne' : '#/funnet')
     : '#/funnet',
@@ -210,13 +216,13 @@
   const block = $derived(timing?.blocks[blockIdx] ?? null);
   const view = $derived(views[blockIdx] ?? null);
   const xAxis = $derived(xMode === 'dist' && view?.hasRide ? { xOf: distOf, tOf: timeOf } : {});
-  const detection = $derived(views.length ? detect(views, track.length, ftpSet ?? ride?.ftp) : null);
+  const detection = $derived.by(() => (views.length ? detect(views, track.length, ftpSet ?? ride?.ftp ?? cpFit?.cp, new Set(Object.entries(ttMarks).filter(([, v]) => v === 'no').map(([k]) => k))) : null));
   /** FTP fra fila eller anslaget, uten brukerens egen verdi (vises som utgangspunkt). */
   const ftpAuto = $derived(views.length ? detect(views, track.length, ride?.ftp).ftp : null);
   // Batteriet (W′bal) over hele treningen, med terskel = FTP
   const cp = $derived(detection?.ftp ?? null);
   const wMinKj = $derived(rawRide && cp ? minW0(rawRide.samples, cp) / 1000 : null);
-  const wSizeKj = $derived(wSizeSet ?? (wMinKj ? Math.max(20, Math.ceil(wMinKj)) : 20));
+  const wSizeKj = $derived.by(() => wSizeSet ?? (cpFit ? Math.max(cpFit.wPrime / 1000, wMinKj ?? 0) : wMinKj ? Math.max(20, Math.ceil(wMinKj)) : 20));
   const balAll = $derived(rawRide && cp ? wbal(rawRide.samples, cp, wSizeKj * 1000) : null);
   const wbalViews = $derived(
     views.map((v, i) => (balAll && rawRide && timing && v.hasRide ? wbalSeries(rawRide.samples, balAll, timing.blocks[i].startMs + offsetMs, v.t0, v.t1, 'var(--status-good)') : null)),
@@ -385,7 +391,30 @@
   );
 
   const ovRows = $derived(overviewRows(f200s, intervals, findings));
-  const hasOverview = $derived(ovRows.length > 0);
+  const hasOverview = $derived(ovRows.length > 0 || (detection?.tts.length ?? 0) > 0);
+  /** Tempoløp: bekreftet ('yes') eller avvist ('no') av brukeren, per trening. Avviste regnes som vanlige drag. */
+  let ttMarks = $state<Record<string, 'yes' | 'no'>>({});
+  const ttKey = $derived(timing ? `tp.tt.${timing.name}|${timing.blocks[0]?.startMs ?? ''}` : '');
+  $effect(() => { if (!ttKey) return; try { ttMarks = JSON.parse(localStorage.getItem(ttKey) ?? '{}'); } catch { ttMarks = {}; } });
+  function markTT(id: string, v: 'yes' | 'no' | null) {
+    const next = { ...ttMarks };
+    if (v) next[id] = v; else delete next[id];
+    ttMarks = next;
+    try { localStorage.setItem(ttKey, JSON.stringify(next)); } catch { /* ingen lagring */ }
+  }
+  /** «3:34,876» eller «1:05,123» eller «34,210» */
+  const fmtTT = (x: number) => { const m = Math.floor(x / 60), r = x - 60 * m; return (m ? `${m}:${r.toFixed(3).padStart(6, '0')}` : r.toFixed(3)).replace('.', ','); };
+  /** Tempoløp som rader i funnoversikten. */
+  const ttRows = $derived((detection?.tts ?? []).map((t) => ({
+    id: t.id, kind: 'tt' as const, type: t.event, label: t.event, now: `${fmtTT(t.time)} s`, potential: null, gainText: null,
+    finding: ttNotes(t, detection?.ftp ?? null).slice(1, 3).join(' '), href: `#/tempo/${encodeURIComponent(t.id)}`, focusId: null, best: false, sid: curSid ?? '',
+  })));
+  /** Funnoversikten for treningen som er lastet, i samme form som for flere treninger. */
+  const singleRows = $derived.by(() => [...ttRows, ...ovRows.map((r) => {
+    const aero = r.kind === 'interval' ? intervalAero.get(r.id) : undefined;
+    const finding = aero && bestStance ? `${r.finding} Kjørt med CdA ${nb2(aero.cda)}; i din raskeste stilling (${nb2(bestStance.cda)}) ca ${nb2(aero.savedS, 1)} s raskere på samme watt.` : r.finding;
+    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '' };
+  })]);
   const sessionA = $derived(analyseSession(f200s, intervals));
   const pos = $derived(view?.positionAt(cursor) ?? null);
   const speedNow = $derived(view ? valueAt(view.speed[0], cursor) : null);
@@ -646,9 +675,9 @@
     }
   }
   interface Input { timing: { data: ArrayBuffer | string; name: string }; ride: { data: ArrayBuffer; name: string } | null; demo?: boolean }
-  async function analyze(read: () => Promise<Input>) {
+  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string } = {}) {
     error = '';
-    loading = { p: 0, label: 'Laster inn', sub: 'Leser filene' };
+    loading = { p: 0, label: opts.label ?? 'Laster inn', sub: 'Leser filene' };
     try {
       const [inp] = await Promise.all([read(), progressTo(0.3, 450)]);
       loading.sub = `Tidtaking: ${inp.timing.name}`;
@@ -664,7 +693,7 @@
         if (inp.demo && !r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       }
       await progressTo(0.5, 250);
-      loading.label = 'Analyserer';
+      loading.label = opts.label ?? 'Analyserer';
       loading.sub = r ? 'Synkroniserer med tidtakingen' : 'Rundetider';
       await nextFrame();
       timing = t;
@@ -686,7 +715,9 @@
       loading.sub = 'Ferdig';
       await new Promise((res) => setTimeout(res, reduceMotion ? 0 : 250));
       loading = null;
-      nav(hasOverview ? '#/innsikt' : '#/funnet');
+      await storeSummary();
+      void loadProfile();
+      if (opts.go !== false) nav(hasOverview ? '#/innsikt' : '#/funnet');
     } catch (err) {
       loading = null;
       error = String(err instanceof Error ? err.message : err);
@@ -706,28 +737,194 @@
     error = ''; notice = '';
     loading = { p: 0.05, label: 'Sorterer filer', sub: `${files.length} filer` };
     try {
-      const { timings, rides, notes } = await readFiles(files);
+      const read = await readFiles(files);
+      const { timings, notes } = read;
+      // Innetrening (Zwift, rulle): lagres som referanse i profilen, pares aldri med banedata
+      const indoor = read.rides.filter((r) => r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
+      const rides = read.rides.filter((r) => !indoor.includes(r));
+      let indoorAdded = 0;
+      for (const r of indoor) {
+        try {
+          const ride = parseRideFit(r.stored.data as ArrayBuffer, r.file.name);
+          const id = await hashOf([r.stored.data]);
+          if (await saveIndoor({ id, date: localDate(r.t0), startMs: r.t0, ride: r.stored, summary: summarize('indoor', ride, r.t0), created: Date.now() })) indoorAdded++;
+        } catch (e) { notes.push(`${r.file.name}: kunne ikke lagres (${e instanceof Error ? e.message : e})`); }
+      }
+      if (indoor.length) {
+        await loadProfile();
+        notes.push(indoorAdded ? `${indoorAdded} innetrening${indoorAdded === 1 ? '' : 'er'} lagt til profilen som referanse` : 'Innetreningen fantes fra før');
+        if (!timings.length && !rides.length) { loading = null; notice = notes.join('. ') + '.'; nav('#/profil'); return; }
+      }
+      // Bare sykkelfiler: koble dem på lagrede økter fra samme tid som mangler sykkeldata
+      if (!timings.length && rides.length) {
+        const waiting = (await allSessions()).filter((x) => !x.ride);
+        let linked: StoredSession[] = [];
+        const left: string[] = [];
+        for (const r of rides) {
+          let best: StoredSession | null = null, bd = Infinity;
+          for (const x of waiting) {
+            if (x.ride) continue;
+            const inside = x.startMs >= r.t0 - 3600e3 && x.startMs <= r.t1;
+            if (!inside && localDate(x.startMs) !== localDate(r.t0)) continue;
+            const d = Math.abs(x.startMs - r.t0);
+            if (d < bd) { bd = d; best = x; }
+          }
+          if (best) { const rec = await addRide(best, r.stored); best.ride = r.stored; linked.push(rec); }
+          else left.push(`${r.file.name}: fant ingen lagret økt fra ${localDate(r.t0)} uten sykkeldata`);
+        }
+        await refreshSessions();
+        loading = null;
+        notice = [linked.length ? `${linked.length} ${linked.length === 1 ? 'sykkelfil koblet til lagret økt' : 'sykkelfiler koblet til lagrede økter'}` : '', ...left, ...notes]
+          .filter(Boolean).map((b) => b.replace(/\.$/, '')).join('. ') + '.';
+        if (!linked.length) { error = 'Fant ingen tidtakingsfil, og ingen lagret økt fra samme dag å koble sykkelfila til. Last opp banedata (VinkSite CSV eller FIT) også.'; notice = left.join('. '); }
+        if (linked.length === 1) await openStored(linked[0].timing, linked[0].ride);
+        return;
+      }
       if (!timings.length) { loading = null; error = notes.join(' ') || 'Fant ingen tidtakingsfil (VinkSite CSV eller FIT).'; return; }
       const g = pair(timings, rides);
+      if (indoor.length) g.notes.push(...notes.splice(0));
       let added = 0, dup = 0;
+      const recs: StoredSession[] = [];
       for (const grp of g.groups) {
         try {
           const rec = await makeSession(grp.timing.t, grp.timing.stored, grp.ride?.stored ?? null);
           if (await saveSession(rec)) added++; else dup++;
+          recs.push(rec);
         } catch (e) { notes.push(`Kunne ikke lagre ${grp.timing.file.name}: ${e instanceof Error ? e.message : e}`); }
       }
       void requestPersist();
       await refreshSessions();
-      const bits = [added ? `${added} ${added === 1 ? 'økt' : 'økter'} lagret` : '', dup ? `${dup} fantes fra før` : '', ...g.notes, ...notes].filter(Boolean);
-      notice = bits.join('. ');
+      const noRide = g.groups.filter((x) => !x.ride).length;
+      const bits = [added ? `${added} ${added === 1 ? 'økt' : 'økter'} lagret` : '', dup ? `${dup} fantes fra før` : '', ...g.notes, ...notes,
+        noRide ? `Legg til ${noRide === 1 ? 'sykkelfila' : 'sykkelfilene'} etterpå, så kobles ${noRide === 1 ? 'den' : 'de'} på riktig økt` : ''].filter(Boolean);
+      notice = bits.length ? bits.map((b) => b.replace(/\.$/, '')).join('. ') + '.' : '';
       loading = null;
-      if (g.groups.length === 1) { await openStored(g.groups[0].timing.stored, g.groups[0].ride?.stored ?? null); }
+      if (recs.length === 1) { multi = null; curSid = recs[0].id; await openStored(recs[0].timing, recs[0].ride); }
+      else if (recs.length > 1) await analyzeMany(recs);
     } catch (e) { loading = null; error = String(e instanceof Error ? e.message : e); }
   }
-  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null) {
-    return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }));
+  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string } = {}) {
+    return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }), opts);
   }
+  /** Profilen: sammendrag fra alle lagrede treninger (bane) og innetreninger. */
+  let profIn = $state<ProfileInput[]>([]);
+  let profMissing = $state(0);
+  async function loadProfile() {
+    try {
+      const [tr, ind] = await Promise.all([allSessions(), listIndoor()]);
+      profMissing = tr.filter((x) => !x.summary && x.ride).length;
+      profIn = [
+        ...tr.filter((x) => x.summary).map((x) => ({ sid: x.id, day: dayName(x.startMs), file: x.ride?.name ?? x.timing.name, summary: x.summary! })),
+        ...ind.map((x) => ({ sid: `inne:${x.id}`, day: dayName(x.startMs), file: x.ride.name, summary: x.summary })),
+      ];
+    } catch { /* ingen lagring */ }
+  }
+  loadProfile();
+  const curveTrack = $derived(bestCurve(profIn, 'track'));
+  const curveIndoor = $derived(bestCurve(profIn, 'indoor'));
+  /** CP og W′ fra kraftkurven (bane; inne bare hvis banen mangler). */
+  const cpFit = $derived.by(() => {
+    const ftpRef = Math.max(0, ...profIn.map((x) => x.summary.ftpFile ?? 0)) || null;
+    const t = fitCp(Object.fromEntries(Object.entries(curveTrack).map(([d, x]) => [d, x.w])), ftpRef);
+    if (t) return { ...t, kind: 'track' as const };
+    const i = fitCp(Object.fromEntries(Object.entries(curveIndoor).map(([d, x]) => [d, x.w])), ftpRef);
+    return i ? { ...i, kind: 'indoor' as const } : null;
+  });
+  const stanceGs = $derived(stanceGroups(profIn.filter((x) => x.summary.kind === 'track')));
+  const profMaxHr = $derived.by(() => { let best: { v: number; from: ProfileInput } | null = null; for (const x of profIn) if (x.summary.maxHr && (!best || x.summary.maxHr > best.v)) best = { v: x.summary.maxHr, from: x }; return best; });
+  /** Analyser lagrede treninger som mangler sammendrag (eldre økter), så profilen blir komplett. */
+  async function fillProfile() {
+    const tr = (await allSessions()).filter((x) => !x.summary && x.ride).sort((a, b) => a.startMs - b.startMs);
+    for (let i = 0; i < tr.length; i++) {
+      curSid = tr[i].id;
+      await openStored(tr[i].timing, tr[i].ride, { go: false, label: `Bygger profilen: trening ${i + 1} av ${tr.length}` });
+    }
+    await loadProfile();
+    nav('#/profil');
+  }
+  /** Stillingene i treningen som er lastet nå (rolige runder på svart, utenfor F200 og sprinter). */
+  const lapsCda = $derived.by(() => {
+    if (!detection?.ftp || !rawRide) return [];
+    const hard = detection.segments.filter((x) => x.type === 'f200' || x.type === 'sprint');
+    return cdaLaps(views, riderKg + bikeKg, detection.ftp, (b, l) => hard.some((x) => x.block === b && l >= x.lapFrom && l <= x.lapTo), track.length);
+  });
+  const stancesNow = $derived(stances(lapsCda));
+  /** Laveste stilling i profilen (eller i denne treningen), til «hadde du ligget i …». */
+  const bestStance = $derived.by(() => {
+    const g = stanceGs[0];
+    const here = [...stancesNow].sort((a, b) => a.cda - b.cda)[0];
+    if (g && (!here || g.cda <= here.cda)) return { cda: g.cda, where: 'profilen' };
+    return here ? { cda: here.cda, where: 'denne treningen' } : null;
+  });
+  /** Intervallene: CdA i draget og hva laveste stilling hadde gitt med samme watt. */
+  const intervalAero = $derived.by(() => {
+    const out = new Map<string, { cda: number; savedS: number }>();
+    if (!intervals || !bestStance) return out;
+    const m = riderKg + bikeKg;
+    for (const x of intervals.rows) {
+      const cs: number[] = [];
+      let saved = 0;
+      for (const l of x.lapRows) {
+        if (l.avgW === null) continue;
+        const v = l.kmh / 3.6;
+        const cda = (0.98 * l.avgW - 0.004 * m * 9.81 * v) / (0.5 * 1.2 * v ** 3);
+        if (cda > 0.12 && cda < 0.6) cs.push(cda);
+        const vNew = speedAt(l.avgW, bestStance.cda, m);
+        if (vNew > v) saved += l.time - (track.length / vNew);
+      }
+      if (!cs.length) continue;
+      const med = [...cs].sort((a, b) => a - b)[Math.floor(cs.length / 2)];
+      if (med - bestStance.cda > 0.012 && saved > 0.3) out.set(x.segment.id, { cda: med, savedS: saved });
+    }
+    return out;
+  });
+  /** Lagrer sammendraget av treningen som er lastet, på økta i lagringen. */
+  async function storeSummary() {
+    if (!curSid || !rawRide || !timing) return;
+    try {
+      const sum = summarize('track', rawRide, Math.min(...timing.blocks.map((b) => b.startMs)), stancesNow,
+        f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })));
+      await setSummary(curSid, sum);
+    } catch { /* lagring utilgjengelig */ }
+  }
+  /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), funnene samles på én side. */
+  interface MultiRow { id: string; kind: 'f200' | 'interval' | 'tt'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
+  interface MultiSession { sid: string; startMs: number; day: string; ftp: number | null; rows: MultiRow[]; nF200: number; stances: Stance[] }
+  let multi = $state<MultiSession[] | null>(null);
+  /** Økta som er lastet inn nå (id i lagringen). */
+  let curSid = $state<string | null>(null);
+  let groupBy = $state<'day' | 'type'>('day');
+  async function analyzeMany(recs: StoredSession[]) {
+    const out: MultiSession[] = [];
+    const sorted = [...recs].sort((a, b) => a.startMs - b.startMs);
+    for (let i = 0; i < sorted.length; i++) {
+      const rec = sorted[i];
+      // Satt før analysen, så sammendraget lagres på riktig økt
+      curSid = rec.id;
+      await openStored(rec.timing, rec.ride, { go: false, label: `Analyserer trening ${i + 1} av ${sorted.length}` });
+      if (error) return;
+      out.push({
+        sid: rec.id, startMs: rec.startMs, day: dayName(rec.startMs), ftp: detection?.ftp ?? null, nF200: f200s.length, stances: stancesNow,
+        rows: singleRows.map((r) => ({ ...r, sid: rec.id })),
+      });
+    }
+    multi = out;
+    nav('#/innsikt');
+  }
+  /** Åpner riktig trening (om den ikke er lastet) og gjør så noe i den. */
+  async function inSession(sid: string, then: () => void) {
+    if (sid && curSid !== sid) {
+      const s = await getSession(sid);
+      if (!s) { error = 'Fant ikke økta lenger.'; return; }
+      curSid = sid;
+      await openStored(s.timing, s.ride, { go: false, label: 'Åpner treningen' });
+    }
+    then();
+  }
+  /** «onsdag 2. des 2026» */
+  const dayName = (ms: number) => new Date(ms).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.(?= \d{4})/, '');
   async function openSession(id: string) {
+    curSid = id;
     const s = await getSession(id);
     if (!s) { error = 'Fant ikke økta lenger.'; await refreshSessions(); return; }
     notice = '';
@@ -866,7 +1063,7 @@
   const blockTypes = (i: number) => [...new Set(efforts.filter((s) => s.block === i).map((s) => s.type))];
   const sprints = $derived(efforts.filter((s) => s.type === 'sprint'));
   /** Strukturerte drag analysen fant: F200, intervaller og sprinter. */
-  const nDrag = $derived(f200s.length + (intervals?.rows.length ?? 0) + sprints.length);
+  const nDrag = $derived((f200s.length + (intervals?.rows.length ?? 0) + sprints.length) + (detection?.tts.length ?? 0));
 
   /** Egne drag: felt rytteren har merket selv (start, slutt og hva det var), lagret på enheten per trening. */
   const marksKey = $derived(timing ? `tp.ownMarks.${timing.name}|${timing.blocks[0]?.startMs ?? ''}` : '');
@@ -915,6 +1112,7 @@
   /** Bolker uten F200 eller intervall (de ligger allerede under sine egne overskrifter). */
   const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo')) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
+  const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? intervals?.rows.find((x) => x.segment.id === screen.id) ?? null : null);
   const barTitle = $derived(
     screen.name === 'found' ? ''
@@ -923,9 +1121,11 @@
     : screen.name === 'mark' ? (ownMarks.find((m) => m.id === screen.id)?.label || 'Drag')
     : screen.name === 'f200' ? (curF200 ? segmentLabel(curF200.segment) : 'F200')
     : screen.name === 'interval' ? (curInterval ? segmentLabel(curInterval.segment) : 'Intervall')
+    : screen.name === 'tt' ? (curTT?.event ?? 'Tempoløp')
     : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
     : screen.name === 'settings' ? 'Innstillinger'
-    : screen.name === 'report' ? 'Rapport' : '',
+    : screen.name === 'report' ? 'Rapport'
+    : screen.name === 'profile' ? 'Din profil' : '',
   );
   const barSub = $derived(
     screen.name === 'f200' && curF200 ? fmtClock(timing!.blocks[curF200.segment.block].startMs + curF200.segment.t0 * 1000)
@@ -941,6 +1141,129 @@
       <svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" /></svg>
     {/if}
   </span>
+{/snippet}
+
+{#snippet fcard(r: MultiRow, sub: string)}
+  <li class="fcard">
+    <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
+      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
+      <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
+    </button>
+    {#if r.kind === 'tt'}
+      {@const yes = (r.sid === curSid || !r.sid) && ttMarks[r.id] === 'yes'}
+      <label class="ttsw" title={yes ? 'Bekreftet' : 'Bekreft at dette var et tempoløp'}>
+        <input type="checkbox" role="switch" checked={yes} onchange={(e) => inSession(r.sid, () => markTT(r.id, (e.currentTarget as HTMLInputElement).checked ? 'yes' : null))} />
+        <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{yes ? 'Bekreftet' : 'Bekreft'}</span>
+      </label>
+    {/if}
+    {#if r.focusId}
+      <button class="fcs" onclick={() => inSession(r.sid, () => { const f = findings.find((x) => x.id === r.focusId); if (f) showMe(f); })} aria-label="Vis meg hvor på banen" title="Vis meg hvor">▶</button>
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet srcPill(kind: 'data' | 'test' | 'user' | 'none')}
+  <i class="srcp {kind}">{kind === 'data' ? 'Fra data' : kind === 'test' ? 'Fra test' : kind === 'user' ? 'Satt av deg' : 'Mangler'}</i>
+{/snippet}
+
+{#snippet pcard(title: string, value: string, kind: 'data' | 'test' | 'user' | 'none', sub: string, sid: string | null = null)}
+  <li class="fcard">
+    {#if sid && !sid.startsWith('inne:')}
+      <button class="fco" onclick={() => { multi = null; openSession(sid); }}>
+        <span class="fct"><b>{title}</b>{@render srcPill(kind)}<span class="fcres">{value}</span></span>
+        <small>{sub} ›</small>
+      </button>
+    {:else}
+      <div class="fco">
+        <span class="fct"><b>{title}</b>{@render srcPill(kind)}<span class="fcres">{value}</span></span>
+        <small>{sub}</small>
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet profileBody()}
+  {@const nTrack = profIn.filter((x) => x.summary.kind === 'track').length}
+  {@const nIn = profIn.filter((x) => x.summary.kind === 'indoor').length}
+  {@const latestFtp = [...profIn].filter((x) => x.summary.ftpFile).sort((a, b) => b.summary.startMs - a.summary.startMs)[0]}
+  {@const sprintCda = profIn.flatMap((x) => x.summary.f200.filter((f) => f.cdA).map((f) => ({ ...f, from: x }))).sort((a, b) => b.from.summary.startMs - a.from.summary.startMs)}
+  <div class="insight profile">
+    <p class="kicker">Bygget av {nTrack} {nTrack === 1 ? 'banetrening' : 'banetreninger'}{nIn ? ` og ${nIn} ${nIn === 1 ? 'innetrening' : 'innetreninger'}` : ''}. Banen brukes i analysen; inne er bare referanse.</p>
+    {#if profMissing}
+      <button class="pfill" onclick={fillProfile}>{profMissing} lagrede {profMissing === 1 ? 'trening er' : 'treninger er'} ikke med ennå. <b>Ta dem med ›</b></button>
+    {/if}
+
+    <h2 class="gh">Kraftkurve <small>beste de siste 90 dagene</small></h2>
+    <ul class="fcards">
+      {#each DURATIONS as d (d)}
+        {@const t = curveTrack[d]}
+        {@const i = curveIndoor[d]}
+        {#if t || i}
+          {@render pcard(durLabel(d), t ? `${t.w} W` : '–', t ? 'data' : 'none',
+            [t ? `Bane: ${t.from.day}` : 'Ingen på banen', i ? `inne ${i.w} W (${i.from.day})` : ''].filter(Boolean).join(' · '), t?.from.sid ?? null)}
+        {/if}
+      {/each}
+    </ul>
+    {#if curveTrack[5] && curveIndoor[5]}
+      <p class="gnote">På banen tar du ut {Math.round((100 * curveTrack[5].w) / curveIndoor[5].w)} % av 5-sekunderswatten du har inne. Forskjellen ligger i gir, kadens, start fra fart og teknikk, ikke i hvor sterk du er.</p>
+    {/if}
+
+    <h2 class="gh">Terskel og W′</h2>
+    <ul class="fcards">
+      {#if cpFit}
+        {@render pcard('CP (kritisk effekt)', `${cpFit.cp} W`, 'data', `Fra kraftkurven 3–20 min${cpFit.kind === 'indoor' ? ', innetrening (ingen lange drag på banen ennå)' : ''}`)}
+      {:else}
+        {@render pcard('CP (kritisk effekt)', '–', 'none', curveTrack[180] && curveTrack[720] ? 'Ingen ekte maksdrag på 3 og 12 min ennå: 12-minutterswatten ligger under FTP, så den er ikke en test. Se CP-test under.' : 'Trenger maksdrag på 3 og 12 min. Se CP-test under.')}
+      {/if}
+      {@render pcard('FTP i analysen', `${ftpSet ?? latestFtp?.summary.ftpFile ?? cpFit?.cp ?? '–'} W`, ftpSet !== null ? 'user' : latestFtp || cpFit ? 'data' : 'none',
+        ftpSet !== null ? 'Satt under Innstillinger' : latestFtp ? `Fra fila: ${latestFtp.day} (${latestFtp.file})` : cpFit ? 'CP fra kraftkurven' : 'Hentes fra fila eller kraftkurven', ftpSet === null ? latestFtp?.sid ?? null : null)}
+      {@render pcard('W′', wSizeSet !== null ? `${nb2(wSizeSet, 1)} kJ` : cpFit ? `${nb2(cpFit.wPrime / 1000, 1)} kJ` : '–', wSizeSet !== null ? 'user' : cpFit ? 'data' : 'none',
+        wSizeSet !== null ? 'Satt under Innstillinger' : cpFit ? 'Fra kraftkurven 3–20 min, sammen med CP. Brukes i analysen når treningen krever mindre.' : 'Anslås fra hver trening til kraftkurven har lange drag')}
+    </ul>
+
+    <h2 class="gh">Sittestilling</h2>
+    {#if stanceGs.length}
+      <ul class="fcards">
+        {#each stanceGs as g, k (k)}
+          {@const test = g.items.some((x) => x.from.summary.stanceTest)}
+          {@const days = [...new Set(g.items.map((x) => x.from.day))]}
+          {@render pcard(`Stilling ${k + 1}${k === 0 ? ' · raskest' : ''}`, `CdA ${nb2(g.cda)}`, test ? 'test' : 'data',
+            `${g.laps} rolige runder, ca ${nb2(g.kmh, 1)} km/t · ${days.join(', ')}`, g.items[g.items.length - 1].from.sid)}
+        {/each}
+      </ul>
+      {#if stanceGs.length > 1}
+        {@const a = stanceGs[0]}
+        {@const b = stanceGs[stanceGs.length - 1]}
+        <p class="gnote">Fra stilling {stanceGs.length} til stilling 1 er luftmotstanden {Math.round((100 * (b.cda - a.cda)) / b.cda)} % lavere. Ved 50 km/t er det ca {Math.round(0.5 * 1.2 * (b.cda - a.cda) * (50 / 3.6) ** 3 / 0.98)} W.</p>
+      {/if}
+    {:else}
+      <ul class="fcards">{@render pcard('Ingen stillinger ennå', '–', 'none', 'Trenger rolige runder på svart med jevn fart, for eksempel i oppvarmingen.')}</ul>
+    {/if}
+    {#if sprintCda.length}
+      <ul class="fcards">{@render pcard('Sprintstilling (F200)', `CdA ${nb2(sprintCda[0].cdA!)}`, 'data', `${sprintCda[0].label}, ${sprintCda[0].from.day}. Tilpasset så watten gir tiden på 200 m.`, sprintCda[0].from.sid)}</ul>
+    {/if}
+
+    <h2 class="gh">Puls, vekt og kadens</h2>
+    <ul class="fcards">
+      {@render pcard('Makspuls', maxHrSet ? `${maxHrSet} bpm` : profMaxHr ? `${profMaxHr.v} bpm` : '–', maxHrSet ? 'user' : profMaxHr ? 'data' : 'none',
+        maxHrSet ? 'Satt under Innstillinger' : profMaxHr ? `Høyeste målt: ${profMaxHr.from.day}. Din ekte maks kan være høyere.` : 'Ingen puls i filene', maxHrSet ? null : profMaxHr?.from.sid ?? null)}
+      {@render pcard('Vekt, rytter og sykkel', `${nb2(riderKg + bikeKg, 1)} kg`, 'user', `${nb2(riderKg, 1)} kg rytter og ${nb2(bikeKg, 1)} kg sykkel, satt under Innstillinger`)}
+      {@render pcard('Beste kadens for sprintwatt', `${cadOptSet} rpm`, 'user', 'Satt under Innstillinger')}
+    </ul>
+
+    <h2 class="gh">Slik blir profilen bedre</h2>
+    <ul class="ptests">
+      {#if !stanceGs.some((g) => g.items.some((x) => x.from.summary.stanceTest))}<li><b>Stillingstest på banen.</b> 10 runder i hver stilling (for eksempel oppreist, drops og hoods med vannrette underarmer), jevn fart på svart, rundt 35–40 km/t. Appen kjenner igjen stillingene selv.</li>{/if}
+      {#if !cpFit || cpFit.kind === 'indoor'}<li><b>CP-test.</b> 3 min og 12 min så hardt du klarer, med god pause imellom. På banen er best; inne fungerer, men merkes som innetrening.</li>{/if}
+      {#if !curveTrack[5]}<li><b>Sprint.</b> Et par maksimale spurter på 5–10 s fra fart, på banen.</li>{/if}
+      <li>Last opp filene på forsiden som vanlig. Appen finner testene i analysen, og Zwift-filer kjennes igjen på selve fila.</li>
+    </ul>
+    <button class="tile next" onclick={() => nav('#/')}>
+      <span class="tn">Last opp filer</span><span class="tc play" aria-hidden="true">+</span>
+      <span class="ts">Banedata, sykkeldata eller innetrening</span>
+      <span class="go" aria-hidden="true">›</span>
+    </button>
+  </div>
 {/snippet}
 
 {#snippet settingsBody()}
@@ -1045,14 +1368,14 @@
 {#if loading}
   <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
 {:else if screen.name === 'home'}
-  <Home onanalyze={analyzeFiles} ontest={loadTestData} {error} {notice} {sessions} usage={usageInfo} onfiles={handleFiles} onopen={openSession} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} />
-{:else if !timing && screen.name === 'settings'}
+  <Home onanalyze={handleFiles} ontest={() => { multi = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => { multi = null; openSession(id); }} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+{:else if !timing && (screen.name === 'settings' || screen.name === 'profile')}
   <header class="bar">
     <button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>
     <button class="brand" onclick={() => nav('#/')} aria-label="Til forsiden"><span class="mk"><Logo /></span></button>
-    <div class="title"><b>Innstillinger</b></div>
+    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : 'Innstillinger'}</b></div>
   </header>
-  <main class="screen settings">{@render settingsBody()}</main>
+  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else}{@render settingsBody()}{/if}</main>
 {:else if timing && view && block && detection}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -1060,6 +1383,9 @@
     <div class="title"><b>{barTitle}</b>{#if barSub}<small>{barSub}</small>{/if}</div>
     <button class="icon burger" class:open={menuOpen} onclick={() => (menuOpen = !menuOpen)} aria-label={menuOpen ? 'Lukk menyen' : 'Meny'} aria-expanded={menuOpen}>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path class="l1" d="M4 7h16" /><path class="l2" d="M4 12h16" /><path class="l3" d="M4 17h16" /></svg>
+    </button>
+    <button class="icon" class:on={screen.name === 'profile'} onclick={() => nav('#/profil')} aria-label="Din profil" title="Din profil: kraftkurve, CP, W′ og sittestilling">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7" /></svg>
     </button>
     <button class="icon" class:on={screen.name === 'report'} onclick={() => nav('#/rapport')} aria-label="Rapport" title="Hele rapporten, med nedlasting og deling">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
@@ -1094,54 +1420,73 @@
   {#key screenKey}
     <main class="screen {screen.name}" out:leave in:fly={{ x: slideDir * 70, y: slideDir ? 0 : 12, duration: slideDir ? dur * 1.6 : dur, easing: slideDir ? backOut : undefined }} onintroend={() => (slideDir = 0)}>
       {#if screen.name === 'insight'}
-        {@const losses = findings.filter((f) => f.kind === 'loss')}
-        {@const top = losses[0]}
-        {@const bestR = f200s.find((r) => r.segment.id === bestF200)}
         <div class="insight">
-          <p class="kicker">{sessionDay} · Asker · {f200s.length} F200</p>
-          <div class="ov" role="table" aria-label="Øvelser og funn">
-            <div class="ovh" role="row"><span role="columnheader">Øvelse</span><span role="columnheader">Resultat</span><span role="columnheader">Mulig</span><span role="columnheader">Funn</span><span></span></div>
-            {#each ovRows as r (r.kind + r.id)}
-              <div class="ovr" role="row">
-                <span class="ovt" role="cell"><i class="ovk {r.kind}">{r.type}</i><b>{r.label}</b>{#if r.id === bestF200}<i class="sbest">Best</i>{/if}</span>
-                <span class="ovn" role="cell">{r.now}</span>
-                <span class="ovp" role="cell">{#if r.potential}{r.potential}<small>−{r.gainText}{r.kind === 'interval' ? '' : ''}</small>{:else}<small>–</small>{/if}</span>
-                <span class="ovf" role="cell">{r.finding}</span>
-                <span class="ovl" role="cell">
-                  {#if r.focus && r.focus.kind === 'loss'}<button class="ilink" onclick={() => showMe(r.focus!)}>▶ Vis</button>{:else}<button class="ilink" onclick={() => nav(r.href)}>Åpne ›</button>{/if}
-                </span>
-              </div>
-            {/each}
-          </div>
-          <p class="ifoot ovnote">Mulig for F200 er tiden minus det modellen mener kunne vært spart. For intervaller er det snittwatten du hadde holdt om du hadde holdt første tredjedel hele veien.</p>
-
-          <SessionSummary data={sessionA} onopen={(id) => nav(`#/intervall/${encodeURIComponent(id)}`)} />
-
-          {#if losses.length}
-            <ol class="ilist">
-              {#each losses as f, i (f.id)}
-                <li style:--i={i}>
-                  <span class="inum" aria-hidden="true">{i + 1}</span>
-                  <div>
-                    <p class="inote">{f.text}</p>
-                    <p class="imeta">
-                      {#if f.lossS !== null}<span class="icost">kan ha kostet ca {nb2(f.lossS)} s</span>{/if}
-                      <button class="ilink" onclick={() => showMe(f)}>▶ Vis meg hvor</button>
-                    </p>
-                  </div>
-                </li>
+          {#if multi && multi.length > 1}
+            {@const allRows = multi.flatMap((m) => m.rows)}
+            {@const spanDays = (multi[multi.length - 1].startMs - multi[0].startMs) / 864e5}
+            <p class="kicker">{multi.length} treninger · {multi.reduce((a, m) => a + m.nF200, 0)} F200</p>
+            <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
+              <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
+              <button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Type økt</button>
+            </div>
+            {#if spanDays > 60}
+              <p class="gnote">Det er {Math.round(spanDays / 30)} måneder mellom første og siste trening. Form og FTP kan ha endret seg, så hver trening er vurdert mot sin egen FTP.</p>
+            {/if}
+            {#if groupBy === 'day'}
+              {#each multi as m (m.sid)}
+                <h2 class="gh">{m.day}{#if m.ftp}<small>FTP {m.ftp} W</small>{/if}</h2>
+                {#if m.rows.length}
+                  <ul class="fcards">{#each m.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
+                {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
+                {#if m.stances.length}
+                  <ul class="fcards">
+                    {#each m.stances as st, k (k)}
+                      <li class="fcard"><div class="fco"><span class="fct"><b>Sittestilling · runde {st.from}–{st.to}</b><span class="fcres">CdA {nb2(st.cda)}</span></span><small>{st.laps} rolige runder, ca {nb2(st.kmh, 1)} km/t på {st.w} W.</small></div></li>
+                    {/each}
+                  </ul>
+                {/if}
               {/each}
-            </ol>
+            {:else}
+              {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
+                {@const rows = allRows.filter((r) => r.kind === k)}
+                {#if rows.length}
+                  <h2 class="gh">{title}</h2>
+                  <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, multi.find((m) => m.sid === r.sid)?.day ?? '')}{/each}</ul>
+                {/if}
+              {/each}
+            {/if}
+          {:else}
+            <p class="kicker">{sessionDay} · Asker · {detection?.summary ?? ''}</p>
+            <ul class="fcards">{#each singleRows as r (r.id)}{@render fcard(r, '')}{/each}</ul>
+            {#if stancesNow.length}
+              <ul class="fcards">
+                {#each stancesNow as st, k (k)}
+                  {@const faster = bestStance && st.cda - bestStance.cda > 0.012 ? speedAt(st.w, bestStance.cda, riderKg + bikeKg) * 3.6 - st.kmh : 0}
+                  <li class="fcard">
+                    <div class="fco">
+                      <span class="fct"><b>Sittestilling · runde {st.from}–{st.to}</b><span class="fcres">CdA {nb2(st.cda)}</span></span>
+                      <small>{st.laps} rolige runder, ca {nb2(st.kmh, 1)} km/t på {st.w} W{faster > 0.2 ? `. I din raskeste stilling (${nb2(bestStance!.cda)}, fra ${bestStance!.where}) ca ${nb2(faster, 1)} km/t raskere på samme watt` : st === [...stancesNow].sort((a, b) => a.cda - b.cda)[0] && stancesNow.length > 1 ? '. Raskeste stilling i treningen' : ''}.</small>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            <SessionSummary data={sessionA} onopen={(id) => nav(`#/intervall/${encodeURIComponent(id)}`)} />
           {/if}
 
-          <p class="ifoot">Tidene er anslag. De kommer fra en modell av deg, sykkelen og banen, regnet ut fra watt og fart i denne treningen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
+          <p class="ifoot">Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart, for intervaller snittwatten om du hadde holdt første tredjedel hele veien. Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
 
-          <button class="tile next" onclick={() => nav('#/funnet')}>
-            <span class="tn">Alle drag</span><span class="tc"><Roll value={nDrag} /></span>
-            <span class="ts">F200, intervaller og resten av treningen</span>
-            <span class="go" aria-hidden="true">›</span>
-          </button>
+          {#if !(multi && multi.length > 1)}
+            <button class="tile next" onclick={() => nav('#/funnet')}>
+              <span class="tn">Alle drag</span><span class="tc"><Roll value={nDrag} /></span>
+              <span class="ts">F200, intervaller og resten av treningen</span>
+              <span class="go" aria-hidden="true">›</span>
+            </button>
+          {/if}
         </div>
+
+      {:else if screen.name === 'profile'}
+        {@render profileBody()}
 
       {:else if screen.name === 'report'}
         {@const day = timing.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('nb-NO', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}
@@ -1186,6 +1531,13 @@
           {/if}
           <p class="meta">{detection.summary} · {timing.blocks.length} {timing.blocks.length === 1 ? 'bolk' : 'bolker'}, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</p>
           <div class="tiles">
+            {#each detection.tts as t (t.id)}
+              <button class="tile" style:--i={0} onclick={() => nav(`#/tempo/${encodeURIComponent(t.id)}`)}>
+                <span class="tn">{t.event}</span><span class="tc play" aria-hidden="true">⏱</span>
+                <span class="ts">{fmtTT(t.time)} s{ttMarks[t.id] === 'yes' ? ' · bekreftet' : ''}</span>
+                <span class="go" aria-hidden="true">›</span>
+              </button>
+            {/each}
             {#if f200s.length}
               <button class="tile" style:--i={0} onclick={() => nav('#/f200')}>
                 <span class="tn">F200</span><span class="tc"><Roll value={f200s.length} /></span>
@@ -1252,7 +1604,7 @@
                 <summary>Sammenlign F200</summary>
                 <div class="tw">
                   <table>
-                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
+                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
                     <tbody>
                       {#each f200s as r (r.segment.id)}
                         <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
@@ -1348,6 +1700,46 @@
           </button>
         {:else}
           <p class="muted">Fant ikke denne F200 i treningen.</p>
+        {/if}
+
+      {:else if screen.name === 'tt'}
+        {#if curTT}
+          {@const t = curTT}
+          {@const notes = ttNotes(t, detection?.ftp ?? null)}
+          {@const wb = wbalViews[t.block] ? valueAt(wbalViews[t.block]!, t.tf) : null}
+          {@const lapC = lapsCda.filter((x) => x.block === t.block && x.lap - 1 >= t.lapFrom && x.lap - 1 <= t.lapTo)}
+          <div class="insight">
+            <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : `forfølgelsesstreken (${t.startAt} m)`}</p>
+            <h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>
+            <div class="ttconf">
+              <label class="ttsw big">
+                <input type="checkbox" role="switch" checked={ttMarks[t.id] === 'yes'} onchange={(e) => markTT(t.id, (e.currentTarget as HTMLInputElement).checked ? 'yes' : null)} />
+                <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{ttMarks[t.id] === 'yes' ? `Bekreftet: ${t.event}` : `Bekreft at dette var ${t.event}`}</span>
+              </label>
+              <button class="linkbtn" onclick={() => { markTT(t.id, 'no'); nav('#/funnet'); }}>Det var ikke et tempoløp</button>
+            </div>
+            <p class="gnote">Gjenkjent fra {t.reasons.join(', ')}.</p>
+            <ul class="fcards">
+              {#each notes as n, k (k)}<li class="fcard"><div class="fco"><small class="ttnote">{n}</small></div></li>{/each}
+              {#if wb !== null && wSizeKj}<li class="fcard"><div class="fco"><small class="ttnote">W′bal ved mål: {Math.round((100 * wb) / wSizeKj)} % ({nb2(wb, 1)} kJ).{wb / wSizeKj > 0.25 ? ' Krefter igjen?' : ''}</small></div></li>{/if}
+              {#if lapC.length >= 3}
+                {@const cda = [...lapC.map((x) => x.cda)].sort((a, b) => a - b)[Math.floor(lapC.length / 2)]}
+                <li class="fcard"><div class="fco"><small class="ttnote">CdA i de jevne rundene ca {nb2(cda)}.{bestStance && cda - bestStance.cda > 0.012 ? ` I din raskeste stilling (${nb2(bestStance.cda)}) ville samme watt gitt ca ${nb2((speedAt(t.avgW ?? 0, bestStance.cda, riderKg + bikeKg) * 3.6 - (t.dist / t.time) * 3.6), 1)} km/t mer.` : ''}</small></div></li>
+              {/if}
+            </ul>
+            <div class="tablewrap ttt">
+              <table>
+                <thead><tr><th>Del</th><th>Tid</th><th>km/t</th><th>Watt</th></tr></thead>
+                <tbody>
+                  {#each t.km as x (x.label)}<tr class="ttkm"><td>{x.label}</td><td>{nb2(x.time)}</td><td>{nb2(x.kmh, 1)}</td><td>{x.w === null ? '–' : Math.round(x.w)}</td></tr>{/each}
+                  {#each t.splits as x (x.label)}<tr><td>{x.label}</td><td>{nb2(x.time)}</td><td>{nb2(x.kmh, 1)}</td><td>{x.w === null ? '–' : Math.round(x.w)}</td></tr>{/each}
+                </tbody>
+              </table>
+            </div>
+            <button class="btn-primary playbtn" onclick={() => { focus = null; cursor = Math.max(0, t.ts - 5); blockIdx === t.block || selectBlock(t.block); cursor = Math.max(0, t.ts - 5); nav(`#/spill/${t.block}`); }}><span aria-hidden="true">▶</span> Spill av på banen</button>
+          </div>
+        {:else}
+          <p class="muted">Fant ikke tempoløpet i treningen.</p>
         {/if}
 
       {:else if screen.name === 'interval'}
@@ -1463,7 +1855,7 @@
               <section class="psec">
                 <h4>Energi</h4>
                 <div class="battery">
-                  <Battery title={idealBat ? 'Deg' : 'W′'} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
+                  <Battery title={idealBat ? 'Deg' : 'W′bal'} size={wSizeKj} level={balNow} drainW={powerNow !== null && cp ? powerNow - cp : null} sections={batSections} />
                   {#if idealBat}<Battery title="Ideell" size={wSizeKj} level={idealBat.level} drainW={idealBat.drainW} sections={idealBat.sections} />{/if}
                 </div>
               </section>
@@ -1489,7 +1881,7 @@
               <Chart title="Fart" unit="km/t" digits={1} series={speedSeries} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={140} />
               <Chart title="Watt" unit="W" series={view.power} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={130} />
               <Chart title="Kadens" unit="rpm" series={view.cadence} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={90} />
-              {#if wbalView}<Chart title="W′ (anaerob kapasitet)" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={80} />{/if}
+              {#if wbalView}<Chart title="W′bal" unit="kJ" digits={1} series={[wbalView]} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={80} />{/if}
               <Chart title={ride?.hrSimulated ? 'Puls (simulert)' : 'Puls'} unit="bpm" series={view.hr} t0={win.t0} t1={win.t1} passings={block.passings} {bands} {...xAxis} bind:cursor onscrub={scrub} height={95} showAxis />
             </div>
             </section>
@@ -1658,6 +2050,52 @@
   .icost { color: var(--brand-red); font-weight: 700; font-variant-numeric: tabular-nums; }
   .ilink { border: 0; background: none; padding: 2px 0; font-size: 14px; font-weight: 700; color: var(--text-primary); }
   .ilink:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+  .fcards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .fcard { display: flex; gap: 6px; align-items: stretch; animation: tile-in 0.35s ease-out both; }
+  .fco { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
+  .fco:hover { border-color: var(--grid-strong); }
+  .fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .fct b { font-size: 15px; }
+  .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .fcres i { font-style: normal; color: var(--brand-red); }
+  .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
+  .fcs { flex: none; width: 44px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); font-size: 13px; color: var(--text-primary); }
+  .fcs:hover { border-color: var(--grid-strong); }
+  .srcp { flex: none; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .srcp.data { background: color-mix(in srgb, var(--brand-cyan) 22%, transparent); color: var(--text-primary); }
+  .srcp.test { background: var(--brand-yellow); color: var(--brand-ink); }
+  .srcp.user { background: var(--brand-cream); color: var(--brand-ink); }
+  .srcp.none { background: var(--grid); color: var(--text-secondary); }
+  div.fco { cursor: default; }
+  .pfill { width: 100%; margin: 10px 0 0; padding: 11px 13px; border-radius: 10px; text-align: left; font-size: 14px; background: color-mix(in srgb, var(--brand-yellow) 14%, var(--surface-2)); border: 1px solid var(--brand-yellow); }
+  .ptests { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+  .ptests b { color: var(--text-primary); }
+  .profile .tile.next { margin-top: 18px; }
+  .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
+  .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
+  .ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
+  .ttsw .sw i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+  .ttsw input:checked + .sw { background: #3fae5a; }
+  .ttsw input:checked + .sw i { transform: translateX(16px); }
+  .ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
+  .ttsw.big { flex-direction: row; gap: 10px; padding: 10px 14px; font-size: 14px; color: var(--text-primary); }
+  .ttconf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; }
+  .ttnote { font-size: 15px !important; color: var(--text-primary) !important; }
+  .ttt { margin-top: 14px; }
+  .ttt table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .ttt th, .ttt td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+  .ttt th:first-child, .ttt td:first-child { text-align: left; }
+  .ttt tr.ttkm td { font-weight: 700; }
+  .insight .playbtn { margin-top: 16px; }
+  .gpill { display: inline-flex; margin: 10px 0 4px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--grid); }
+  .gpill button { padding: 5px 14px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+  .gpill button.on { background: var(--brand-ink); color: var(--brand-cream); }
+  @media (prefers-color-scheme: dark) { .gpill button.on { background: var(--brand-cream); color: var(--brand-ink); } }
+  .gh { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 17px; font-weight: 800; }
+  .gh::first-letter { text-transform: uppercase; }
+  .gh small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+  .gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+  .gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
   .ifoot { margin: 18px 0 20px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
   @media (max-width: 480px) { .srow { grid-template-columns: 1fr auto 6.5em; } .sbar { display: none; } .ih { font-size: 26px; } }
   /* Funnet i avspilleren: flytende boks som kan dras, med strek ned til stedet i banen */

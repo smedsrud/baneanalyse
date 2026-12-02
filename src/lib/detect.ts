@@ -1,11 +1,12 @@
 import type { BlockView } from './model';
 import { mean, bestRolling, median } from './stats';
+import { findTT, type TT } from './tt';
 
 /**
  * Gjenkjenner hva treningen inneholdt, ut fra rundetider (alltid) og watt (hvis sykkelcomputer).
  * Segmentene følger runder, ikke VinkSite-bolker, men går aldri på tvers av bolker.
  */
-export type SegmentType = 'warmup' | 'interval' | 'tempo' | 'rest' | 'f200' | 'sprint' | 'cooldown' | 'easy';
+export type SegmentType = 'warmup' | 'interval' | 'tempo' | 'rest' | 'f200' | 'sprint' | 'cooldown' | 'easy' | 'tt';
 
 export interface Segment {
   id: string;
@@ -21,10 +22,14 @@ export interface Segment {
   n: number;
   /** F200: indeks for den flygende runden. */
   flyingLap?: number;
+  /** Tempoløp (500 m, kilo, forfølgelse). */
+  tt?: TT;
 }
 
 export interface Detection {
   segments: Segment[];
+  /** Tempoløp funnet (også med i segments). */
+  tts: TT[];
   /** Kort sammendrag, f.eks. "2 intervaller · 1 F200". */
   summary: string;
   ftp: number | null;
@@ -34,8 +39,11 @@ export interface Detection {
 
 export const TYPE_LABEL: Record<SegmentType, string> = {
   warmup: 'Oppvarming', interval: 'Intervall', tempo: 'Hardt drag', rest: 'Pause',
-  f200: 'F200', sprint: 'Sprint', cooldown: 'Nedkjøring', easy: 'Rolig',
+  f200: 'F200', sprint: 'Sprint', cooldown: 'Nedkjøring', easy: 'Rolig', tt: 'Tempoløp',
 };
+
+/** Et drag teller som hardt (intervall) fra denne andelen av FTP, når watt finnes. */
+const HARD_FTP = 0.85;
 
 interface LapInfo { block: number; i: number; kmh: number; stop: boolean }
 
@@ -54,12 +62,13 @@ function twoMeans(xs: number[]): [number, number] {
   return [lo, hi];
 }
 
-export function detect(views: BlockView[], trackLength: number, ftpIn?: number): Detection {
+/** rejectTT: tempoløp brukeren har sagt ikke var tempoløp (id), regnes som vanlige drag. */
+export function detect(views: BlockView[], trackLength: number, ftpIn?: number, rejectTT: Set<string> = new Set()): Detection {
   const laps: LapInfo[] = [];
   for (const v of views) v.block.lapTimes.forEach((lt, i) => laps.push({ block: v.block.index, i, kmh: (trackLength / lt) * 3.6, stop: v.block.slowLaps[i] }));
   const moving = laps.filter((l) => !l.stop).map((l) => l.kmh);
   const segments: Segment[] = [];
-  if (moving.length < 3) return { segments, summary: 'For få runder til å gjenkjenne noe', ftp: ftpIn ?? null, thresholdKmh: null };
+  if (moving.length < 3) return { segments, tts: [], summary: 'For få runder til å gjenkjenne noe', ftp: ftpIn ?? null, thresholdKmh: null };
 
   const [easy, hard] = twoMeans(moving);
   const hasHard = hard / easy >= 1.15;
@@ -73,10 +82,15 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number):
     ftp = best > 0 ? Math.round(best * 0.9) : null;
   }
 
+  // 0. Tempoløp: stående start, starter og slutter på konkurransedistansen. Rundene deres brukes ikke til noe annet.
+  const tts = findTT(views, ftp, trackLength, rejectTT);
+  for (const tt of tts) segments.push({ id: tt.id, type: 'tt', block: tt.block, lapFrom: tt.lapFrom, lapTo: tt.lapTo, t0: tt.ts, t1: tt.tf, n: 0, tt });
+
   for (const v of views) {
     const b = v.block, n = b.lapTimes.length;
     const kmh = b.lapTimes.map((lt) => (trackLength / lt) * 3.6);
     const used = new Array(n).fill(false);
+    for (const tt of tts) if (tt.block === b.index) for (let k = tt.lapFrom; k <= tt.lapTo + 1 && k < n; k++) used[k] = true;
     const segOf = (type: SegmentType, from: number, to: number, extra: Partial<Segment> = {}): Segment => ({
       id: `${type}-${b.index}-${from}`, type, block: b.index, lapFrom: from, lapTo: to,
       t0: b.passings[from], t1: b.passings[to + 1], n: 0, ...extra,
@@ -115,7 +129,11 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number):
       let a = i, z = j;
       while (a < z && kmh[a] < 0.93 * med) a++;
       while (z > a && kmh[z] < 0.93 * med) z--;
-      if (z - a + 1 >= 2) segments.push(segOf('interval', a, z));
+      // Med watt: et drag må være minst 85 % av FTP for å telle som hardt (ellers er det oppvarming eller rolig kjøring,
+      // selv om farten skiller seg fra de roligste rundene)
+      const dragW = v.power[0] && ftp ? mean(v.power[0], b.passings[a], b.passings[z + 1]) : null;
+      const hardEnough = dragW === null || !ftp || dragW >= HARD_FTP * ftp;
+      if (z - a + 1 >= 2 && hardEnough) segments.push(segOf('interval', a, z));
       i = j + 1;
     }
 
@@ -128,7 +146,7 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number):
         const m = mean(pw, t, t + 5);
         if (m !== null && m > limit) {
           const lap = Math.max(0, b.passings.findIndex((p) => p > t + 2.5) - 1);
-          const inF200 = segments.some((s) => s.block === b.index && s.type === 'f200' && lap >= s.lapFrom && lap <= s.lapTo);
+          const inF200 = segments.some((s) => s.block === b.index && (s.type === 'f200' || s.type === 'tt') && (s.type === 'tt' ? t + 5 >= s.t0 && t <= s.t1 : lap >= s.lapFrom && lap <= s.lapTo));
           if (!inF200) segments.push({ ...segOf('sprint', lap, lap), t0: t, t1: t + 5 });
           t += 20;
         } else t += 1;
@@ -167,15 +185,17 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number):
 
   const parts: string[] = [];
   const count = (t: SegmentType) => all.filter((s) => s.type === t).length;
+  if (count('tt')) parts.push(all.filter((x) => x.type === 'tt').map((x) => x.tt!.event).join(', '));
   if (count('interval')) parts.push(`${count('interval')} intervaller`);
   if (count('tempo')) parts.push('1 hardt drag');
   if (count('f200')) parts.push(`${count('f200')} F200`);
   if (count('sprint')) parts.push(`${count('sprint')} sprint${count('sprint') > 1 ? 'er' : ''}`);
   const summary = parts.length ? parts.join(' · ') : 'Rolig økt';
 
-  return { segments: all, summary, ftp, thresholdKmh: hasHard ? thr : null };
+  return { segments: all, tts, summary, ftp, thresholdKmh: hasHard ? thr : null };
 }
 
 export function segmentLabel(s: Segment): string {
+  if (s.type === 'tt' && s.tt) return s.tt.event;
   return s.n ? `${TYPE_LABEL[s.type]} ${s.n}` : TYPE_LABEL[s.type];
 }

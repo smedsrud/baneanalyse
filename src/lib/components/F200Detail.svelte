@@ -146,7 +146,7 @@
       <div><span>Snittfart</span><b><Roll value={r.kmh} digits={1} /></b><small>km/t</small></div>
       {#if r.gearInches}<div><span>Utveksling</span><b><Roll value={r.gearInches} digits={1} /><small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
       <div><span>Maks / snitt på 200</span><b><Roll value={r.maxW} /><small> / {w(r.avgW)}</small></b><small>W</small></div>
-      {#if r.balStart !== null}<div><span>W′ igjen ved start/mål</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
+      {#if r.balStart !== null}<div><span>W′bal ved start/mål</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
       <div><span>Fartsøkning</span><b>{r.accelMeters === null ? '–' : Math.round(r.accelMeters)}</b><small>m før start/mål{r.accelPlace ? `, ${r.accelPlace}` : ''}</small></div>
       <div><span>Toppfart</span><b><Roll value={r.topKmh} digits={1} /></b><small>km/t{r.topMeters !== null ? `, ${at(r.topMeters)}` : ''}</small></div>
       <div><span>Toppwatt</span><b><Roll value={r.peakW} /></b><small>W{r.peakMeters !== null ? `, ${at(r.peakMeters)}` : ''}</small></div>

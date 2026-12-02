@@ -48,6 +48,7 @@ Dag-etterpå:
 - [ ] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (F200-panelet har «dette mangler» nå, intervall og resten mangler).
 - [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.
 - [ ] Beregninger som feiler (modellsøk) skal gi en melding og ikke tom visning.
+- [ ] Tekstene når banedata og sykkeldata ikke matcher (ulik tid/dato): i dag dropper analysen sykkeldata uten å si tydelig hvorfor. Skriv om meldingene, og si hva brukeren kan gjøre (velge riktig fil, justere tid).
 
 ## Lagring (gjort 2.12)
 - [x] Økter lagres i IndexedDB (src/lib/store.ts), liste på startsiden, åpne og slette.
@@ -58,6 +59,28 @@ Dag-etterpå:
 - [ ] Mål (F200-tid, FTP/snittwatt på intervaller) som brukeren legger inn, og fremgang mot dem.
 - [ ] Sammenligning av økter over tid (F200-tid, beste watt per varighet, CP/W′).
 - [ ] Melding om løse filer vises ikke når én økt åpnes direkte.
+
+## Profil og sittestilling (bygget 2.12)
+- [x] Sittestilling: CdA per rolig runde på svart, stillinger delt der de skifter, vist i funnene og i profilen. «Raskeste stilling hadde gitt …» på intervaller.
+- [x] Profil (#/profil, ikon i appbaren og på forsiden): kraftkurve 5 s–20 min (bane, inne som referanse), CP og W′ fra ekte maksdrag, stillinger, sprint-CdA, makspuls, vekt og kadens. Kilde på hvert tall (fra data / fra test / satt av deg) med lenke til økta.
+- [x] Innetrening (Zwift/rulle) kjennes igjen på selve fila og lagres som referanse, blandes ikke inn i analysen.
+- [x] Stillingstest gjenkjennes automatisk (minst tre tydelig ulike stillinger i samme trening).
+- [ ] Navn på stillingene (oppreist, drops, hoods …) satt av brukeren.
+- [ ] Sprint-CdA i F200 på 2.12 ble 0,15, urimelig lavt. Sjekk utveksling/fart fra kadens og watt den dagen.
+- [ ] CP-test (3 + 12 min) gjenkjent som test (i dag bare «fra data» når 12 min er nær FTP).
+- [ ] Bruke profilens sprintkurve (historikk) i F200-modellen når én F200 gir for lite data.
+
+## Tempoløp (bygget 2.12)
+- [x] Gjenkjenner 500 m, 1 km og forfølgelse 2/3/4 km: stående start, startsted (start/mål eller forfølgelsesstreken 90/190 m), distanse og slutt på distansen, intensitet. Kjøres før F200 og intervaller, så rundene ikke blir intervaller.
+- [x] Bekreft med bryter på kortet og på siden; «Det var ikke et tempoløp» gjør det til vanlig drag. Lagres per trening.
+- [x] Side per løp: tid, mellomtider per runde og km, start, fordeling, W′bal ved mål, CdA i jevne runder.
+- [ ] Testet bare med kunstig 3000 m (ingen ekte stående start i filene ennå). Test med ekte 500 m, kilo og forfølgelse.
+- [ ] Ideell fordeling for forfølgelse (jevn plan fra CP/W′ og CdA), og «tapt tid» per km mot den.
+- [ ] Fellesstart (keirin, matchsprint, scratch, poengløp) som senere utvidelse.
+
+## Forslag til utvidelse senere
+- [ ] Sammenligne med andres filer (annen rytter): egen funksjon, ikke blandet inn i egne økter. Appen er personlig; filnavn er for svakt til å kjenne igjen rytter (VinkSite kan endre navnene). Ingen rytterprofiler før det trengs.
+- [ ] Flere treninger med lang tid imellom: vis FTP og W′ per økt tydeligere, og vurder W/kg når vekt per økt lagres.
 
 ## Annet
 - [ ] Squat-test (fri stang med sikring) etter sykdom, regn om 5/3/1.

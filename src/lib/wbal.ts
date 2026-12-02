@@ -42,7 +42,7 @@ export function wbalSeries(samples: RideSample[], bal: number[], rideStartMs: nu
     t.push(x);
     v.push(bal[i] / 1000);
   }
-  return { key: 'wbal', label: 'W′ igjen', color, t, v };
+  return { key: 'wbal', label: 'W′bal', color, t, v };
 }
 
 /** Bevegelsesenergi (kJ) ved fart v (km/t), med ca 3 % ekstra for hjul som roterer. */

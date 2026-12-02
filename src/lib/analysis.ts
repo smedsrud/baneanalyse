@@ -653,10 +653,10 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   if (r.balStart !== null && r.balSize) {
     const pct = (x: number) => Math.round((x / r.balSize!) * 100);
     c.push({
-      label: 'W′ (anaerob kapasitet)',
+      label: 'W′bal',
       value: `${pct(r.balStart)} % ved start/mål (${r.balStart.toFixed(1)} kJ), ${r.balFinish !== null ? `${pct(r.balFinish)} % ved mål` : ''}. Tappet ${r.wkjApproach?.toFixed(1) ?? '–'} kJ i tilløpet, ${r.wkjFlying?.toFixed(1) ?? '–'} kJ på 200`,
       verdict: 'info',
-      note: 'W′ er arbeidet du kan gjøre over terskelwatt før du er tom. Alt over terskel bruker av det. Under terskel hentes det sakte inn igjen (modellen er et anslag, og innhentingen er usikker). Mest mulig bør være igjen til 200m.',
+      note: 'W′bal er hvor mye av W′ du har igjen underveis. W′ er arbeidet du kan gjøre over terskelwatt før du er tom; alt over terskel trekker fra, og under terskel hentes det sakte inn igjen (et anslag, innhentingen er usikker). Mest mulig bør være igjen til 200m.',
     });
   }
   if (r.keStart !== null && r.wkjApproach !== null) {
@@ -959,7 +959,7 @@ function scoreF200(r: F200Report, ideal: IdealResult, w0: number, last: Rise | n
   // 2. W′ før start/mål mot ideell innsats med samme fart
   const before = r.wkjApproach ?? 0;
   const excess = Math.max(0, before - ideal.wkjBefore);
-  sc.push({ key: 'before', label: 'W′ igjen ved start/mål', value: clamp100(100 - (100 * excess) / (0.4 * w0)),
+  sc.push({ key: 'before', label: 'W′bal ved start/mål', value: clamp100(100 - (100 * excess) / (0.4 * w0)),
     actual: `${fmt(before)} kJ`, perfect: `${fmt(ideal.wkjBefore)} kJ`,
     note: 'Samme fart ved start/mål kan kjøpes billigere. Overskuddet mangler på 200m.' });
   // 3. Bortkastet fart: W′ i fartsøkninger som ble tapt igjen før det siste hoppet

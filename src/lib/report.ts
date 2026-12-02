@@ -79,7 +79,7 @@ export function buildReport(x: ReportInput): string {
       `- Tilløp: ${n1(r.kjApproach)} kJ totalt, ${n1(r.wkjApproach)} kJ W′. Rullestart ${r.rollStart !== null ? `${n0(-r.rollStart)} s, ${n1(r.rollKJ)} kJ` : 'ikke med'}.`,
       `- Toppfart ${n1(r.topKmh)} km/t, ${ba(r.topMeters)} (${r.topPlace}). Toppwatt ${n0(r.peakW)} W, ${ba(r.peakMeters)} (${r.peakPlace}).`,
       `- Siste fartsøkning ${n0(r.accelMeters)} m før start/mål (${r.accelPlace}), fra ${n1(r.accelFromKmh)} km/t.`,
-      `- W′ igjen: ${n1(r.balStart)} kJ ved start/mål, ${n1(r.balFinish)} kJ ved mål. Bevegelsesenergi ved start/mål ${n1(r.keStart)} kJ. CdA ${r.cdA?.toFixed(3) ?? '–'} m².`,
+      `- W′bal: ${n1(r.balStart)} kJ ved start/mål, ${n1(r.balFinish)} kJ ved mål. Bevegelsesenergi ved start/mål ${n1(r.keStart)} kJ. CdA ${r.cdA?.toFixed(3) ?? '–'} m².`,
     ].join('\n'));
     if (r.rises.length) {
       out.push(`\nFartsøkninger:`);
