@@ -12,8 +12,8 @@
 
   const values = $derived(Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => +(min + i * step).toFixed(digits)));
   const snapped = $derived(values.reduce((a, b) => (Math.abs(b - value) < Math.abs(a - value) ? b : a), values[0]));
-  /** Hakk lenger unna nålen enn dette skjules: skiva viser 96° av ringen. */
-  const REACH = $derived(Math.floor(48 / deg));
+  /** Hakk lenger unna nålen enn dette skjules: skiva viser hele buen (ca 170°). */
+  const REACH = $derived(Math.floor(86 / deg));
   const uid = `wd${Math.random().toString(36).slice(2, 8)}`;
 
   const d = createDetent<number>(() => ({
@@ -49,10 +49,10 @@
     <svg viewBox="0 18 320 150" aria-hidden="true">
       <defs>
         <linearGradient id="{uid}-fade" x1="0" x2="1">
-          <stop offset="0" stop-color="#fff" stop-opacity="0" />
-          <stop offset="0.24" stop-color="#fff" />
-          <stop offset="0.76" stop-color="#fff" />
-          <stop offset="1" stop-color="#fff" stop-opacity="0" />
+          <stop offset="0.02" stop-color="#fff" stop-opacity="0" />
+          <stop offset="0.14" stop-color="#fff" />
+          <stop offset="0.86" stop-color="#fff" />
+          <stop offset="0.98" stop-color="#fff" stop-opacity="0" />
         </linearGradient>
         <mask id="{uid}-mask"><rect x="0" y="0" width="320" height="172" fill="url(#{uid}-fade)" /></mask>
       </defs>

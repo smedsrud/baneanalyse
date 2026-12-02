@@ -2,11 +2,13 @@
   import Logo from './Logo.svelte';
   import { isVinkFit } from '../parse/vinksite';
 
-  let { onanalyze, ontest, oncontinue = null, error = '' }: {
+  let { onanalyze, ontest, oncontinue = null, onsettings, error = '' }: {
     onanalyze: (timing: File, ride: File | null) => void;
     ontest: () => void;
     /** Data er allerede lastet: vis snarvei tilbake til analysen. */
     oncontinue?: (() => void) | null;
+    /** Åpne innstillingene (rytter og sykkel), også før filene er lastet inn. */
+    onsettings?: () => void;
     error?: string;
   } = $props();
 
@@ -37,6 +39,11 @@
 
 <div class="home">
   <div class="hero">
+    {#if onsettings}
+      <button class="gear" onclick={onsettings} aria-label="Innstillinger" title="Rytter og sykkel">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+      </button>
+    {/if}
     <div class="mark"><Logo animate={intro} /></div>
     <p class="payoff" class:late={intro}>Your <em>slightly</em> smarter-than-you analysis tool for individual track performances</p>
   </div>
@@ -80,6 +87,9 @@
 <style>
   .home { min-height: 100svh; display: flex; flex-direction: column; }
   .hero { background: var(--brand-ink); color: var(--brand-cream); padding: max(28px, env(safe-area-inset-top, 0px)) 16px 22px; text-align: center; position: relative; }
+  .gear { position: absolute; right: max(10px, env(safe-area-inset-right, 0px)); top: max(10px, env(safe-area-inset-top, 0px)); z-index: 2; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--brand-cream); opacity: 0.8; }
+  .gear:hover { background: rgb(239 229 211 / 0.1); opacity: 1; }
+  .gear svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--stripes); }
   .mark { width: min(560px, 92%); margin: 0 auto; }
   .payoff { margin: 14px auto 0; font-size: 14px; line-height: 1.4; letter-spacing: 0.01em; opacity: 0.82; text-wrap: balance; }

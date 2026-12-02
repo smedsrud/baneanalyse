@@ -82,7 +82,7 @@
   }
   let route = $state<Route>(typeof location !== 'undefined' ? parseHash(location.hash) : { name: 'home' });
   /** Skjermen som vises: uten data går alt til start. */
-  const screen = $derived<Route>(timing ? route : { name: 'home' });
+  const screen = $derived<Route>(timing || route.name === 'settings' ? route : { name: 'home' });
   const screenKey = $derived(screen.name + ('id' in screen ? screen.id ?? '' : 'block' in screen ? screen.block : 'cat' in screen ? screen.cat : ''));
   /** Rulleposisjon per skjerm, så tilbake havner der du var. */
   const scrollAt = new Map<string, number>();
@@ -109,6 +109,7 @@
   const parent = $derived.by(() =>
     screen.name === 'play' ? playFrom
     : screen.name === 'insight' ? '#/'
+    : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
     : screen.name === 'found' ? (findings.length ? '#/innsikt' : '#/')
     : screen.name === 'f200' ? '#/f200'
@@ -881,12 +882,116 @@
   </span>
 {/snippet}
 
+{#snippet settingsBody()}
+  <section class="settings">
+    {#if timing}
+      <div class="sfiles">
+        <div>
+          <p><b>Banedata</b> {timing.name} · {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</p>
+          {#if rawRide}<p><b>Sykkeldata</b> {rawRide.name} · {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}{ride?.hrSimulated ? ', puls simulert' : ''}</p>{/if}
+        </div>
+        <div class="sbtns">
+          <button class="btn-primary" onclick={() => nav('#/')}>Ny analyse</button>
+          <button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>
+        </div>
+      </div>
+    {:else}
+      <p class="sintro">Rytter og sykkel huskes på denne enheten og brukes i alle analyser. Det som hentes fra treningen (FTP fra fila, W′-anslag, utveksling og synkronisering) kommer når filene er lastet inn.</p>
+    {/if}
+
+    <h2 class="sh">Rytter</h2>
+    <div class="srow2">
+      <div class="sdesc"><h3>Vekt</h3><p>Sammen med sykkelen {(riderKg + bikeKg).toFixed(1).replace('.', ',')} kg i fysikkmodellen.</p></div>
+      <div class="sctl"><WeightDial bind:value={riderKg} min={40} max={150} step={0.5} digits={1} deg={2.5} major={2} labelEvery={10} label="Rytterens vekt" /></div>
+    </div>
+    <div class="srow2">
+      <div class="sdesc">
+        <h3>FTP</h3>
+        <p>{ftpSet !== null ? 'Satt av deg.' : !rawRide ? 'Hentes fra FIT-fila eller anslås fra treningen.' : ride?.ftp ? 'Fra FIT-fila.' : 'Anslått fra beste 5 min.'} Terskelen for W′ og for vurderingen av tilløpet.</p>
+        {#if ftpSet !== null}<button class="link" onclick={() => (ftpSet = null)}>Bruk {ride?.ftp ? 'fila' : 'anslaget'} ({ftpAuto ?? '–'} W)</button>{/if}
+      </div>
+      <div class="sctl"><Wheel bind:value={() => detection?.ftp ?? ftpAuto ?? ftpSet ?? 250, (v) => { if (v !== (detection?.ftp ?? ftpAuto)) ftpSet = v; }} min={150} max={500} step={5} unit="W" label="FTP" /></div>
+    </div>
+    <div class="srow2">
+      <div class="sdesc">
+        <h3>W′ (anaerob kapasitet)</h3>
+        <p>{wSizeSet === null ? 'Anslått fra treningen og FTP' : 'Satt av deg'}. Henger sammen med FTP: lavere FTP gir større W′.{#if rawRide && wSizeSet === null}{' '}Treningen krever minst {wMinKj?.toFixed(1).replace('.', ',') ?? '–'} kJ, aldri under 20.{/if} Typisk 15–30 kJ for sprintere.</p>
+        {#if wSizeSet !== null}<button class="link" onclick={() => (wSizeSet = null)}>Anslå fra treningen</button>{/if}
+      </div>
+      <div class="sctl"><Wheel bind:value={() => wSizeKj, (v) => { if (v !== wSizeKj) wSizeSet = v; }} min={5} max={60} step={0.5} digits={1} unit="kJ" label="W′ i kJ" /></div>
+    </div>
+    <div class="srow2">
+      <div class="sdesc"><h3>Maks puls</h3><p>{maxHrSet === null ? 'Ikke satt.' : 'Satt av deg.'} Fila har bare høyeste puls i treningen{sessionMaxHr ? ` (${sessionMaxHr})` : ''}. Brukes til puls i prosent av maks.</p></div>
+      <div class="sctl"><Wheel bind:value={() => maxHrSet ?? sessionMaxHr ?? 190, (v) => (maxHrSet = v)} min={140} max={220} unit="bpm" label="Maks puls" /></div>
+    </div>
+    <div class="srow2">
+      <div class="sdesc">
+        <h3>Beste kadens for sprintwatt</h3>
+        <p>Der du har mest sprintwatt. Høyeste kadens i en full spurt på vanlig gir er et greit utgangspunkt; beste ligger gjerne litt under.</p>
+        {#if cadFit}<p class="sfine">Treningen: topp ca {Math.round(cadFit.peak)} W ved {cadFit.cadOpt} rpm.</p>{/if}
+      </div>
+      <div class="sctl"><Wheel bind:value={cadOptSet} min={90} max={150} unit="rpm" label="Beste kadens" /></div>
+    </div>
+
+    <h2 class="sh">Sykkel</h2>
+    <div class="srow2">
+      <div class="sdesc"><h3>Vekt</h3><p>Sykkelen alene.</p></div>
+      <div class="sctl"><WeightDial bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} deg={2.5} major={5} labelEvery={10} label="Sykkelens vekt" /></div>
+    </div>
+    <div class="srow2">
+      <div class="sdesc"><h3>Klinge</h3><p>Brukes til å regne ut tannhjulet bak fra utvekslingen.</p></div>
+      <div class="sctl"><Wheel bind:value={chainring} min={40} max={77} unit="T" label="Klinge" /></div>
+    </div>
+    <div class="srow2">
+      <div class="sdesc"><h3>Hjulomkrets</h3><p>Typisk ca 2070 mm (18 mm dekk) til 2136 mm (28 mm dekk).</p></div>
+      <div class="sctl"><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></div>
+    </div>
+    {#if gears}
+      <div class="sgears">
+        <h3>Utveksling i treningen</h3>
+        <p class="sfine">Fart regnes fra kadens og meter per tråkk i hver bolk, fra hjulsensoren skalert med rundetidene, eller fra de raskeste rundene.</p>
+        <table>
+          <tbody>
+            {#each gears as g}
+              {@const c = cogOf(g.mpr)}
+              <tr><td>Bolk {g.index + 1}</td><td>{chainring}/{Math.round(c)}</td><td>{gearInches(g.mpr).toFixed(1).replace('.', ',')} in</td><td>{g.mpr.toFixed(2).replace('.', ',')} m/tråkk</td><td class="sfine">fra {g.source}</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+
+    {#if rawRide}
+      <h2 class="sh">Synkronisering</h2>
+      <div class="srow2">
+        <div class="sdesc">
+          <h3>Tidsforskyvning, sykkelcomputer</h3>
+          <p>{align ? `${alignNote}. Sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s.` : alignNote || 'Hvor mye sykkeldataene skal flyttes for å stemme med tidtakingen.'}</p>
+          <button class="link" onclick={runAlign}>Finn automatisk</button>
+        </div>
+        <div class="sctl">
+          <Detent items={OFFSETS} value={Math.round(offsetMs / 100) / 10} onChange={(v: number) => (offsetMs = Math.round(v * 1000))} visibleCount={3} itemHeight={34} width={150} label="Tidsforskyvning i sekunder" preset="snappy">
+            {#snippet item(v: number, { selected })}<span class="dn" class:sel={selected}>{v >= 0 ? '+' : '−'}{Math.abs(v).toFixed(1)} s</span>{/snippet}
+          </Detent>
+        </div>
+      </div>
+    {/if}
+  </section>
+{/snippet}
+
 <svelte:window onkeydown={onKey} />
 
 {#if loading}
   <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
 {:else if screen.name === 'home'}
-  <Home onanalyze={analyzeFiles} ontest={loadTestData} {error} oncontinue={timing ? () => nav('#/funnet') : null} />
+  <Home onanalyze={analyzeFiles} ontest={loadTestData} {error} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} />
+{:else if !timing && screen.name === 'settings'}
+  <header class="bar">
+    <button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>
+    <button class="brand" onclick={() => nav('#/')} aria-label="Til forsiden"><span class="mk"><Logo /></span></button>
+    <div class="title"><b>Innstillinger</b></div>
+  </header>
+  <main class="screen settings">{@render settingsBody()}</main>
 {:else if timing && view && block && detection}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -1411,87 +1516,7 @@
         {/if}
 
       {:else if screen.name === 'settings'}
-        <section class="settings">
-          <div class="files">
-            <span><b>Banedata</b> {timing.name}: {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</span>
-            {#if rawRide}
-              <span><b>Sykkeldata</b> {rawRide.name}: {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}, {rawRide.lapPresses.length} lap-trykk{ride?.hrSimulated ? ', puls simulert' : ''}</span>
-            {/if}
-            <div class="row">
-              <button class="btn-primary" onclick={() => nav('#/')}>Ny analyse</button>
-              <button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>
-            </div>
-          </div>
-          {#if rawRide}
-            <fieldset>
-              <legend>Rytter</legend>
-              <div class="dials">
-                <div class="dialbox"><span class="lab">Vekt</span><WeightDial bind:value={riderKg} min={40} max={150} step={0.5} digits={1} deg={2.5} major={2} labelEvery={10} label="Rytterens vekt" /></div>
-                <div class="col">
-                  <label><span class="lab">FTP (terskelwatt)</span><Wheel bind:value={() => detection.ftp ?? ftpAuto ?? 250, (v) => { if (v !== (detection.ftp ?? ftpAuto)) ftpSet = v; }} min={150} max={500} step={5} unit="W" label="FTP" /></label>
-                  <p class="muted">{ftpSet !== null ? 'Satt av deg.' : ride?.ftp ? 'Fra FIT-fila.' : 'Anslått fra beste 5 min.'} Terskel for W′ og for å kjenne igjen sprinter og vurdere tilløpet.{#if ftpSet !== null} <button class="link" onclick={() => (ftpSet = null)}>Bruk {ride?.ftp ? 'fila' : 'anslaget'} ({ftpAuto ?? '–'} W)</button>{/if}</p>
-                  <label><span class="lab">W′ (anaerob kapasitet)</span><Wheel bind:value={() => wSizeKj, (v) => { if (v !== wSizeKj) wSizeSet = v; }} min={5} max={60} step={0.5} digits={1} unit="kJ" label="W′ i kJ" /></label>
-                  <p class="muted">{wSizeSet === null ? 'Anslått' : 'Satt av deg'}. Treningen krever minst {wMinKj?.toFixed(1) ?? '–'} kJ for at W′ ikke skal gå tomt, anslaget bruker det, men aldri under 20 kJ. Typisk for sprintere: 15 til 30 kJ.{#if wSizeSet !== null} <button class="link" onclick={() => (wSizeSet = null)}>Anslå fra treningen</button>{/if}</p>
-                </div>
-              </div>
-              <div class="dials">
-                <div class="col">
-                  <label><span class="lab">Maks puls</span><Wheel bind:value={() => maxHrSet ?? sessionMaxHr ?? 190, (v) => (maxHrSet = v)} min={140} max={220} unit="bpm" label="Maks puls" /></label>
-                  <p class="muted">{maxHrSet === null ? 'Ikke satt.' : 'Satt av deg.'} FIT-fila har bare høyeste puls i treningen{sessionMaxHr ? ` (${sessionMaxHr} bpm)` : ''}, ikke din maks. Brukes til å vise puls som andel av maks.</p>
-                </div>
-                <div class="col">
-                  <label><span class="lab">Beste kadens for sprintwatt</span><Wheel bind:value={cadOptSet} min={90} max={150} unit="rpm" label="Beste kadens" /></label>
-                  <p class="muted">Kadensen der du har mest sprintwatt. Under den har du mindre kraft, så tungt gir krever en tidligere opptrapping. Kjenner du den ikke: høyeste kadens du når i en full spurt på ditt vanlige gir er et greit utgangspunkt, beste kadens ligger gjerne litt under den.</p>
-                </div>
-              </div>
-              {#if cadFit}
-                <p class="muted">Watt mot kadens: topp ca {Math.round(cadFit.peak)} W ved {cadFit.cadOpt} rpm, tilpasset høyeste watt per kadens i treningen ({cadFit.points.map((q) => `${Math.round(q.c)}: ${Math.round(q.p)}`).join(', ')}).</p>
-              {/if}
-            </fieldset>
-
-            <fieldset>
-              <legend>Sykkel</legend>
-              <div class="dials">
-                <div class="dialbox"><span class="lab">Vekt</span><WeightDial bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} deg={2.5} major={5} labelEvery={10} label="Sykkelens vekt" /></div>
-                {#if gears}
-                  <div class="col">
-                    <label><span class="lab">Klinge</span><Wheel bind:value={chainring} min={40} max={70} unit="T" label="Klinge" /></label>
-                    <label><span class="lab">Hjulomkrets</span><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></label>
-                  </div>
-                {/if}
-              </div>
-              <p class="muted">Rytter og sykkel til sammen {(riderKg + bikeKg).toFixed(1)} kg, brukt til bevegelsesenergi og fysikkmodellen.</p>
-              {#if gears}
-                <p class="muted">Fart regnes fra kadens med utvekslingen i hver bolk. Meter per omdreining kommer fra hjulsensoren (forholdet hjul/kadens) skalert med rundetidene, eller fra de raskeste rundene.</p>
-                <div class="gears">
-                  {#each gears as g}
-                    {@const c = cogOf(g.mpr)}
-                    <span><b>Bolk {g.index + 1}</b> {g.mpr.toFixed(3)} m/omdr., {gearInches(g.mpr).toFixed(1)} gear inches ≈ {chainring}/{Math.round(c)} <small class="muted">(effektiv omkrets {Math.round((g.mpr * Math.round(c) / chainring) * 1000)} mm, fra {g.source})</small></span>
-                  {/each}
-                </div>
-              {/if}
-            </fieldset>
-
-            <fieldset>
-              <legend>Synkronisering</legend>
-              <div class="sync">
-                <div class="drum">
-                  <span class="lab">Tidsforskyvning sykkelcomputer</span>
-                  <Detent items={OFFSETS} value={Math.round(offsetMs / 100) / 10} onChange={(v: number) => (offsetMs = Math.round(v * 1000))} visibleCount={3} itemHeight={34} width={150} label="Tidsforskyvning i sekunder" preset="snappy">
-                    {#snippet item(v: number, { selected })}<span class="dn" class:sel={selected}>{v >= 0 ? '+' : '−'}{Math.abs(v).toFixed(1)} s</span>{/snippet}
-                  </Detent>
-                </div>
-                <div class="col">
-                  <button onclick={runAlign}>Auto</button>
-                  {#if align}<p class="muted">{alignNote}. Sannsynlig {sign(align.rangeMs[0])} til {sign(align.rangeMs[1])} s.</p>
-                  {:else if alignNote}<p class="muted">{alignNote}</p>{/if}
-                </div>
-              </div>
-            </fieldset>
-          {:else}
-            <p class="muted">Last inn FIT fra sykkelcomputeren for å justere tid og utstyr.</p>
-          {/if}
-        </section>
+        {@render settingsBody()}
       {/if}
     </main>
   {/key}
@@ -1763,22 +1788,31 @@
   tr.slow td { color: var(--text-secondary); font-style: italic; }
 
   /* Innstillinger */
-  .settings { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-  .settings .files { display: flex; flex-direction: column; gap: 4px; }
-  .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-variant-numeric: tabular-nums; margin-top: 6px; }
-  .settings p.muted { margin: 0; font-size: 12px; max-width: 80ch; }
-  .settings input { width: 64px; padding: 4px 6px; }
-  .settings .gears { display: flex; flex-direction: column; gap: 4px; }
-  fieldset { border: 1px solid var(--grid); border-radius: 14px; padding: 10px 16px 16px; margin: 14px 0 0; min-width: 0; }
-  legend { padding: 0 6px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
-  .dials { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
-  .dialbox { display: flex; flex-direction: column; gap: 2px; flex: 0 1 280px; width: min(280px, 100%); }
-  .dials .col, .sync .col { display: flex; flex-direction: column; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 420px; }
-  .dials .col label { display: flex; flex-direction: column; gap: 4px; }
-  .lab { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
-  .link { border: 0; background: none; padding: 0; color: var(--text-primary); text-decoration: underline; font-size: 12px; }
-  .sync { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
-  .drum { display: flex; flex-direction: column; gap: 4px; }
+  /* Innstillinger: én rad per innstilling, navn og kort forklaring til venstre, kontrollen til høyre */
+  .settings { max-width: 860px; margin: 0 auto; font-size: 14px; }
+  .sfiles { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); }
+  .sfiles p { margin: 2px 0; font-size: 13px; color: var(--text-secondary); }
+  .sfiles b { color: var(--text-primary); margin-right: 4px; }
+  .sbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sintro { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+  .sh { margin: 30px 0 0; padding-bottom: 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); border-bottom: 1px solid var(--grid-strong); }
+  .srow2 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 12px 32px; padding: 18px 0; border-bottom: 1px solid var(--grid); }
+  .sdesc h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
+  .sdesc p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 46ch; }
+  .sdesc .link { margin-top: 6px; font-size: 13px; }
+  .sfine { font-size: 12px; color: var(--text-secondary); }
+  .sdesc .sfine { margin-top: 4px; }
+  .sctl { display: flex; justify-content: center; min-width: 0; }
+  .sgears { padding: 18px 0; }
+  .sgears h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
+  .sgears table { margin-top: 10px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .sgears td { padding: 5px 16px 5px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  .sgears td:first-child { font-weight: 700; }
+  @media (max-width: 640px) {
+    .srow2 { grid-template-columns: 1fr; gap: 10px; }
+    .sctl { justify-content: stretch; }
+    .sgears table { width: 100%; }
+  }
   .dn { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text-secondary); }
   .dn.sel { font-size: 19px; font-weight: 700; color: var(--text-primary); }
   .wheels { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-top: 6px; }
