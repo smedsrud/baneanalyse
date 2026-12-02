@@ -49,6 +49,13 @@ Dag-etterpå:
 - [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.
 - [ ] Beregninger som feiler (modellsøk) skal gi en melding og ikke tom visning.
 
+## Lagring (gjort 2.12)
+- [x] Økter lagres i IndexedDB (src/lib/store.ts), liste på startsiden, åpne og slette.
+- [x] Opplasting tåler mange filer, sorteres og pares etter tid/dato (src/lib/group.ts).
+- [x] Backup og import (én JSON-fil, slår sammen uten duplikater, tar med innstillinger).
+- [ ] Sammenligning av økter over tid (F200-tid, beste watt per varighet, CP/W′).
+- [ ] Melding om løse filer vises ikke når én økt åpnes direkte.
+
 ## Annet
 - [ ] Squat-test (fri stang med sikring) etter sykdom, regn om 5/3/1.
 - [ ] Neste 4×4: 315 W, +5 W-regelen.

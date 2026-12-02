@@ -1,8 +1,9 @@
 <script lang="ts">
   import Logo from './Logo.svelte';
   import { isVinkFit } from '../parse/vinksite';
+  import type { SessionInfo } from '../store';
 
-  let { onanalyze, ontest, oncontinue = null, onsettings, error = '' }: {
+  let { onanalyze, ontest, oncontinue = null, onsettings, error = '', notice = '', sessions = [], usage = null, onfiles, onopen, ondelete, onbackup, onrestore }: {
     onanalyze: (timing: File, ride: File | null) => void;
     ontest: () => void;
     /** Data er allerede lastet: vis snarvei tilbake til analysen. */
@@ -10,6 +11,16 @@
     /** Åpne innstillingene (rytter og sykkel), også før filene er lastet inn. */
     onsettings?: () => void;
     error?: string;
+    /** Melding etter lagring/import. */
+    notice?: string;
+    sessions?: SessionInfo[];
+    usage?: { used: number; quota: number; persisted: boolean } | null;
+    /** Mange filer på en gang: sorter etter dato og lagre som økter. */
+    onfiles?: (files: File[]) => void;
+    onopen?: (id: string) => void;
+    ondelete?: (id: string) => void;
+    onbackup?: () => void;
+    onrestore?: (file: File) => void;
   } = $props();
 
   /** Introen spilles første gang logoen vises i denne treningen. */
@@ -23,7 +34,10 @@
   /** Sorterer filene: CSV og VinkSite-FIT er tidtaking, annen FIT er sykkelcomputer. */
   async function take(files: FileList | File[] | null | undefined) {
     note = '';
-    for (const f of files ?? []) {
+    const list = [...(files ?? [])];
+    // Flere enn to filer: sorter etter dato og lagre som økter
+    if (list.length > 2 && onfiles) { onfiles(list); return; }
+    for (const f of list) {
       const n = f.name.toLowerCase();
       if (n.endsWith('.csv')) timingFile = f;
       else if (n.endsWith('.fit')) {
@@ -69,7 +83,7 @@
         {#if rideFile}<button class="x" onclick={() => (rideFile = null)} aria-label="Fjern fila fra sykkelcomputeren">×</button>{/if}
         <label class="pick">{rideFile ? 'Bytt' : 'Velg'}<input type="file" accept=".fit" onchange={pick} /></label>
       </div>
-      <label class="many">eller slipp begge filene her, eller <u>velg flere på en gang</u><input type="file" accept=".csv,.fit" multiple onchange={pick} /></label>
+      <label class="many">eller slipp flere økter her, så sorterer jeg etter dato, eller <u>velg flere på en gang</u><input type="file" accept=".csv,.fit" multiple onchange={pick} /></label>
     </div>
 
     <button class="btn-primary go" disabled={!timingFile || !rideFile} onclick={() => timingFile && rideFile && onanalyze(timingFile, rideFile)}>Analyser</button>
@@ -80,7 +94,32 @@
     <button class="test" onclick={ontest}>Prøv med eksempeldata <small>29.11: 3 intervaller og 3 F200</small></button>
     {#if oncontinue}<button class="test" onclick={oncontinue}>Tilbake til analysen →</button>{/if}
 
-    <p class="priv">Filene leses bare på denne enheten og sendes ikke noe sted.</p>
+    {#if notice}<p class="ok" role="status">{notice}</p>{/if}
+
+    {#if sessions.length}
+      <h2 class="sess-h">Lagrede økter</h2>
+      <ul class="sess">
+        {#each sessions as s (s.id)}
+          <li>
+            <button class="open" onclick={() => onopen?.(s.id)}>
+              <b>{s.date}</b>
+              <small>{s.nLaps} runder i {s.nBlocks} {s.nBlocks === 1 ? 'bolk' : 'bolker'} · {s.ride ? 'med sykkeldata' : 'bare tidtaking'}</small>
+            </button>
+            <button class="del" onclick={() => { if (confirm(`Slette økta ${s.date}?`)) ondelete?.(s.id); }} aria-label="Slett økta {s.date}" title="Slett">×</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if onbackup || onrestore}
+      <div class="backup">
+        <button class="link" onclick={onbackup} disabled={!sessions.length}>Last ned backup</button>
+        <label class="link">Importer backup<input type="file" accept=".json,application/json" onchange={(e) => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; if (f) onrestore?.(f); (e.currentTarget as HTMLInputElement).value = ''; }} /></label>
+        {#if usage}<small>{sessions.length} økter · {(usage.used / 1e6).toFixed(1)} MB brukt av ca {(usage.quota / 1e9).toFixed(1)} GB{usage.persisted ? '' : ' · nettleseren kan slette dem hvis plassen blir trang. Last ned backup av og til'}</small>{/if}
+      </div>
+    {/if}
+
+    <p class="priv">Filene leses bare på denne enheten og sendes ikke noe sted. Øktene lagres i nettleseren din.</p>
   </div>
 </div>
 
@@ -123,4 +162,17 @@
   .err { color: var(--status-critical); font-size: 13px; margin: 0; }
   .priv { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
   @media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
+  .ok { color: var(--status-good); font-size: 14px; margin: 0; }
+  .sess-h { font-size: 15px; margin: 8px 0 0; }
+  .sess { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .sess li { display: flex; gap: 6px; align-items: stretch; }
+  .sess .open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
+  .sess .open small { color: var(--text-secondary); font-size: 12px; }
+  .sess .del { flex: none; width: 40px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); font-size: 18px; color: var(--text-secondary); }
+  .backup { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+  .backup small { flex-basis: 100%; color: var(--text-secondary); font-size: 12px; }
+  .backup label.link { cursor: pointer; }
+  .backup label.link input { display: none; }
+  .link { background: none; border: none; padding: 0; color: var(--brand-cyan, var(--series-1)); text-decoration: underline; font-size: 14px; cursor: pointer; }
+  .link:disabled { opacity: 0.45; cursor: default; }
 </style>

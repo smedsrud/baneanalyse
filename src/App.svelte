@@ -23,6 +23,8 @@
   import Trim from './lib/components/Trim.svelte';
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
+  import { readFiles, pair } from './lib/group';
+  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, type SessionInfo } from './lib/store';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
@@ -685,12 +687,65 @@
       nav('#/');
     }
   }
-  function analyzeFiles(tf: File, rf: File | null) {
-    analyze(async () => ({
-      timing: { data: tf.name.toLowerCase().endsWith('.csv') ? await tf.text() : await tf.arrayBuffer(), name: tf.name },
-      ride: rf ? { data: await rf.arrayBuffer(), name: rf.name } : null,
-    }));
+  // ---- Lagrede økter ----
+  let sessions = $state<SessionInfo[]>([]);
+  let usageInfo = $state<{ used: number; quota: number; persisted: boolean } | null>(null);
+  let notice = $state('');
+  async function refreshSessions() {
+    try { sessions = await listSessions(); usageInfo = await storageUsage(); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
   }
+  refreshSessions();
+  /** Filer fra opplasting: sorter etter dato, lagre hver økt, og åpne den hvis det er én. */
+  async function handleFiles(files: File[]) {
+    error = ''; notice = '';
+    loading = { p: 0.05, label: 'Sorterer filer', sub: `${files.length} filer` };
+    try {
+      const { timings, rides, notes } = await readFiles(files);
+      if (!timings.length) { loading = null; error = notes.join(' ') || 'Fant ingen tidtakingsfil (VinkSite CSV eller FIT).'; return; }
+      const g = pair(timings, rides);
+      let added = 0, dup = 0;
+      for (const grp of g.groups) {
+        try {
+          const rec = await makeSession(grp.timing.t, grp.timing.stored, grp.ride?.stored ?? null);
+          if (await saveSession(rec)) added++; else dup++;
+        } catch (e) { notes.push(`Kunne ikke lagre ${grp.timing.file.name}: ${e instanceof Error ? e.message : e}`); }
+      }
+      void requestPersist();
+      await refreshSessions();
+      const bits = [added ? `${added} ${added === 1 ? 'økt' : 'økter'} lagret` : '', dup ? `${dup} fantes fra før` : '', ...g.notes, ...notes].filter(Boolean);
+      notice = bits.join('. ');
+      loading = null;
+      if (g.groups.length === 1) { await openStored(g.groups[0].timing.stored, g.groups[0].ride?.stored ?? null); }
+    } catch (e) { loading = null; error = String(e instanceof Error ? e.message : e); }
+  }
+  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null) {
+    return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }));
+  }
+  async function openSession(id: string) {
+    const s = await getSession(id);
+    if (!s) { error = 'Fant ikke økta lenger.'; await refreshSessions(); return; }
+    notice = '';
+    await openStored(s.timing, s.ride);
+  }
+  async function removeSession(id: string) { await deleteSession(id); await refreshSessions(); }
+  async function backup() {
+    try {
+      const { blob, name, count } = await exportAll();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      notice = `Backup med ${count} ${count === 1 ? 'økt' : 'økter'} lastet ned (${name}).`;
+    } catch (e) { error = `Kunne ikke lage backup: ${e instanceof Error ? e.message : e}`; }
+  }
+  async function restore(f: File) {
+    error = ''; notice = '';
+    try {
+      const r = await importAll(f);
+      await refreshSessions();
+      notice = `${r.added} ${r.added === 1 ? 'økt' : 'økter'} importert${r.skipped ? `, ${r.skipped} fantes fra før` : ''}${r.settings ? ', innstillinger hentet' : ''}. ${r.settings ? 'Last siden på nytt for å bruke innstillingene.' : ''}`;
+    } catch (e) { error = String(e instanceof Error ? e.message : e); }
+  }
+  function analyzeFiles(tf: File, rf: File | null) { handleFiles(rf ? [tf, rf] : [tf]); }
   function loadTestData() {
     // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), hjulsensor, puls og lap-trykk
     chainring = 60; cog = 15; circMm = 2095;
@@ -984,7 +1039,7 @@
 {#if loading}
   <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
 {:else if screen.name === 'home'}
-  <Home onanalyze={analyzeFiles} ontest={loadTestData} {error} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} />
+  <Home onanalyze={analyzeFiles} ontest={loadTestData} {error} {notice} {sessions} usage={usageInfo} onfiles={handleFiles} onopen={openSession} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} />
 {:else if !timing && screen.name === 'settings'}
   <header class="bar">
     <button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>
