@@ -1096,14 +1096,6 @@
         {@const bestR = f200s.find((r) => r.segment.id === bestF200)}
         <div class="insight">
           <p class="kicker">{sessionDay} · Asker · {f200s.length} F200</p>
-          {#if top}
-            <h1 class="ih">Jobb med: <em>{FOCUS[top.phase ?? 'sprint']}</em></h1>
-            <p class="ilead">Mest å hente på {segmentLabel(top.report.segment)}: ca {nb2(top.totalS ?? 0)} s mot din ideelle F200 med samme energi.{#if bestR && bestR.segment.id !== top.report.segment.id}{` ${segmentLabel(bestR.segment)} var nærmest planen.`}{/if}</p>
-          {:else}
-            <h1 class="ih">{f200s.length ? 'Godt kjørt' : 'Treningen'}</h1>
-            <p class="ilead">{f200s.length ? 'Ingen F200 lå mer enn noen hundredeler fra din ideelle F200 med samme energi.' : 'Øvelsene som ble gjenkjent, og det som er verdt å se på.'}</p>
-          {/if}
-
           <div class="ov" role="table" aria-label="Øvelser og funn">
             <div class="ovh" role="row"><span role="columnheader">Øvelse</span><span role="columnheader">Resultat</span><span role="columnheader">Mulig</span><span role="columnheader">Funn</span><span></span></div>
             {#each ovRows as r (r.kind + r.id)}
