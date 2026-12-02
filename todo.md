@@ -53,6 +53,9 @@ Dag-etterpå:
 - [x] Økter lagres i IndexedDB (src/lib/store.ts), liste på startsiden, åpne og slette.
 - [x] Opplasting tåler mange filer, sorteres og pares etter tid/dato (src/lib/group.ts).
 - [x] Backup og import (én JSON-fil, slår sammen uten duplikater, tar med innstillinger).
+- [x] Økta samlet (2.12): intervallserier som én enhet med feil lagt på riktig intervall, F200 samlet med felles nevner.
+- [ ] Felles nevner på tvers av økter (samme type over flere dager): trenger lagret analysesammendrag per økt.
+- [ ] Mål (F200-tid, FTP/snittwatt på intervaller) som brukeren legger inn, og fremgang mot dem.
 - [ ] Sammenligning av økter over tid (F200-tid, beste watt per varighet, CP/W′).
 - [ ] Melding om løse filer vises ikke når én økt åpnes direkte.
 

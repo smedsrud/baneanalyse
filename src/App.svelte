@@ -38,6 +38,8 @@
   import { buildReport } from './lib/report';
   import { keyFindings, type Finding } from './lib/findings';
   import { overviewRows } from './lib/overview';
+  import { analyseSession } from './lib/session';
+  import SessionSummary from './lib/components/SessionSummary.svelte';
   import ExportBar from './lib/components/ExportBar.svelte';
   import LapTable from './lib/components/LapTable.svelte';
   import type { PowerMarks } from './lib/wattColor';
@@ -384,6 +386,7 @@
 
   const ovRows = $derived(overviewRows(f200s, intervals, findings));
   const hasOverview = $derived(ovRows.length > 0);
+  const sessionA = $derived(analyseSession(f200s, intervals));
   const pos = $derived(view?.positionAt(cursor) ?? null);
   const speedNow = $derived(view ? valueAt(view.speed[0], cursor) : null);
   const powerNow = $derived(view?.power[0] ? valueAt(view.power[0], cursor) : null);
@@ -1111,6 +1114,8 @@
             {/each}
           </div>
           <p class="ifoot ovnote">Mulig for F200 er tiden minus det modellen mener kunne vært spart. For intervaller er det snittwatten du hadde holdt om du hadde holdt første tredjedel hele veien.</p>
+
+          <SessionSummary data={sessionA} onopen={(id) => nav(`#/intervall/${encodeURIComponent(id)}`)} />
 
           {#if losses.length}
             <ol class="ilist">
