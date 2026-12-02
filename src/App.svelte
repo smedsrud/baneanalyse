@@ -37,6 +37,7 @@
   import { idealUsedAt, f200Profile, meanMax, fitCadence } from './lib/ideal';
   import { buildReport } from './lib/report';
   import { keyFindings, type Finding } from './lib/findings';
+  import { overviewRows } from './lib/overview';
   import ExportBar from './lib/components/ExportBar.svelte';
   import LapTable from './lib/components/LapTable.svelte';
   import type { PowerMarks } from './lib/wattColor';
@@ -113,7 +114,7 @@
     : screen.name === 'insight' ? '#/'
     : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
-    : screen.name === 'found' ? (findings.length ? '#/innsikt' : '#/')
+    : screen.name === 'found' ? (hasOverview ? '#/innsikt' : '#/')
     : screen.name === 'f200' ? '#/f200'
     : screen.name === 'interval' ? '#/intervaller'
     : screen.name === 'mark' ? '#/egne'
@@ -381,6 +382,8 @@
     detection && intervalSegs.length ? intervalReport(views, intervalSegs, detection.segments, track.length, !!ride?.hrSimulated) : null,
   );
 
+  const ovRows = $derived(overviewRows(f200s, intervals, findings));
+  const hasOverview = $derived(ovRows.length > 0);
   const pos = $derived(view?.positionAt(cursor) ?? null);
   const speedNow = $derived(view ? valueAt(view.speed[0], cursor) : null);
   const powerNow = $derived(view?.power[0] ? valueAt(view.power[0], cursor) : null);
@@ -680,7 +683,7 @@
       loading.sub = 'Ferdig';
       await new Promise((res) => setTimeout(res, reduceMotion ? 0 : 250));
       loading = null;
-      nav(findings.length ? '#/innsikt' : '#/funnet');
+      nav(hasOverview ? '#/innsikt' : '#/funnet');
     } catch (err) {
       loading = null;
       error = String(err instanceof Error ? err.message : err);
@@ -1066,7 +1069,7 @@
     <button class="scrim" aria-label="Lukk menyen" onclick={() => (menuOpen = false)} transition:fade={{ duration: dur }}></button>
     <nav class="menu" aria-label="Meny" transition:fly={{ x: 320, duration: reduceMotion ? 0 : 320, easing: backOut }}>
       {#each [
-        { h: '#/innsikt', t: 'Nøkkelfunn', n: findings.length, show: findings.length > 0 },
+        { h: '#/innsikt', t: 'Nøkkelfunn', n: ovRows.length, show: hasOverview },
         { h: '#/funnet', t: 'Oversikt', n: nDrag, show: true },
         { h: '#/f200', t: 'F200', n: f200s.length, show: f200s.length > 0 },
         { h: '#/intervaller', t: 'Intervaller', n: intervals?.rows.length ?? 0, show: !!intervals },
@@ -1097,22 +1100,25 @@
             <h1 class="ih">Jobb med: <em>{FOCUS[top.phase ?? 'sprint']}</em></h1>
             <p class="ilead">Mest å hente på {segmentLabel(top.report.segment)}: ca {nb2(top.totalS ?? 0)} s mot din ideelle F200 med samme energi.{#if bestR && bestR.segment.id !== top.report.segment.id}{` ${segmentLabel(bestR.segment)} var nærmest planen.`}{/if}</p>
           {:else}
-            <h1 class="ih">Godt kjørt</h1>
-            <p class="ilead">Ingen F200 lå mer enn noen hundredeler fra din ideelle F200 med samme energi.</p>
+            <h1 class="ih">{f200s.length ? 'Godt kjørt' : 'Treningen'}</h1>
+            <p class="ilead">{f200s.length ? 'Ingen F200 lå mer enn noen hundredeler fra din ideelle F200 med samme energi.' : 'Øvelsene som ble gjenkjent, og det som er verdt å se på.'}</p>
           {/if}
 
-          <div class="istrip" aria-label="Alle F200 i treningen">
-            {#each f200s as r (r.segment.id)}
-              {@const tot = r.losses ? Math.max(0, r.lapTime - r.losses.fromP2) : r.ideal?.gainS ?? null}
-              {@const maxTot = Math.max(0.05, ...f200s.map((x) => (x.losses ? Math.max(0, x.lapTime - x.losses.fromP2) : x.ideal?.gainS ?? 0)))}
-              <button class="srow" onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
-                <span class="sname">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<i class="sbest">Best</i>{/if}</span>
-                <span class="stime">{nb2(r.lapTime, 3)}</span>
-                <span class="sbar" aria-hidden="true"><i style:width="{tot !== null ? (100 * tot) / maxTot : 0}%"></i></span>
-                <span class="sgap">{tot !== null ? `${nb2(tot)} s å hente` : '–'}</span>
-              </button>
+          <div class="ov" role="table" aria-label="Øvelser og funn">
+            <div class="ovh" role="row"><span role="columnheader">Øvelse</span><span role="columnheader">Resultat</span><span role="columnheader">Mulig</span><span role="columnheader">Funn</span><span></span></div>
+            {#each ovRows as r (r.kind + r.id)}
+              <div class="ovr" role="row">
+                <span class="ovt" role="cell"><i class="ovk {r.kind}">{r.type}</i><b>{r.label}</b>{#if r.id === bestF200}<i class="sbest">Best</i>{/if}</span>
+                <span class="ovn" role="cell">{r.now}</span>
+                <span class="ovp" role="cell">{#if r.potential}{r.potential}<small>−{r.gainText}{r.kind === 'interval' ? '' : ''}</small>{:else}<small>–</small>{/if}</span>
+                <span class="ovf" role="cell">{r.finding}</span>
+                <span class="ovl" role="cell">
+                  {#if r.focus && r.focus.kind === 'loss'}<button class="ilink" onclick={() => showMe(r.focus!)}>▶ Vis</button>{:else}<button class="ilink" onclick={() => nav(r.href)}>Åpne ›</button>{/if}
+                </span>
+              </div>
             {/each}
           </div>
+          <p class="ifoot ovnote">Mulig for F200 er tiden minus det modellen mener kunne vært spart. For intervaller er det snittwatten du hadde holdt om du hadde holdt første tredjedel hele veien.</p>
 
           {#if losses.length}
             <ol class="ilist">
@@ -1622,6 +1628,21 @@
   .ih { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
   .ih em { font-style: italic; font-weight: 900; }
   .ilead { margin: 8px 0 18px; font-size: 17px; line-height: 1.45; color: var(--text-secondary); text-wrap: pretty; }
+  .ov { display: grid; border-top: 6px solid transparent; border-image: var(--stripes) 1; }
+  .ovh, .ovr { display: grid; grid-template-columns: minmax(9em, 1.1fr) 5.5em 6.2em minmax(0, 2fr) 5em; gap: 8px 12px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--grid); }
+  .ovh { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); padding-top: 8px; padding-bottom: 6px; }
+  .ovt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .ovk { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--text-secondary); }
+  .ovn, .ovp { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ovp small { display: block; font-weight: 400; color: var(--status-good); font-size: 11px; }
+  .ovf { font-size: 13px; line-height: 1.35; color: var(--text-secondary); }
+  .ovl { text-align: right; }
+  .ovnote { margin-top: 8px; }
+  @media (max-width: 640px) {
+    .ovh { display: none; }
+    .ovr { grid-template-columns: 1fr auto auto; grid-template-areas: 't n p' 'f f f' 'l l l'; }
+    .ovt { grid-area: t; } .ovn { grid-area: n; } .ovp { grid-area: p; } .ovf { grid-area: f; } .ovl { grid-area: l; text-align: left; }
+  }
   .istrip { display: grid; }
   .istrip::before { content: ''; display: block; height: 6px; background: var(--stripes); }
   .srow { display: grid; grid-template-columns: 1fr auto 70px 7.5em; align-items: center; gap: 12px; padding: 11px 2px; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0; background: none; text-align: left; font-size: 15px; }
