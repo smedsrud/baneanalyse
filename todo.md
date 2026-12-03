@@ -88,6 +88,18 @@ Dag-etterpå:
 - [ ] Sammenligne med andres filer (annen rytter): egen funksjon, ikke blandet inn i egne økter. Appen er personlig; filnavn er for svakt til å kjenne igjen rytter (VinkSite kan endre navnene). Ingen rytterprofiler før det trengs.
 - [ ] Flere treninger med lang tid imellom: vis FTP og W′ per økt tydeligere, og vurder W/kg når vekt per økt lagres.
 
+## Baneprofil (i tillegg til rytterprofil)
+I dag er Asker (Langenga, 200 m) fast i koden (`ASKER` i `track.ts`, `const track = ASKER` i `App.svelte`, blå strek 2,35 m i `analysis.ts`, høyde og dosering fra 3D-modellen). Neste bane er kanskje Sola, deretter utlandet. Hver bane trenger en profil som økter og analyse peker på, på samme måte som rytterprofilen.
+- [ ] **Datamodell for bane (`TrackProfile`):** navn, sted, innendørs/utendørs, svart strek (m), langside, radius, start/mål-posisjon, pursuit-linjer, banehelning i sving og langside, blå strek og vant (mål fra svart), høydeprofil rundt runden, overflate (tre, betong), og hvilken tidtaking som brukes (VinkSite/MyLaps m.fl.). Hvert tall med kilde: målt, tegning eller antakelse, med dato.
+- [ ] **Bytt ut hardkodingen:** fjern `ASKER` og `BLUE_M` som faste verdier. Banen velges per økt (fra tidtakingsfila, eller valgt av deg) og lagres sammen med økta. Alle steder som i dag bruker 200 m, `straight` og `finishAt` leser fra profilen.
+- [ ] **Registrering av ny bane:** skjema for å legge inn mål, med forhåndsvisning av 2D- og 3D-modellen, så den kan sjekkes mot virkeligheten før bruk. Eksport og import av baneprofil som JSON (deling mellom brukere).
+- [ ] **Ferdige profiler:** Asker først (målt des. 2026). Sola som neste (mål og lengde må hentes inn på banen). Så utenlandske baner (kjente 250 m-baner med standardgeometri, og UCI-mål der de finnes).
+- [ ] **250 m-baner:** 200 m-tidtakingen starter ved 200 m-streken, 50 m etter start/mål, midt i sving 1/2, så F200-profilen og høydeprofilen må forskyves (se «250 m-bane» under Appen). Distanse per runde skal følge banelengden, ikke 200 m.
+- [ ] **Per bane i modellen:** Crr (overflate og helning i sving), luft (innendørs temperatur, høyde over havet), høydeforskjeller (bakke, dykk) og dosering påvirker tilløp, tapt energi og CdA. Sammenligninger mellom baner (f.eks. samme rytter på Asker og Sola) må vise at banen er ulik.
+- [ ] **Registrer rytterens egne forskjeller per bane:** CdA, Crr og beste linje kan avvike per bane. Rytterprofilen holder dem per bane når data finnes.
+- [ ] **Versjonering:** baneprofil og modell får versjon sammen (se Modellversjonering), så en endring i en banemåling ikke endrer gamle tall uten at brukeren velger det.
+- [ ] **Måleplan på ny bane:** pursuit-linjer, langside, sving, vant og blå strek (rullehjul eller målehjul), og høyde ved dykkstart (ca 3,5 m på Asker). Lag en kort sjekkliste.
+
 ## Konkurrenter og marked (kartlagt 3.12, enkelt søk, ikke fullstendig)
 - Tidtaking og øktlogg: TrackTimer (iOS/iPad, manuell tidtaking av tempo, forfølgelse og flying, øktlogg), Timer4Track, MyRaceLab (motorsport). Ingen watt eller fysikkmodell.
 - Tidtakingsanlegg i velodromer: RACE RESULT (Manchester, gaffelsendere og sløyfebokser), Swiss Timing (CT Trainer-app, statistikk og puls). Leverer tider, ikke modellering. VinkSite/MyLaps hos oss er i samme kategori.
