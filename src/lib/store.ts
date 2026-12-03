@@ -30,20 +30,34 @@ const STORE = 'sessions';
 const INDOOR = 'indoor';
 let dbp: Promise<IDBDatabase> | null = null;
 
+const BLOCKED = 'Lagringen er i bruk av en eldre versjon av appen i en annen fane eller et annet vindu. Lukk de andre (eller start appen på nytt), og prøv igjen.';
+/** En oppgradering som venter på at en eldre fane slipper databasen. Nye forespørsler svarer straks i stedet for å stå i kø. */
+let waiting = false;
 function open(): Promise<IDBDatabase> {
   if (dbp) return dbp;
+  if (waiting) return Promise.reject(new Error(BLOCKED));
   dbp = new Promise((res, rej) => {
     if (typeof indexedDB === 'undefined') { rej(new Error('Nettleseren har ikke lokal lagring (IndexedDB).')); return; }
     const rq = indexedDB.open(DB, 2);
+    let blocked = false;
     rq.onupgradeneeded = () => {
       const db = rq.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
       if (!db.objectStoreNames.contains(INDOOR)) db.createObjectStore(INDOOR, { keyPath: 'id' });
     };
-    rq.onsuccess = () => res(rq.result);
-    rq.onerror = () => rej(rq.error ?? new Error('Kunne ikke åpne lagringen.'));
+    rq.onsuccess = () => {
+      const db = rq.result;
+      // En nyere versjon av appen (annen fane) vil oppgradere: slipp databasen, så den ikke blir stående og vente
+      db.onversionchange = () => { db.close(); dbp = null; };
+      waiting = false;
+      // Kom den gjennom etter å ha vært blokkert, er den klar til neste gang
+      if (blocked) dbp = Promise.resolve(db); else res(db);
+    };
+    rq.onerror = () => { waiting = false; rej(rq.error ?? new Error('Kunne ikke åpne lagringen.')); };
+    // En eldre versjon av appen holder databasen åpen i en annen fane: si fra i stedet for å vente for alltid
+    rq.onblocked = () => { blocked = true; waiting = true; rej(new Error(BLOCKED)); };
   });
-  dbp.catch(() => { dbp = null; });
+  dbp.catch(() => { if (waiting) dbp = null; else dbp = null; });
   return dbp;
 }
 function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
@@ -63,6 +77,12 @@ export async function hashOf(parts: (string | ArrayBuffer)[]): Promise<string> {
   const all = new Uint8Array(bufs.reduce((a, b) => a + b.length, 0));
   let o = 0;
   for (const b of bufs) { all.set(b, o); o += b.length; }
+  // Uten sikker tilkobling (http på lokalt nett) finnes ikke crypto.subtle: bruk en enkel hash (FNV-1a) i stedet
+  if (!globalThis.crypto?.subtle) {
+    let h1 = 0x811c9dc5, h2 = 0x01000193;
+    for (let i = 0; i < all.length; i++) { h1 = Math.imul(h1 ^ all[i], 0x01000193) >>> 0; h2 = Math.imul(h2 ^ all[all.length - 1 - i], 0x811c9dc5) >>> 0; }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0') + all.length.toString(16).padStart(8, '0');
+  }
   const d = await crypto.subtle.digest('SHA-256', all);
   return [...new Uint8Array(d)].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
 }

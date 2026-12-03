@@ -91,7 +91,7 @@ export function fitCadence(samples: { cadence: number | null; power: number | nu
 /** Typisk beste kadens for sprintwatt (rpm). */
 export const CAD_OPT_DEFAULT = 125;
 
-export const PHYS = { rho: 1.18, crr: 0.004, eta: 0.98, g: 9.81, rot: 1.03, tauF: 20 };
+export const PHYS = { rho: 1.18, crr: 0.0025, eta: 0.98, g: 9.81, rot: 1.03, tauF: 20 };
 
 /**
  * Tilpasser sprintmodellen til rytterens beste wattsnitt i treningen (1–15 s):
@@ -621,8 +621,8 @@ export function idealWkj(ideal: IdealResult, a: number, b: number): number {
  * CdA fra den tidtatte 200m: η·∫P dt + (KE inn − KE ut) − rulling = ½·ρ·CdA·∫v³ dt.
  * speedAt i m/s, powerAt i W. Begrenset til et rimelig område.
  */
-export function estimateCdA(massKg: number, t0: number, t1: number, speedAt: (t: number) => number | null, powerAt: (t: number) => number | null, dist: number): number | null {
-  const { rho, crr, eta, g, rot } = PHYS;
+export function estimateCdA(massKg: number, t0: number, t1: number, speedAt: (t: number) => number | null, powerAt: (t: number) => number | null, dist: number, crr: number = PHYS.crr): number | null {
+  const { rho, eta, g, rot } = PHYS;
   const dt = 0.25;
   let work = 0, v3 = 0, n = 0;
   for (let t = t0; t < t1; t += dt) {

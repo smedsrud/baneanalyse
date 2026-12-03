@@ -52,14 +52,21 @@ export function fitCp(curve: Record<number, number>, ftpRef: number | null = nul
 export interface CdaLap { block: number; lap: number; t: number; kmh: number; w: number; cda: number }
 export interface Stance { cda: number; laps: number; kmh: number; w: number; from: number; to: number; block: number }
 
-const RHO = 1.2, ETA = 0.98, G = 9.81, CRR = 0.004;
-
+const RHO = 1.2, ETA = 0.98, G = 9.81;
 /**
- * CdA per runde der farten er jevn og rytteren ligger på svart (runden er ca 200 m langs sykkelens distanse),
- * watt mellom 40 og 110 % av FTP, og utenfor F200 og andre harde drag. Endringen i fart over runden trekkes fra.
+ * Rullemotstand på tre når ingen test finnes. Tubeless/tube på tre med høyt trykk ligger rundt 0,0015–0,002 på trommel;
+ * svingene (helning og skrubb) legger til litt, så 0,0025 er et nøkternt utgangspunkt. Landevei ligger rundt 0,004.
  */
-export function cdaLaps(views: BlockView[], massKg: number, ftp: number, skip: (block: number, lap: number) => boolean, trackLength = 200): CdaLap[] {
-  const out: CdaLap[] = [];
+export const CRR_DEFAULT = 0.0025;
+/** Crr som ble brukt før (sammendrag lagret uten crr). */
+const CRR_OLD = 0.004;
+
+/** En jevn runde på svart: fart, snittwatt og effekten som gikk til å endre farten. */
+export interface SteadyLap { block: number; lap: number; t: number; kmh: number; w: number; acc: number }
+
+/** Jevne runder på svart (runden er ca 200 m langs sykkelens distanse), utenfor F200 og andre harde drag. */
+export function steadyLaps(views: BlockView[], massKg: number, skip: (block: number, lap: number) => boolean, trackLength = 200): SteadyLap[] {
+  const out: SteadyLap[] = [];
   for (const v of views) {
     const b = v.block, pw = v.power[0];
     if (!pw || !v.lapDist) continue;
@@ -74,14 +81,93 @@ export function cdaLaps(views: BlockView[], massKg: number, ftp: number, skip: (
       for (let k = 0; k < pw.t.length; k++) { const t = pw.t[k]; if (t >= p[i] && t < p[i + 1] && pw.v[k] !== null) { sum += pw.v[k]!; n++; } }
       if (n < lt[i] * 0.6) continue;
       const w = sum / n;
-      if (w < 0.4 * ftp || w > 1.1 * ftp) continue;
       // Effekt som gikk til å endre farten (fra runden før til runden etter)
       const acc = (0.5 * massKg * 1.03 * (vNext * vNext - vPrev * vPrev)) / (2 * lt[i]);
-      const cda = (ETA * w - acc - CRR * massKg * G * vNow) / (0.5 * RHO * vNow ** 3);
-      if (cda > 0.12 && cda < 0.6) out.push({ block: b.index, lap: i + 1, t: p[i], kmh: kmh[i], w: Math.round(w), cda });
+      out.push({ block: b.index, lap: i + 1, t: p[i], kmh: kmh[i], w, acc });
     }
   }
   return out;
+}
+
+/** CdA per rolig runde (watt mellom 40 og 110 % av FTP), med gitt rullemotstand. */
+export function cdaLaps(laps: SteadyLap[], massKg: number, ftp: number, crr = CRR_DEFAULT): CdaLap[] {
+  const out: CdaLap[] = [];
+  for (const l of laps) {
+    if (l.w < 0.4 * ftp || l.w > 1.1 * ftp) continue;
+    const v = l.kmh / 3.6;
+    const cda = (ETA * l.w - l.acc - crr * massKg * G * v) / (0.5 * RHO * v ** 3);
+    if (cda > 0.12 && cda < 0.6) out.push({ block: l.block, lap: l.lap, t: l.t, kmh: l.kmh, w: Math.round(l.w), cda });
+  }
+  return out;
+}
+
+/** CdA ut fra watt og fart på svart (jevn fart). */
+export const cdaFrom = (w: number, kmh: number, massKg: number, crr = CRR_DEFAULT) => { const v = kmh / 3.6; return (ETA * w - crr * massKg * G * v) / (0.5 * RHO * v ** 3); };
+/** Watt som trengs for å holde en fart med en gitt CdA (jevn fart på svart). */
+export const wattAt = (kmh: number, cda: number, massKg: number, crr = CRR_DEFAULT) => { const v = kmh / 3.6; return (crr * massKg * G * v + 0.5 * RHO * cda * v ** 3) / ETA; };
+
+/** Gjenkjent CdA/Crr-test: jevne drag i tydelig ulik fart i samme stilling. */
+export interface DragTest {
+  id: string;
+  cda: number;
+  crr: number;
+  /** Dragene som inngår: runder, fart og watt (median). */
+  blocks: { block: number; from: number; to: number; laps: number; kmh: number; w: number }[];
+  /** Hvor godt én CdA og én Crr forklarer alle rundene (største avvik per drag, i watt). */
+  maxErrW: number;
+}
+
+/**
+ * Chung-metoden på banen: η·P − akselerasjon = Crr·m·g·v + ½·ρ·CdA·v³. Delt på v blir det en rett linje i v²:
+ * y = Crr·m·g + ½·ρ·CdA·v². Krever minst tre jevne drag (5+ runder) i minst tre farter som spenner over 8 km/t,
+ * og at linjen treffer hvert drag innen noen få watt (ellers er stillingen trolig ikke den samme).
+ */
+export function dragTest(laps: SteadyLap[], massKg: number): DragTest | null {
+  // Drag: sammenhengende runder (samme bolk, uten hull) med farten innen ±2,5 % av dragets snitt
+  const runs: SteadyLap[][] = [];
+  for (const l of laps) {
+    const r = runs[runs.length - 1], prev = r?.[r.length - 1];
+    const mean = r ? r.reduce((a, x) => a + x.kmh, 0) / r.length : 0;
+    if (prev && prev.block === l.block && l.lap - prev.lap === 1 && Math.abs(l.kmh - mean) / mean < 0.025) r.push(l); else runs.push([l]);
+  }
+  const blocks = runs.filter((r) => r.length >= 5).map((r) => {
+    const ws = r.map((x) => x.w), mw = ws.reduce((a, b) => a + b, 0) / ws.length;
+    const cv = Math.sqrt(ws.reduce((a, b) => a + (b - mw) ** 2, 0) / ws.length) / mw;
+    return { laps: r, kmh: median(r.map((x) => x.kmh)), w: median(ws), cv };
+  }).filter((b) => b.cv < 0.12 && b.w > 60);
+  type B = (typeof blocks)[number];
+  /** Én linje gjennom alle rundene i dragene: CdA, Crr og største snittavvik per drag (W). */
+  const fit = (use: B[]) => {
+    // Farter: minst tre nivåer med 3+ km/t mellom, og minst 8 km/t fra laveste til høyeste
+    const levels = [...new Set(use.map((b) => Math.round(b.kmh)))].sort((a, b) => a - b).filter((x, i, a) => i === 0 || x - a[i - 1] >= 3);
+    if (use.length < 3 || levels.length < 3 || levels[levels.length - 1] - levels[0] < 8) return null;
+    const pts = use.flatMap((b) => b.laps).map((l) => { const v = l.kmh / 3.6; return { x: v * v, y: (ETA * l.w - l.acc) / v }; });
+    const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length, my = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+    const sxx = pts.reduce((a, p) => a + (p.x - mx) ** 2, 0);
+    if (sxx <= 0) return null;
+    const slope = pts.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0) / sxx, icpt = my - slope * mx;
+    const cda = slope / (0.5 * RHO), crr = icpt / (massKg * G);
+    const errs = use.map((b) => {
+      const e = b.laps.map((l) => { const v = l.kmh / 3.6; return ETA * l.w - l.acc - (crr * massKg * G * v + 0.5 * RHO * cda * v ** 3); });
+      return Math.abs(e.reduce((a, x) => a + x, 0) / e.length) / ETA;
+    });
+    const sane = cda > 0.15 && cda < 0.5 && crr > 0.0008 && crr < 0.006;
+    return { use, cda, crr, maxErrW: sane ? Math.max(...errs) : Infinity };
+  };
+  // Passer ikke alle dragene (annen stilling, f.eks. oppreist i pausen), tas det draget ut som gir best linje uten seg
+  let cur = fit(blocks), use = blocks;
+  while (!cur || cur.maxErrW > 10) {
+    if (use.length <= 3) return null;
+    const tries = use.map((_, i) => fit(use.filter((__, j) => j !== i))).filter((x) => x !== null);
+    if (!tries.length) return null;
+    cur = tries.sort((a, b) => a!.maxErrW - b!.maxErrW)[0]!;
+    use = cur.use;
+  }
+  const f = use[0].laps[0];
+  return {
+    id: `drag-${f.block}-${f.lap}`, cda: cur.cda, crr: cur.crr, maxErrW: cur.maxErrW,
+    blocks: use.map((b) => ({ block: b.laps[0].block, from: b.laps[0].lap, to: b.laps[b.laps.length - 1].lap, laps: b.laps.length, kmh: b.kmh, w: Math.round(b.w) })),
+  };
 }
 
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
@@ -89,15 +175,15 @@ const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return
 /**
  * Deler rundene i stillinger. Per sammenhengende strekk (samme bolk, ingen store hull) finnes de skiftene som best
  * forklarer alle rundene samlet: minst mulig spredning innen hver stilling, med en straff per ekstra skifte, så
- * støy fra runde til runde (±0,02) ikke gir nye stillinger. Minst 4 runder per stilling.
+ * støy fra runde til runde (±0,02) ikke gir nye stillinger. Korte strekk (2–3 runder) tas med, merket som korte.
  */
-export function stances(laps: CdaLap[], minLen = 4, penalty = 0.0016): Stance[] {
+export function stances(laps: CdaLap[], minLen = 2, penalty = 0.0016): Stance[] {
   const out: Stance[] = [];
   // Sammenhengende strekk
   const runs: CdaLap[][] = [];
   for (const l of laps) {
     const r = runs[runs.length - 1], prev = r?.[r.length - 1];
-    if (prev && prev.block === l.block && l.lap - prev.lap <= 2) r.push(l); else runs.push([l]);
+    if (prev && prev.block === l.block && l.lap - prev.lap <= 3) r.push(l); else runs.push([l]);
   }
   for (const r of runs) {
     const n = r.length;
@@ -125,9 +211,9 @@ export function stances(laps: CdaLap[], minLen = 4, penalty = 0.0016): Stance[] 
 }
 
 /** Fart (m/s) som gir watt w med en gitt CdA (på svart, jevn fart). */
-export function speedAt(w: number, cda: number, massKg: number): number {
+export function speedAt(w: number, cda: number, massKg: number, crr = CRR_DEFAULT): number {
   let lo = 1, hi = 30;
-  for (let i = 0; i < 50; i++) { const v = (lo + hi) / 2; const need = (CRR * massKg * G * v + 0.5 * RHO * cda * v ** 3) / ETA; if (need > w) hi = v; else lo = v; }
+  for (let i = 0; i < 50; i++) { const v = (lo + hi) / 2; const need = (crr * massKg * G * v + 0.5 * RHO * cda * v ** 3) / ETA; if (need > w) hi = v; else lo = v; }
   return (lo + hi) / 2;
 }
 
@@ -145,12 +231,17 @@ export interface SessionSummary {
   f200: { id: string; label: string; time: number; cdA: number | null; peak: number | null }[];
   /** Gjenkjent stillingstest: minst tre stillinger med tydelig ulik CdA i samme trening. */
   stanceTest: boolean;
+  /** Rullemotstand og masse stillingene ble regnet med (mangler i eldre sammendrag: 0,004). */
+  crr?: number;
+  massKg?: number;
+  /** Bekreftet CdA/Crr-test i treningen. */
+  dragTest?: DragTest | null;
 }
 
-export function summarize(kind: 'track' | 'indoor', ride: Ride, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = []): SessionSummary {
+export function summarize(kind: 'track' | 'indoor', ride: Ride, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest'> = {}): SessionSummary {
   const hr = Math.max(0, ...ride.samples.map((s) => s.hr ?? 0));
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
-  return { version: 1, kind, startMs, curve: powerCurve(ride), maxHr: hr > 0 ? hr : null, ftpFile: ride.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3 };
+  return { version: 1, kind, startMs, curve: powerCurve(ride), maxHr: hr > 0 ? hr : null, ftpFile: ride.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, ...extra };
 }
 
 /** Kilde for et tall i profilen. */
@@ -169,9 +260,19 @@ export function bestCurve(list: ProfileInput[], kind: 'track' | 'indoor', days =
   return out;
 }
 
-/** Stillinger på tvers av treninger: grupper med CdA innen ca 0,02, sortert fra lavest. */
-export function stanceGroups(list: ProfileInput[]) {
-  const all = list.flatMap((x) => x.summary.stances.map((s) => ({ ...s, from: x })));
+/** Siste bekreftede CdA/Crr-test i profilen. */
+export function latestDragTest(list: ProfileInput[]) {
+  const t = list.filter((x) => x.summary.dragTest).sort((a, b) => b.summary.startMs - a.summary.startMs)[0];
+  return t ? { test: t.summary.dragTest!, from: t } : null;
+}
+
+/** Stillinger på tvers av treninger: grupper med CdA innen ca 0,02, sortert fra lavest. CdA regnes om til samme Crr. */
+export function stanceGroups(list: ProfileInput[], crr = CRR_DEFAULT, massKg?: number) {
+  const all = list.flatMap((x) => x.summary.stances.map((s) => {
+    const m = x.summary.massKg ?? massKg ?? 90, v = s.kmh / 3.6;
+    const cda = s.cda + (((x.summary.crr ?? CRR_OLD) - crr) * m * G) / (0.5 * RHO * v * v);
+    return { ...s, cda, from: x };
+  }));
   all.sort((a, b) => a.cda - b.cda);
   const groups: { cda: number; laps: number; kmh: number; items: typeof all }[] = [];
   for (const s of all) {

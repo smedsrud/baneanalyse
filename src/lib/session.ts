@@ -99,7 +99,7 @@ export function analyseSession(f200s: F200Report[], intervals: IntervalReport | 
       else if (!tally.length) texts.push('Ingen fase tapte tid på tvers av F200-ene.');
       if (f200s.length >= 3) {
         const d = times[times.length - 1].s - times[0].s;
-        if (Math.abs(d) >= 0.05) texts.push(d > 0 ? `Tidene ble langsommere utover økta (${nb(d, 2)} s fra første til siste).` : `Tidene ble raskere utover økta (${nb(-d, 2)} s fra første til siste).`);
+        if (Math.abs(d) >= 0.05) texts.push(d > 0 ? `Tidene ble langsommere utover treningen (${nb(d, 2)} s fra første til siste).` : `Tidene ble raskere utover treningen (${nb(-d, 2)} s fra første til siste).`);
       }
       const bestI = times.reduce((bi, t, i) => (t.s < times[bi].s ? i : bi), 0);
       texts.push(`Raskest var ${times[bestI].label}${bestI === 0 ? ', den første' : bestI === times.length - 1 ? ', den siste' : ''}.`);

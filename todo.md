@@ -69,6 +69,10 @@ Dag-etterpå:
 - [ ] Sprint-CdA i F200 på 2.12 ble 0,15, urimelig lavt. Sjekk utveksling/fart fra kadens og watt den dagen.
 - [ ] CP-test (3 + 12 min) gjenkjent som test (i dag bare «fra data» når 12 min er nær FTP).
 - [ ] Bruke profilens sprintkurve (historikk) i F200-modellen når én F200 gir for lite data.
+- [x] Rullemotstand: standard Crr 0,0025 for tre (var 0,004, landevei). Eldre lagrede stillinger regnes om. CdA/Crr-test (Chung-metoden: 3+ jevne drag på 5+ runder i ulik fart, samme stilling) gjenkjennes, bekreftes med bryter og brukes i stillinger og F200-modellen.
+- [ ] CdA/Crr-test testet bare med kunstige runder. Test med en ekte protokoll (f.eks. 8 runder på 35, 45 og 55 km/t).
+- [ ] Dekk og trykk i innstillingene, så testen kan sammenligne oppsett (f.eks. 140 mot 180 psi). Én ting om gangen.
+- [ ] Temperatur i hallen (lufttetthet, i dag fast 1,2), helst lagret per trening.
 
 ## Tempoløp (bygget 2.12)
 - [x] Gjenkjenner 500 m, 1 km og forfølgelse 2/3/4 km: stående start, startsted (start/mål eller forfølgelsesstreken 90/190 m), distanse og slutt på distansen, intensitet. Kjøres før F200 og intervaller, så rundene ikke blir intervaller.

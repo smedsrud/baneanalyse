@@ -37,6 +37,8 @@ export interface PowerMarks {
   best5: { m0: number; m1: number; w: number; t0: number; t1: number } | null;
   best10: { m0: number; m1: number; w: number; t0: number; t1: number } | null;
   peak: { m: number; w: number } | null;
+  /** Toppfart (meter etter start/mål og km/t). */
+  top?: { m: number; kmh: number } | null;
   /** Et nøkkelfunn som vises i banen (meter etter start/mål og bolkens tid). */
   focus?: { m0: number; m1: number; t0: number; t1: number; good: boolean } | null;
 }

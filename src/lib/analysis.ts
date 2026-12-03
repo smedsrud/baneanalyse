@@ -58,6 +58,8 @@ export interface Score {
   note: string;
   /** Vekt i samlet poeng (standard 1). */
   weight?: number;
+  /** Aksen vises, men uten gyldig tall ennå (f.eks. ikke maksdrag). */
+  missing?: boolean;
 }
 
 /** Energi på en strekning, målt i meter før start/mål langs svart strek (negativ = inne i 200). */
@@ -238,6 +240,8 @@ export interface F200Options {
   wbalSize?: number | null;
   /** Rytter og sykkel (kg). */
   massKg?: number | null;
+  /** Rullemotstand fra CdA/Crr-test (ellers standard for tre). */
+  crr?: number | null;
   /** Målt toppwatt i treningen (W). */
   pmax?: number | null;
   /** Høydeprofil for tilløpet med ideell innsats. */
@@ -366,7 +370,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   // Ideell innsats: samme fart ved start/mål, minst mulig W′
   const wkjApproach = over(a0, s200);
   const kmhAt = (t: number) => { const k = sp ? valueAt(sp, t) : null; return k === null ? null : k / 3.6; };
-  const cdA = o.massKg && sp && pw ? estimateCdA(o.massKg, s200, e200, kmhAt, (t) => valueAt(pw, t), L) : null;
+  const cdA = o.massKg && sp && pw ? estimateCdA(o.massKg, s200, e200, kmhAt, (t) => valueAt(pw, t), L, o.crr ?? undefined) : null;
   let ideal: IdealResult | null = null;
   let cond3: IdealResult | null = null;
   let lineBest: number | null = null;
@@ -451,7 +455,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     // Der din opptrapping startet, og watten du holdt før den (modellen prøver både din og egen opptrapping derfra)
     const windFromX = tW < s200 - 1 ? where(tW).meters : undefined;
     const holdW = Math.min(ftp, mean(pw, tP1, tW) ?? ftp);
-    const rider0 = { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA: drag?.cdA ?? cdA, crr: drag?.crr, tauF, tau0, fullW, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined, baseAt, stretchAt, windFromX, holdW };
+    const rider0 = { massKg: o.massKg, cp: ftp, w0: o.wbalSize * 1000, pmax, cdA: drag?.cdA ?? cdA, crr: drag?.crr ?? o.crr ?? undefined, tauF, tau0, fullW, mpr: o.mpr ?? undefined, cadOpt: o.cadOpt ?? undefined, baseAt, stretchAt, windFromX, holdW };
     const targetV = (sm(s200) ?? entry) / 3.6, powerAt = (t: number) => valueAt(pw, s200 + t) ?? 0, jumpS = s200 - tj;
     // Trettheten ved start/mål: full innsats teller fullt, watt mellom terskel og full innsats delvis (samme regel som modellen)
     let doseS = 0;
@@ -488,7 +492,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     if (!pw) missing.push('Ingen watt i filen fra sykkelcomputeren. Uten watt kan jeg ikke vurdere utførelsen.');
     if (!sp) missing.push('Ingen fart å regne med. Fart kommer fra hjulsensor, eller fra kadens og utveksling (fastnav). Sjekk kadens og utveksling under «Justering og utstyr».');
     if (pw && sp && !cdA) missing.push('Klarte ikke å anslå luftmotstand (CdA) fra 200m. Sjekk at fart og watt er synkronisert og at vekten er riktig.');
-    if (!ftp) missing.push('Fant ikke terskelwatt (FTP). Legg inn FTP eller last inn en økt med hardere drag.');
+    if (!ftp) missing.push('Fant ikke terskelwatt (FTP). Legg inn FTP eller last inn en trening med hardere drag.');
     if (!o.massKg) missing.push('Mangler vekt på rytter og sykkel.');
     if (!entry) missing.push('Fant ikke fart ved start/mål av 200m.');
     if (pw && sp && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
@@ -1065,10 +1069,12 @@ export function intervalReport(views: BlockView[], segs: Segment[], all: Segment
     const v = views[s.block];
     const lt = v.block.lapTimes.slice(s.lapFrom, s.lapTo + 1);
     const dur = s.t1 - s.t0;
-    const third = Math.max(1, Math.floor(lt.length / 3));
+    // Første runde er akselerasjonen opp i fart (høy watt, tregere tid): holdes utenfor sammenligningen av første og siste del
+    const skip = lt.length >= 5 ? 1 : 0;
+    const third = Math.max(1, Math.floor((lt.length - skip) / 3));
     const spd = (xs: number[]) => (trackLength * xs.length) / xs.reduce((a, b) => a + b, 0) * 3.6;
     const p = v.block.passings;
-    const firstW = mean(v.power[0], p[s.lapFrom], p[s.lapFrom + third]);
+    const firstW = mean(v.power[0], p[s.lapFrom + skip], p[s.lapFrom + skip + third]);
     const lastW = mean(v.power[0], p[s.lapTo + 1 - third], p[s.lapTo + 1]);
     const idx = all.indexOf(s);
     const prev = idx > 0 ? all[idx - 1] : null;
@@ -1076,8 +1082,8 @@ export function intervalReport(views: BlockView[], segs: Segment[], all: Segment
       segment: s, duration: dur, laps: lt.length,
       avgW: mean(v.power[0], s.t0, s.t1),
       kmh: spd(lt),
-      lapCv: cv(lt) * 100,
-      fadeKmh: ((spd(lt.slice(-third)) - spd(lt.slice(0, third))) / spd(lt.slice(0, third))) * 100,
+      lapCv: cv(lt.slice(skip)) * 100,
+      fadeKmh: ((spd(lt.slice(-third)) - spd(lt.slice(skip, skip + third))) / spd(lt.slice(skip, skip + third))) * 100,
       fadeW: firstW && lastW ? ((lastW - firstW) / firstW) * 100 : null,
       avgHr: hrSimulated ? null : mean(v.hr[0], s.t0, s.t1),
       restBefore: prev && prev.type === 'rest' && prev.block === s.block ? prev.t1 - prev.t0 : null,

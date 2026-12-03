@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Score } from '../analysis';
-  let { scores }: { scores: Score[] } = $props();
+  let { scores, refLabel = 'Ideell innsats (100)' }: { scores: Score[]; refLabel?: string } = $props();
 
   const W = 400, H = 300, cx = W / 2, cy = H / 2 + 4, R = 98;
   /** Lange etiketter på to linjer, så de får plass innenfor figuren. */
@@ -19,6 +19,8 @@
   const ang = (i: number) => -Math.PI / 2 + (2 * Math.PI * i) / n;
   const pt = (i: number, v: number) => ({ x: cx + Math.cos(ang(i)) * R * (v / 100), y: cy + Math.sin(ang(i)) * R * (v / 100) });
   const poly = (vals: number[]) => vals.map((v, i) => { const p = pt(i, v); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join(' ');
+  /** Formen går bare gjennom aksene som har tall; akser uten tall står grå med «–». */
+  const youPts = $derived(scores.map((s, i) => ({ s, i })).filter((x) => !x.s.missing).map(({ s, i }) => { const p = pt(i, Math.max(3, s.value)); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join(' '));
   let hover = $state<number | null>(null);
   /** Spideren vokser først når den faktisk vises (på mobil ligger den i en sveipbar rekke og er skjult til du sveiper dit). */
   let seen = $state(false);
@@ -39,27 +41,27 @@
       <line x1={cx} y1={cy} x2={e.x} y2={e.y} class="axis" />
     {/each}
     <polygon points={poly(scores.map(() => 100))} class="perfect" />
-    <polygon points={poly(scores.map((s) => Math.max(3, s.value)))} class="you" />
+    <polygon points={youPts} class="you" />
     {#each scores as s, i}
-      {@const p = pt(i, Math.max(3, s.value))}
+      {@const p = s.missing ? pt(i, 100) : pt(i, Math.max(3, s.value))}
       {@const l = pt(i, 122)}
-      <circle cx={p.x} cy={p.y} r="4" class="dot" />
+      {#if !s.missing}<circle cx={p.x} cy={p.y} r="4" class="dot" />{/if}
       <circle cx={p.x} cy={p.y} r="14" class="hit" role="presentation"
         onpointerenter={() => (hover = i)} onpointerleave={() => (hover = null)} />
       {@const ls = lines(s.label)}
       {@const anchor = Math.abs(l.x - cx) < 8 ? 'middle' : l.x > cx ? 'start' : 'end'}
       {@const top = l.y < cy - 20 ? l.y - 5 - (ls.length - 1) * 12 : l.y - 5}
-      <text x={l.x} y={top} class="lab" text-anchor={anchor}>{#each ls as line, k}<tspan x={l.x} dy={k ? 12 : 0}>{line}</tspan>{/each}</text>
-      <text x={l.x} y={top + (ls.length - 1) * 12 + 14} class="val" text-anchor={anchor}>{s.value}</text>
+      <text x={l.x} y={top} class="lab" class:miss={s.missing} text-anchor={anchor}>{#each ls as line, k}<tspan x={l.x} dy={k ? 12 : 0}>{line}</tspan>{/each}</text>
+      <text x={l.x} y={top + (ls.length - 1) * 12 + 14} class="val" class:miss={s.missing} text-anchor={anchor}>{s.missing ? '–' : s.value}</text>
     {/each}
   </svg>
   <div class="legend">
     <span><i class="sw me"></i>Deg</span>
-    <span><i class="sw perfect"></i>Ideell innsats (100)</span>
+    <span><i class="sw perfect"></i>{refLabel}</span>
   </div>
   {#if hover !== null}
     {@const s = scores[hover]}
-    <div class="tip"><b>{s.label}: {s.value}</b><span>Deg: {s.actual}</span><span>Ideell innsats: {s.perfect}</span></div>
+    <div class="tip"><b>{s.label}: {s.missing ? 'ikke maksdrag ennå' : s.value}</b><span>Deg: {s.actual}</span><span>{refLabel.replace(' (100)', '')}: {s.perfect}</span></div>
   {/if}
 </div>
 
@@ -80,6 +82,7 @@
   .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
   .hit { fill: transparent; cursor: default; }
   .lab { font-size: 11px; fill: var(--text-secondary); }
+  .lab.miss, .val.miss { fill: var(--text-muted, var(--text-secondary)); opacity: 0.55; }
   .val { font-size: 12px; font-weight: 700; fill: var(--text-primary); font-variant-numeric: tabular-nums; }
   .legend { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--text-secondary); }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }

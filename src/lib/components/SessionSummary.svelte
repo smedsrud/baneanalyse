@@ -5,8 +5,8 @@
 </script>
 
 {#if data.series.length || (data.f200 && data.f200.n >= 2)}
-  <section class="ss" aria-label="Økta samlet">
-    <h2>Økta samlet</h2>
+  <section class="ss" aria-label="Treningen samlet">
+    <h2>Treningen samlet</h2>
 
     {#each data.series as s (s.id)}
       {@const w = s.ws.filter((x) => x !== null) as number[]}

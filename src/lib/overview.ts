@@ -41,26 +41,23 @@ export function overviewRows(f200s: F200Report[], intervals: IntervalReport | nu
     });
   }
   for (const x of intervals?.rows ?? []) {
-    const n = x.lapRows.length;
-    const ws = x.lapRows.map((l) => l.avgW).filter((w): w is number => w !== null);
-    let pot: number | null = null;
-    if (x.avgW !== null && ws.length >= 3) {
-      const first = mean(ws.slice(0, Math.max(1, Math.floor(ws.length / 3))));
-      if (first - x.avgW >= 0.015 * x.avgW) pot = first;
-    }
+    // Fart, ikke watt: hvor mye tid som gikk tapt da farten falt mot slutten, mot farten i første del
+    // (runde 2 og utover; første runde er akselerasjonen og regnes ikke med)
+    const L = x.lapRows;
+    if (L.length < 5) { rows.push({ id: x.segment.id, kind: 'interval', type: x.segment.type === 'tempo' ? 'Tempo' : 'Intervall', label: segmentLabel(x.segment), now: x.avgW !== null ? `${Math.round(x.avgW)} W` : '–', potential: null, gain: null, gainText: null, finding: 'For kort til å si noe om fordelingen.', focus: null, href: `#/intervall/${encodeURIComponent(x.segment.id)}` }); continue; }
+    const third = Math.max(1, Math.floor((L.length - 1) / 3));
+    const ref = mean(L.slice(1, 1 + third).map((l) => l.time));
+    const lost = L.slice(-third).reduce((a, l) => a + Math.max(0, l.time - ref), 0);
     let text = '';
-    if (x.fadeW !== null && x.fadeW <= -3) text = `Watten falt ${s2(Math.abs(x.fadeW), 0)} % fra første til siste tredjedel.`;
+    if (x.fadeKmh <= -2 && lost >= 0.3) text = `Farten falt ${s2(Math.abs(x.fadeKmh), 1)} % de siste ${third} rundene: ca ${s2(lost, 1)} s tapt mot farten i første del.`;
     else if (x.lapCv >= 1.5) text = `Ujevn rundetid (${s2(x.lapCv, 1)} % variasjon).`;
-    if (!text && pot === null) continue; // bare øvelser med noe å si
-    void n;
+    // Alle intervaller vises; uten noe å rette står det hva som var bra
+    if (!text) text = x.fadeKmh >= 1 ? `Farten økte ${s2(x.fadeKmh, 1)} % mot slutten. Jevnt og sterkt.` : `Jevnt kjørt (${s2(x.lapCv, 1)} % variasjon i rundetid).`;
     rows.push({
       id: x.segment.id, kind: 'interval', type: x.segment.type === 'tempo' ? 'Tempo' : 'Intervall', label: segmentLabel(x.segment),
-      now: x.avgW !== null ? `${Math.round(x.avgW)} W` : '–',
-      potential: pot !== null ? `${Math.round(pot)} W` : null,
-      gain: pot !== null && x.avgW !== null ? pot - x.avgW : null,
-      gainText: pot !== null && x.avgW !== null ? `${Math.round(pot - x.avgW)} W` : null,
-      finding: text || 'Jevnere watt ville gitt høyere snitt.',
-      focus: null, href: `#/intervall/${encodeURIComponent(x.segment.id)}`,
+      now: x.avgW !== null ? `${Math.round(x.avgW)} W` : `${Math.floor(x.duration / 60)}:${s2(x.duration % 60, 1).padStart(4, '0')}`,
+      potential: null, gain: lost, gainText: lost >= 0.3 ? `${s2(lost, 1)} s` : null,
+      finding: text, focus: null, href: `#/intervall/${encodeURIComponent(x.segment.id)}`,
     });
   }
   return rows;

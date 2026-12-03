@@ -314,6 +314,24 @@
       c.lineJoin = 'round'; c.lineWidth = 12; c.strokeStyle = '#111'; c.stroke();
       c.fillStyle = yellow; c.fill();
     });
+    /** Dobbel pil for toppfart (cyan), pekende i kjøreretningen. */
+    const cyan = css.getPropertyValue('--brand-cyan').trim() || '#1fc2ef';
+    const chevTex = () => canvasTex(256, 256, (c) => {
+      for (const x0 of [40, 120]) {
+        c.beginPath(); c.moveTo(x0, 40); c.lineTo(x0 + 80, 128); c.lineTo(x0, 216); c.lineTo(x0 + 38, 216); c.lineTo(x0 + 118, 128); c.lineTo(x0 + 38, 40); c.closePath();
+        c.lineJoin = 'round'; c.lineWidth = 12; c.strokeStyle = '#111'; c.stroke(); c.fillStyle = cyan; c.fill();
+      }
+    });
+    /** Ikon malt over blå strek ved d, med tekst rett ved siden av (på den siden som leses først). */
+    const iconWithLabel = (d: number, tex: THREE.Texture, text: string, flipU: boolean) => {
+      marksGroup.add(new THREE.Mesh(surface(d - 1.6, d + 1.6, (dd) => tg.blue(dd) + 0.2, (dd) => tg.blue(dd) + 2.6, 0.08, 4, 2, flipU), flat(tex)));
+      const a0 = d + 1.1, len = 8.5;
+      const fr = tg.frame(a0 + len / 2), toCam = { x: camera.position.x - fr.x, z: camera.position.z - fr.z };
+      const outside = fr.nx * toCam.x + fr.nz * toCam.z > 0;
+      const sa = (dd: number) => tg.blue(dd) + 0.3, sb = (dd: number) => tg.blue(dd) + 2.4;
+      const span: [number, number] = outside ? [a0, a0 + len] : [d - 1.1 - len, d - 1.1];
+      marksGroup.add(new THREE.Mesh(surface(span[0], span[1], sa, sb, 0.07, 8, 1, !outside, outside), flat(labelTex(text, true))));
+    };
     const lo = (d: number) => 0.18, hi = (d: number) => tg.blue(d) - 0.15;
     /** Tekst over blå strek ved meter m, rad 0 eller 1 (så to tekster ikke dekker hverandre). */
     const label = (m: number, text: string, row: number) => {
@@ -353,6 +371,8 @@
         marksGroup.add(new THREE.Mesh(surface(d0, d1, lo, hi, 0.06, Math.max(4, Math.ceil(d1 - d0))), mat10));
         label(m.best10.m0 + 6.4, `10 s · ${Math.round(m.best10.w)} W`, 0);
       }
+      // Toppfart: dobbel pil i kjøreretningen, med farten ved siden av
+      if (m.top) iconWithLabel(tg.dFromMeters(m.top.m), chevTex(), `${m.top.kmh.toFixed(1).replace('.', ',')} km/t`, false);
       // Toppwatt: lyn malt i banen, med watt over blå strek
       if (m.peak) {
         const d = tg.dFromMeters(m.peak.m);

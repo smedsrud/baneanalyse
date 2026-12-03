@@ -179,6 +179,14 @@
   <!-- Spor bak rytteren, farget etter watt -->
   {#each trailSegs as g}<line x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke={g.c} class="trail" />{/each}
 
+  {#if marks?.top}
+    {@const q = at(marks.top.m, 0, blueAt(bendFracAtMeters(config, marks.top.m)) + 1.4)}
+    {@const q2 = at(marks.top.m + 1, 0, blueAt(bendFracAtMeters(config, marks.top.m + 1)) + 1.4)}
+    {@const ang = (Math.atan2(q2.y - q.y, q2.x - q.x) * 180) / Math.PI}
+    <!-- Dobbel pil i kjøreretningen, teksten et stykke foran -->
+    <text x={q.x} y={q.y} class="topchev" text-anchor="middle" dominant-baseline="central" transform="rotate({ang} {q.x} {q.y})">»<title>Toppfart: {marks.top.kmh.toFixed(1)} km/t</title></text>
+    {@const p = at(marks.top.m + 10, 0, blueAt(bendFracAtMeters(config, marks.top.m + 10)) + 1.4)}<text x={p.x} y={p.y + 0.8} class="mlab big">{marks.top.kmh.toFixed(1).replace('.', ',')} km/t</text>
+  {/if}
   {#if star}
     <path d="M{star.x + 0.2} {star.y - 2.4} L{star.x - 1.4} {star.y + 0.3} L{star.x - 0.2} {star.y + 0.3} L{star.x - 0.7} {star.y + 2.6} L{star.x + 1.5} {star.y - 0.5} L{star.x + 0.2} {star.y - 0.5} L{star.x + 0.9} {star.y - 2.4} Z" class="bolt"><title>Toppwatt: {Math.round(marks!.peak!.w)} W</title></path>
     {@const p = at(marks!.peak!.m + 5, 0, blueAt(bendFracAtMeters(config, marks!.peak!.m + 5)) + 1.4)}<text x={p.x} y={p.y + 0.8} class="mlab big">{Math.round(marks!.peak!.w)} W</text>
@@ -233,6 +241,7 @@
   .hatch { fill: var(--brand-yellow); }
   .bolt { fill: var(--brand-yellow); stroke: #111; stroke-width: 0.3; stroke-linejoin: round; }
   .mlab.big { font-size: 2.6px; }
+  .topchev { font-size: 4.2px; font-weight: 900; fill: var(--brand-cyan); paint-order: stroke; stroke: #111; stroke-width: 0.4px; }
   .mlab { font-size: 1.7px; font-weight: 800; font-style: italic; fill: var(--text-primary); text-anchor: middle; paint-order: stroke; stroke: var(--surface-1); stroke-width: 0.35px; }
   .dot { fill: var(--series-1); }
   .dot-ring { fill: var(--surface-1); }

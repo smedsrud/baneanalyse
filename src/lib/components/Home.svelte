@@ -49,7 +49,7 @@
       if (kind === 'ride' && !rideFiles.some((x) => same(x, f))) rideFiles = [...rideFiles, f];
     }
   }
-  /** Sykkelfiler alene kan kobles på lagrede økter som mangler sykkeldata. */
+  /** Sykkelfiler alene kan kobles på lagrede treninger som mangler sykkeldata. */
   const canAnalyze = $derived(timingFiles.length > 0 ? rideFiles.length > 0 : rideFiles.length > 0 && sessions.some((x) => !x.ride));
   /** Lange filnavn kortes i midten, så både starten og datoen på slutten synes. */
   const short = (n: string) => (n.length > 30 ? `${n.slice(0, 12)}…${n.slice(-15)}` : n);
@@ -112,7 +112,7 @@
     {#if notice}<p class="ok" role="status">{notice}</p>{/if}
 
     {#if sessions.length}
-      <h2 class="sess-h">Lagrede økter</h2>
+      <h2 class="sess-h">Lagrede treninger</h2>
       <ul class="sess">
         {#each sessions as s (s.id)}
           <li>
@@ -120,7 +120,7 @@
               <b>{dayLabel(s.date)}</b>
               <small>{s.nLaps} runder, {s.ride ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}</small>
             </button>
-            <button class="del" onclick={() => { if (confirm(`Slette økta ${dayLabel(s.date)}?`)) ondelete?.(s.id); }} aria-label="Slett økta {s.date}" title="Slett">×</button>
+            <button class="del" onclick={() => { if (confirm(`Slette treningen ${dayLabel(s.date)}?`)) ondelete?.(s.id); }} aria-label="Slett treningen {s.date}" title="Slett">×</button>
           </li>
         {/each}
       </ul>
@@ -130,11 +130,11 @@
       <div class="backup">
         <button class="link" onclick={onbackup} disabled={!sessions.length}>Last ned backup</button>
         <label class="link">Importer backup<input type="file" accept=".json,application/json" onchange={(e) => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; if (f) onrestore?.(f); (e.currentTarget as HTMLInputElement).value = ''; }} /></label>
-        {#if usage}<small>{sessions.length} økter · {(usage.used / 1e6).toFixed(1)} MB brukt av ca {(usage.quota / 1e9).toFixed(1)} GB{usage.persisted ? '' : ' · nettleseren kan slette dem hvis plassen blir trang. Last ned backup av og til'}</small>{/if}
+        {#if usage}<small>{sessions.length} treninger · {(usage.used / 1e6).toFixed(1)} MB brukt av ca {(usage.quota / 1e9).toFixed(1)} GB{usage.persisted ? '' : ' · nettleseren kan slette dem hvis plassen blir trang. Last ned backup av og til'}</small>{/if}
       </div>
     {/if}
 
-    <p class="priv">Filene leses bare på denne enheten og sendes ikke noe sted. Øktene lagres i nettleseren din.</p>
+    <p class="priv">Filene leses bare på denne enheten og sendes ikke noe sted. Treningene lagres i nettleseren din.</p>
   </div>
 </div>
 

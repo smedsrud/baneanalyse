@@ -190,7 +190,7 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
   if (count('tempo')) parts.push('1 hardt drag');
   if (count('f200')) parts.push(`${count('f200')} F200`);
   if (count('sprint')) parts.push(`${count('sprint')} sprint${count('sprint') > 1 ? 'er' : ''}`);
-  const summary = parts.length ? parts.join(' · ') : 'Rolig økt';
+  const summary = parts.length ? parts.join(' · ') : 'Rolig trening';
 
   return { segments: all, tts, summary, ftp, thresholdKmh: hasHard ? thr : null };
 }
