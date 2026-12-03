@@ -88,10 +88,18 @@ Dag-etterpå:
 - [ ] Sammenligne med andres filer (annen rytter): egen funksjon, ikke blandet inn i egne økter. Appen er personlig; filnavn er for svakt til å kjenne igjen rytter (VinkSite kan endre navnene). Ingen rytterprofiler før det trengs.
 - [ ] Flere treninger med lang tid imellom: vis FTP og W′ per økt tydeligere, og vurder W/kg når vekt per økt lagres.
 
-## Annet
-- [ ] Squat-test (fri stang med sikring) etter sykdom, regn om 5/3/1.
-- [ ] Neste 4×4: 315 W, +5 W-regelen.
-- [ ] Melding til VinkSite/Velodromen om live-feed, API, tidsoppløsning og fotocelle.
+## Modellversjonering (beta, ikke ennå)
+Frem til beta utvikles modellen fritt mot egne data og sprinter. Før andre får appen må dette på plass, så tall ikke endrer seg bak ryggen på brukeren.
+- [ ] Modellversjon med nummer (f.eks. `1.0`, `1.1`) samlet på ett sted (`constants.ts` + `MODEL_VERSION`), og alle konstanter i variabellisten under hører til en versjon.
+- [ ] Hvert lagret sammendrag/analyse merkes med modellversjonen det ble regnet med. Rådata (filene) lagres alltid, så en økt kan regnes på nytt med hvilken som helst versjon.
+- [ ] Gamle modellversjoner beholdes i koden og kan velges, også etter at nye er kommet. Ingen versjon fjernes etter at noen har brukt den.
+- [ ] Ny bruker starter på den nyeste modellen, og versjonen markeres «Du startet her».
+- [ ] Brukeren velger selv: beholde sin modell (konsistens over tid) eller oppdatere. Appen varsler om ny versjon, men bytter aldri uten at brukeren sier ja.
+- [ ] Innstilling med liste over versjoner: nummer, dato, endringslogg (hva som er endret og hva det gjør med tall), «Du startet her», «Valgt modell» (foretrukket), og knapp for å bytte, også tilbake til en eldre.
+- [ ] Ved bytte: regn om lagrede økter i bakgrunnen, vis forskjellen (tid, CdA, potensial) mot forrige versjon før brukeren bekrefter.
+- [ ] Trend og mål over tid regnes med én modellversjon om gangen, så utviklingen ikke skyldes modellbytte. Vis tydelig hvis økter er regnet med ulike versjoner.
+- [ ] Eksport/import tar med modellversjon og valgt versjon.
+- [ ] Endringsloggen skrives som del av hver endring i modellen (konstant, formel, terskel), ikke etterpå.
 
 ## Variabelliste: alle tall i beregningene (3.12)
 Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **måling** (fra filene), **antakelse** (fast tall eller standardverdi), **tilpasset** (regnet ut fra rytterens egne data) eller **avrunding/glatting**. Filer: `ideal.ts` = modell, `analysis.ts` = F200/intervall-rapport, `profile.ts` = CdA/CP, `App.svelte` = innstillinger.
