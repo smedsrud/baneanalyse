@@ -186,6 +186,8 @@ export interface F200Report {
   capacityPct: number | null;
   /** Snittwatt i full innsats før start/mål mot det sprintkurven sier du har tilgjengelig (%). */
   sprintCapPct?: number | null;
+  /** Snittpuls de siste 10 s før tilløpet starter (bpm), null uten ekte puls. */
+  hrStart: number | null;
   capacityW: number | null;
   /** Utveksling i bolken: meter per pedalomdreining og gear inches. */
   mpr: number | null;
@@ -265,6 +267,8 @@ export interface F200Options {
   mmp?: number[] | null;
   /** Meter per pedalomdreining i bolken (fastnav). */
   mpr?: number | null;
+  /** Pulsen i fila er simulert (eksempeldata): ikke bruk den. */
+  hrSimulated?: boolean;
   /** Beste kadens for sprintwatt (fra fitCadence). */
   cadOpt?: number | null;
   /** Snitthøyde per runde i bolken, meter fra svart langs dekket (fra rundelengden). */
@@ -643,7 +647,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     wkjApproach, wkjFlying: over(s200, e200),
     keStart: o.massKg && entry ? kineticKJ(o.massKg, entry) : null,
     topCadActual: ideal && view.cadence[0] ? (() => { let t = a0; while (t < s200 && where(t).meters > ideal!.profile.upTo) t += 0.1; return valueAt(view.cadence[0], t); })() : null,
-    best5: bestWin(5), best10: bestWin(10), peakT: peak?.t ?? null, capacityPct: capW && avg200 ? (100 * avg200) / capW : null, capacityW: capW,
+    best5: bestWin(5), best10: bestWin(10), peakT: peak?.t ?? null, capacityPct: capW && avg200 ? (100 * avg200) / capW : null, capacityW: capW, hrStart: o.hrSimulated || !view.hr[0] ? null : mean(view.hr[0], a0 - 10, a0),
     mpr: o.mpr ?? null, gearInches: o.mpr ? gearInches(o.mpr) : null,
     cdA, ideal, idealJumpPlace: ideal ? placeName(track, L - ideal.jumpX) : null, metersAt: (t) => where(t).meters, t0: a0, t1: e200,
     scores: [], scoreTotal: null, summary: [],
@@ -1061,6 +1065,8 @@ export interface IntervalRow {
   fadeKmh: number;
   fadeW: number | null;
   avgHr: number | null;
+  /** Snittpuls de siste 10 s før draget (bpm). */
+  hrStart: number | null;
   /** Pausen før dette intervallet. */
   restBefore: number | null;
   /** Tider for hver halve runde (start/mål → 100 m-streken → start/mål), i rekkefølge, og den beste. Fra sykkeldata. */
@@ -1118,6 +1124,7 @@ export function intervalReport(views: BlockView[], segs: Segment[], all: Segment
       fadeKmh: ((spd(lt.slice(-third)) - spd(lt.slice(skip, skip + third))) / spd(lt.slice(skip, skip + third))) * 100,
       fadeW: firstW && lastW ? ((lastW - firstW) / firstW) * 100 : null,
       avgHr: hrSimulated ? null : mean(v.hr[0], s.t0, s.t1),
+      hrStart: hrSimulated || !v.hr[0] ? null : mean(v.hr[0], s.t0 - 10, s.t0),
       restBefore: prev && prev.type === 'rest' && prev.block === s.block ? prev.t1 - prev.t0 : null,
       split100: halfLaps(v, s.lapFrom, s.lapTo, trackLength),
       best100: null,

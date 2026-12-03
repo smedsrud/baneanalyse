@@ -276,7 +276,7 @@
   /** Loddrett høyde i banen ved meter etter start/mål og meter fra svart, fra 3D-modellen (dosering). */
   const heightOf = (m: number, deck: number) => tg3.point(tg3.dFromMeters(m), deck).y;
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrUse, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf })) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrUse, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf })) : [],
   );
   /** Best utførte F200 (høyest poeng, ved likt: raskest) og raskeste, når det er flere. */
   const bestF200 = $derived.by(() => {
@@ -453,7 +453,11 @@
       const L = r.lapRows;
       let lost = 0;
       if (L.length >= 5) { const th = Math.max(1, Math.floor((L.length - 1) / 3)); const ref = L.slice(1, 1 + th).reduce((a, l) => a + l.time, 0) / th; lost = L.slice(-th).reduce((a, l) => a + Math.max(0, l.time - ref), 0); }
-      const note = r.fadeKmh <= -2 && lost >= 0.3 ? `farten falt mot slutten, ca ${nb2(lost, 1)} s` : r.fadeKmh >= 1 ? 'raskere mot slutten' : 'jevnt';
+      const note0 = r.fadeKmh <= -2 && lost >= 0.3 ? `farten falt mot slutten, ca ${nb2(lost, 1)} s` : r.fadeKmh >= 1 ? 'raskere mot slutten' : 'jevnt';
+      // I en serie med korte pauser er høy puls før start normalt: varsle bare over 80 % av makspuls, eller 10 slag over
+      // det laveste før et drag i samme serie
+      const sMin = Math.min(...x.rows.map((q) => q.hrStart ?? Infinity));
+      const note = hrWarn(r.hrStart, undefined, Number.isFinite(sMin) ? sMin : null, { pct: 80, over: 10 }) ? `${note0} · puls ${Math.round(r.hrStart!)} før start` : note0;
       return { id: r.segment.id, n: i + 1, w: r.avgW, kmh: r.kmh, hr: r.avgHr, note, href: `#/intervall/${encodeURIComponent(r.segment.id)}`, low: r.avgW !== null && r.avgW === minW && ws.length >= 2 && Math.abs(t ?? 0) >= 2 };
     });
     return {
@@ -465,10 +469,28 @@
   /** F200 samlet: tider, faser som tapte tid og felles mønster, som et samlekort rett under F200-ene. */
   const f200SumRow = $derived.by((): MultiRow[] => sessionA.f200 && sessionA.f200.n >= 2 ? [{ id: 'f200-samlet', kind: 'f200sum' as const, type: 'F200', label: 'F200 samlet', now: `${sessionA.f200.n} løp`, potential: null, gainText: null, finding: '', href: '#/f200', focusId: null, best: false, sid: curSid ?? '', group: sessionA.f200 }] : []);
   const singleRows = $derived.by(() => [...ttRows, ...ovRows.filter((r) => r.kind === 'f200').map(toRow), ...f200SumRow, ...seriesRows, ...ovRows.filter((r) => r.kind === 'interval' && !seriesRows.some((x) => x.reps.includes(r.id))).map(toRow)]);
+  /** Makspuls til pulsvarselet: satt av deg, ellers høyeste i profilen, ellers høyeste i treningen. */
+  const hrMaxUse = $derived.by(() => maxHrSet ?? profMaxHr?.v ?? (rawRide && !ride?.hrSimulated ? Math.max(0, ...rawRide.samples.map((s) => s.hr ?? 0)) || null : null));
+  /** Best restituert i treningen: laveste puls før et drag (F200 og intervaller). */
+  const hrBase = $derived.by(() => {
+    const xs = [...f200s.map((r) => r.hrStart), ...(intervals?.rows ?? []).map((r) => r.hrStart)].filter((x): x is number => x !== null);
+    return xs.length >= 2 ? Math.min(...xs) : null;
+  });
+  /**
+   * Varsel når pulsen er høy rett før draget: over 72 % av makspuls, eller minst 15 slag over der du var best
+   * restituert i treningen. Pulsen ligger etter wattene, så den sier noe om pausen før, ikke om selve draget.
+   */
+  function hrWarn(hr: number | null, cause?: Cause, base: number | null = hrBase, lim = { pct: 72, over: 15 }): string | null {
+    if (hr === null) return null;
+    const pct = hrMaxUse ? (100 * hr) / hrMaxUse : null, over = base !== null ? hr - base : null;
+    if (!((pct !== null && pct >= lim.pct) || (over !== null && over >= lim.over))) return null;
+    const why = [pct !== null ? `${Math.round(pct)} % av makspuls` : null, over !== null && over >= 5 ? `${Math.round(over)} over best restituert` : null].filter(Boolean).join(', ');
+    return `Puls ${Math.round(hr)} før start${why ? ` (${why})` : ''}. Kort pause?${cause === 'krefter' ? ' Kan forklare krefter som ikke ble tatt ut.' : ''}`;
+  }
   function toRow(r: (typeof ovRows)[number]): MultiRow {
     const aero = r.kind === 'interval' ? intervalAero.get(r.id) : undefined;
     const finding = aero && bestStance ? `${r.finding} Kjørt med CdA ${nb2(aero.cda)}; i din raskeste stilling (${nb2(bestStance.cda)}) ca ${nb2(aero.savedS, 1)} s raskere på samme watt.` : r.finding;
-    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '', cause: r.cause };
+    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '', cause: r.cause, hrNote: r.kind === 'f200' ? hrWarn(f200s.find((x) => x.segment.id === r.id)?.hrStart ?? null, r.cause) : hrWarn(intervals?.rows.find((x) => x.segment.id === r.id)?.hrStart ?? null, undefined, hrBase, { pct: 80, over: 15 }) };
   }
   const sessionA = $derived(analyseSession(f200s, intervals));
   const pos = $derived(view?.positionAt(cursor) ?? null);
@@ -1009,7 +1031,7 @@
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), funnene samles på én side. */
   /** Ett intervall inni en serie (rad i det samlede kortet). */
   interface SubRow { id: string; n: number; w: number | null; kmh: number; hr: number | null; note: string; href: string; low: boolean }
-  interface MultiRow { cause?: Cause; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
+  interface MultiRow { hrNote?: string | null; cause?: Cause; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
   interface MultiSession { sid: string; startMs: number; day: string; ftp: number | null; rows: MultiRow[]; nF200: number; stances: Stance[] }
   let multi = $state<MultiSession[] | null>(null);
   /** Økta som er lastet inn nå (id i lagringen). */
@@ -1363,6 +1385,7 @@
       <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
       {#if r.cause}<span class="fccause"><CauseTag cause={r.cause} /></span>{/if}
+      {#if r.hrNote}<span class="fchr"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 13.5s-5.5-3.3-5.5-7.2A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 1.7C13.5 10.2 8 13.5 8 13.5z" /></svg>{r.hrNote}</span>{/if}
     </button>
     {#if r.kind === 'tt'}
       {@const yes = (r.sid === curSid || !r.sid) && ttMarks[r.id] === 'yes'}
@@ -2375,6 +2398,8 @@
   .fbox.dragging { cursor: grabbing; box-shadow: 0 14px 36px rgb(0 0 0 / 0.55); }
   .fbhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .fccause { display: block; margin-top: 5px; }
+  .fchr { display: flex; align-items: flex-start; gap: 5px; margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+  .fchr svg { flex: none; margin-top: 2px; fill: none; stroke: var(--brand-red); stroke-width: 1.6; }
   .fbhead .ficon { color: var(--brand-cream); }
   .fbhead .ficon.good { color: var(--brand-yellow); }
   .fbhead .ficon svg { width: 18px; height: 18px; }
