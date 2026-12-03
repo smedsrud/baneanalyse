@@ -88,6 +88,18 @@ Dag-etterpå:
 - [ ] Sammenligne med andres filer (annen rytter): egen funksjon, ikke blandet inn i egne økter. Appen er personlig; filnavn er for svakt til å kjenne igjen rytter (VinkSite kan endre navnene). Ingen rytterprofiler før det trengs.
 - [ ] Flere treninger med lang tid imellom: vis FTP og W′ per økt tydeligere, og vurder W/kg når vekt per økt lagres.
 
+## Lufttetthet per økt (funnet 3.12)
+Lufttetthet er i dag fast (1,18 i modellen, 1,2 i CdA per runde). Dag-til-dag-variasjon er ±3–4 % (ca ±0,1–0,15 s på F200, ca 0,04 s per 1 %), ekstremt spenn ca 9 %. CdA-anslaget tar opp feilen, så stillinger sammenlignet mellom dager kan bli skjeve (3 % ρ ≈ ±0,008 CdA).
+- [ ] **Temperatur:** les `temperature` fra Karoo-fila (29.11: 18–22 °C) og bruk snitt for økta.
+- [ ] **Trykk fra høyden i fila:** `altitude` finnes i alle punkter, men er rått barometer (29.11: ca −129 m, ikke ekte høyde). Regn trykk fra median høyde: `p = 1013,25·(1 − 2,25577e-5·h)^5,256` (29.11 ≈ 1029 hPa). Antakelse: Karoo bruker standardatmosfære 1013,25 hPa som referanse. Fila har ingen trykkverdi og ingen posisjon.
+- [ ] **Sjekk antakelsen:** sammenlign 29.11 med barometertrykk fra Yr eller en målestasjon for Asker (må gjøres manuelt, ikke hentbart fra serveren). Hvis det avviker, legg til korreksjon.
+- [ ] **Fornuftsgrense:** hvis beregnet trykk er utenfor 950–1060 hPa, bruk 1013 hPa og si fra i appen.
+- [ ] **Overstyring:** felt for trykk (hPa) per økt, lagret sammen med økta. Fuktighet standard 40 % (liten effekt, ±0,3 %), kan overstyres.
+- [ ] **Formel:** ρ = (p − e)/(Rd·T) + e/(Rv·T). Grunnverdi 1,1996 kg/m³ ved 20 °C, 1013 hPa og 40 %.
+- [ ] Bruk ρ per økt i modellen og i CdA, i stedet for 1,18 og 1,2. Vis ρ og kilden (fil, anslått eller satt av deg) i «Forutsetninger».
+- [ ] Ved modellendring: versjoner (se Modellversjonering), så eldre sammendrag ikke endrer tall uten at brukeren velger det.
+- [ ] Senere, valgfritt: hent trykk og fuktighet fra MET (Locationforecast / Frost) via en liten proxy (nettlesere kan ikke sette User-Agent, og Frost krever autentisering).
+
 ## Modellversjonering (beta, ikke ennå)
 Frem til beta utvikles modellen fritt mot egne data og sprinter. Før andre får appen må dette på plass, så tall ikke endrer seg bak ryggen på brukeren.
 - [ ] Modellversjon med nummer (f.eks. `1.0`, `1.1`) samlet på ett sted (`constants.ts` + `MODEL_VERSION`), og alle konstanter i variabellisten under hører til en versjon.
