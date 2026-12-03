@@ -796,6 +796,7 @@
       loading = null;
       await storeSummary();
       void loadProfile();
+      void refreshSessions();
       if (opts.go !== false) nav(hasOverview ? '#/innsikt' : '#/funnet');
     } catch (err) {
       loading = null;
@@ -881,7 +882,7 @@
         noRide ? `Legg til ${noRide === 1 ? 'sykkelfila' : 'sykkelfilene'} etterpå, så kobles ${noRide === 1 ? 'den' : 'de'} på riktig trening` : ''].filter(Boolean);
       notice = bits.length ? bits.map((b) => b.replace(/\.$/, '')).join('. ') + '.' : '';
       loading = null;
-      if (recs.length === 1) { multi = null; curSid = recs[0].id; await openStored(recs[0].timing, recs[0].ride); }
+      if (recs.length === 1) { curSid = recs[0].id; await openStored(recs[0].timing, recs[0].ride); }
       else if (recs.length > 1) await analyzeMany(recs);
     } catch (e) { loading = null; error = String(e instanceof Error ? e.message : e); }
   }
@@ -1020,11 +1021,13 @@
   });
   /** Lagrer sammendraget av treningen som er lastet, på økta i lagringen. */
   async function storeSummary() {
-    if (!curSid || !rawRide || !timing) return;
+    if (!curSid || !timing) return;
     try {
+      // Funnradene lagres som rene data (ingen proxyer), så feeden kan vise dagen uten ny analyse
+      const feed = { kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };
       const sum = summarize('track', rawRide, Math.min(...timing.blocks.map((b) => b.startMs)), stancesNow,
         f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-        { crr: crrUse, massKg: riderKg + bikeKg, dragTest: dragHere });
+        { crr: crrUse, massKg: riderKg + bikeKg, dragTest: dragHere, feed });
       await setSummary(curSid, sum);
     } catch { /* lagring utilgjengelig */ }
   }
@@ -1032,13 +1035,34 @@
   /** Ett intervall inni en serie (rad i det samlede kortet). */
   interface SubRow { id: string; n: number; w: number | null; kmh: number; hr: number | null; note: string; href: string; low: boolean }
   interface MultiRow { hrNote?: string | null; cause?: Cause; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
-  interface MultiSession { sid: string; startMs: number; day: string; ftp: number | null; rows: MultiRow[]; nF200: number; stances: Stance[] }
-  let multi = $state<MultiSession[] | null>(null);
+  /**
+   * Feeden på funnsiden: alle lagrede treninger, nyeste først, med funnene som ble lagret da de ble analysert.
+   * Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). Dager uten lagrede funn kan analyseres.
+   */
+  interface FeedDay { sid: string; startMs: number; day: string; kicker: string; ftp: number | null; rows: MultiRow[] | null; stances: Stance[]; live: boolean; nLaps: number; hasRide: boolean }
+  const feedRows = $derived.by(() => feed.filter((d) => d.rows));
+  const feed = $derived.by((): FeedDay[] => {
+    const out: FeedDay[] = sessions.map((x) => {
+      const live = x.id === curSid && !!timing;
+      const f = x.summary?.feed;
+      return {
+        sid: x.id, startMs: x.startMs, day: dayName(x.startMs), live, nLaps: x.nLaps, hasRide: !!x.ride,
+        kicker: live ? detection?.summary ?? '' : f?.kicker ?? '', ftp: live ? detection?.ftp ?? null : f?.ftp ?? null,
+        rows: live ? singleRows : f ? (f.rows as MultiRow[]) : null, stances: live ? stancesNow : x.summary?.stances ?? [],
+      };
+    });
+    // Åpen trening som ikke er lagret (eksempeldata, eller lagringen feilet)
+    if (timing && !out.some((d) => d.live)) {
+      const ms = timing.blocks[0]?.startMs ?? 0;
+      out.push({ sid: curSid ?? '', startMs: ms, day: dayName(ms), kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, rows: singleRows, stances: stancesNow, live: true, nLaps: timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0), hasRide: !!rawRide });
+    }
+    return out.sort((a, b) => b.startMs - a.startMs);
+  });
   /** Økta som er lastet inn nå (id i lagringen). */
   let curSid = $state<string | null>(null);
   let groupBy = $state<'day' | 'type'>('day');
+  /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), og funnene lagres så feeden viser alle. */
   async function analyzeMany(recs: StoredSession[]) {
-    const out: MultiSession[] = [];
     const sorted = [...recs].sort((a, b) => a.startMs - b.startMs);
     for (let i = 0; i < sorted.length; i++) {
       const rec = sorted[i];
@@ -1046,12 +1070,18 @@
       curSid = rec.id;
       await openStored(rec.timing, rec.ride, { go: false, label: `Analyserer trening ${i + 1} av ${sorted.length}` });
       if (error) return;
-      out.push({
-        sid: rec.id, startMs: rec.startMs, day: dayName(rec.startMs), ftp: detection?.ftp ?? null, nF200: f200s.length, stances: stancesNow,
-        rows: singleRows.map((r) => ({ ...r, sid: rec.id })),
-      });
     }
-    multi = out;
+    await refreshSessions();
+    nav('#/innsikt');
+  }
+  /** Lagrede treninger uten lagrede funn: analyser dem (eldste først), og åpne så den som var åpen. */
+  async function analyzeMissing() {
+    const keep = curSid;
+    const ids = new Set(feed.filter((d) => !d.rows).map((d) => d.sid));
+    const recs = (await allSessions()).filter((x) => ids.has(x.id));
+    if (!recs.length) return;
+    await analyzeMany(recs);
+    if (keep && keep !== curSid) await inSession(keep, () => {});
     nav('#/innsikt');
   }
   /** Åpner riktig trening (om den ikke er lastet) og gjør så noe i den. */
@@ -1408,7 +1438,7 @@
 {#snippet pcard(title: string, value: string, kind: 'data' | 'test' | 'user' | 'none', sub: string, sid: string | null = null)}
   <li class="fcard">
     {#if sid && !sid.startsWith('inne:')}
-      <button class="fco" onclick={() => { multi = null; openSession(sid); }}>
+      <button class="fco" onclick={() => openSession(sid)}>
         <span class="fct"><b>{title}</b>{@render srcPill(kind)}<span class="fcres">{value}</span></span>
         <small>{sub} ›</small>
       </button>
@@ -1620,7 +1650,7 @@
 {#if loading}
   <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
 {:else if screen.name === 'home'}
-  <Home onanalyze={handleFiles} ontest={() => { multi = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => { multi = null; openSession(id); }} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+  <Home onanalyze={handleFiles} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
 {:else if !timing && (screen.name === 'settings' || screen.name === 'profile')}
   <header class="bar">
     <button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>
@@ -1673,72 +1703,48 @@
     <main class="screen {screen.name}" out:leave in:fly={{ x: slideDir * 70, y: slideDir ? 0 : 12, duration: slideDir ? dur * 1.6 : dur, easing: slideDir ? backOut : undefined }} onintroend={() => (slideDir = 0)}>
       {#if screen.name === 'insight'}
         <div class="insight">
-          {#if multi && multi.length > 1}
-            {@const allRows = multi.flatMap((m) => m.rows)}
-            {@const spanDays = (multi[multi.length - 1].startMs - multi[0].startMs) / 864e5}
-            <p class="kicker">{multi.length} treninger · {multi.reduce((a, m) => a + m.nF200, 0)} F200</p>
+          {#if feedRows.length > 1}
             <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
               <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
               <button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>
             </div>
-            {#if spanDays > 60}
-              <p class="gnote">Det er {Math.round(spanDays / 30)} måneder mellom første og siste trening. Form og FTP kan ha endret seg, så hver trening er vurdert mot sin egen FTP.</p>
-            {/if}
-            {#if groupBy === 'day'}
-              {#each multi as m (m.sid)}
-                <h2 class="gh">{m.day}{#if m.ftp}<small>FTP {m.ftp} W</small>{/if}</h2>
-                {#if m.rows.length}
-                  <ul class="fcards">{#each m.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
-                {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
-                {#if m.stances.length}{@render stanceNote(m.stances, false)}{/if}
-              {/each}
-            {:else}
-              {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
-                {@const rows = allRows.filter((r) => r.kind === k)}
-                {#if rows.length}
-                  <h2 class="gh">{title}</h2>
-                  <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, multi.find((m) => m.sid === r.sid)?.day ?? '')}{/each}</ul>
-                {/if}
-              {/each}
-            {/if}
+          {/if}
+          {#if groupBy === 'type' && feedRows.length > 1}
+            {@const allRows = feedRows.flatMap((d) => d.rows!)}
+            {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
+              {@const rows = allRows.filter((r) => r.kind === k)}
+              {#if rows.length}
+                <h2 class="gh">{title}</h2>
+                <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>
+              {/if}
+            {/each}
           {:else}
-            <p class="kicker">{sessionDay} · Asker · {detection?.summary ?? ''}</p>
-            <ul class="fcards">{#each singleRows as r (r.id)}{@render fcard(r, '')}{/each}</ul>
-            {#if dragNow}{@render dragNote(dragNow)}{/if}
-            {#if stancesNow.length}{@render stanceNote(stancesNow, true)}{/if}
-            {#if rawRide && !rawRide.lapPresses.length}
-              <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
-                <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
-                <div class="cfgb">
-                  <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{align ? ` (forskyvning ${sign(align.offsetMs)} s, sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
-                  <button class="cfgl" onclick={() => nav('#/innstillinger')}>Sjekk synkroniseringen ›</button>
-                </div>
-              </aside>
-            {/if}
+            {#each feed as d (d.sid)}
+              <h2 class="fday"><span class="fdd">{d.day}</span><small>Asker{d.kicker ? ` · ${d.kicker}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
+              {#if d.rows}
+                {#if d.rows.length}
+                  <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
+                {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
+                {#if d.live}
+                  {#if dragNow}{@render dragNote(dragNow)}{/if}
+                  {#if stancesNow.length}{@render stanceNote(stancesNow, true)}{/if}
+                  {#if rawRide && !rawRide.lapPresses.length}
+                    <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
+                      <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
+                      <div class="cfgb">
+                        <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{align ? ` (forskyvning ${sign(align.offsetMs)} s, sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
+                        <button class="cfgl" onclick={() => nav('#/innstillinger')}>Sjekk synkroniseringen ›</button>
+                      </div>
+                    </aside>
+                  {/if}
+                {:else if d.stances.length}{@render stanceNote(d.stances, false)}{/if}
+              {:else}
+                <button class="fco fpend" onclick={() => analyzeMissing()}><small>{d.nLaps} runder, {d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">Analyser ›</span></button>
+              {/if}
+            {/each}
           {/if}
 
           <p class="ifoot">Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart. For intervaller er tapet tiden som gikk da farten falt mot slutten, mot farten i første del (første runde, akselerasjonen, regnes ikke med). Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
-
-          {#if sessions.length > 1 || (sessions.length === 1 && sessions[0].id !== curSid)}
-            <h2 class="gh">Lagrede treninger</h2>
-            <ul class="feed">
-              {#each sessions as x (x.id)}
-                {@const here = x.id === curSid || multi?.some((m) => m.sid === x.id)}
-                <li><button class="fco" class:here onclick={() => { if (!here) { multi = null; openSession(x.id); } }}>
-                  <span class="fct"><b class="feedd">{dayName(x.startMs)}</b>{#if here}<i class="srcp data">Vises nå</i>{/if}</span>
-                  <small>{x.nLaps} runder, {x.ride ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}</small>
-                </button></li>
-              {/each}
-            </ul>
-          {/if}
-
-          {#if !(multi && multi.length > 1)}
-            <button class="tile next" onclick={() => nav('#/funnet')}>
-              <span class="tn">Alle drag</span><span class="tc"><Roll value={nDrag} /></span>
-              <span class="ts">F200, intervaller og resten av treningen</span>
-              <span class="go" aria-hidden="true">›</span>
-            </button>
-          {/if}
         </div>
 
       {:else if screen.name === 'profile'}
@@ -2363,6 +2369,13 @@
   .ftally .tb { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }
   .ftally .tb i { display: block; height: 100%; border-radius: 3px; background: var(--brand-yellow); }
   .ftally .tc { font-variant-numeric: tabular-nums; }
+  /* Feeden: hver dag skilt av dato, sted og segmenter */
+  .fday { display: flex; flex-direction: column; gap: 2px; margin: 26px 0 10px; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 17px; font-weight: 800; }
+  .insight > .fday:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
+  .fday .fdd::first-letter { text-transform: uppercase; }
+  .fday small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
+  .fpend { width: 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
+  .fpgo { flex: none; font-size: 13px; font-weight: 700; color: var(--brand-yellow); }
   .feed { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .feed .fco { width: 100%; }
   .feed .fco.here { cursor: default; opacity: 0.75; }

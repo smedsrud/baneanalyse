@@ -241,12 +241,17 @@ export interface SessionSummary {
   massKg?: number;
   /** Bekreftet CdA/Crr-test i treningen. */
   dragTest?: DragTest | null;
+  /** Funnene slik de ble vist (radene på funnsiden), så feeden kan vise alle dager uten å analysere på nytt. */
+  feed?: FeedSummary;
 }
 
-export function summarize(kind: 'track' | 'indoor', ride: Ride, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest'> = {}): SessionSummary {
-  const hr = Math.max(0, ...ride.samples.map((s) => s.hr ?? 0));
+/** Funnene for én dag i feeden. rows er funnradene fra appen (lagret som de er). */
+export interface FeedSummary { kicker: string; ftp: number | null; nF200: number; rows: unknown[] }
+
+export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed'> = {}): SessionSummary {
+  const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
-  return { version: 1, kind, startMs, curve: powerCurve(ride), maxHr: hr > 0 ? hr : null, ftpFile: ride.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, ...extra };
+  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, ...extra };
 }
 
 /** Kilde for et tall i profilen. */
