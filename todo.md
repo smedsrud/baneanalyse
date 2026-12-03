@@ -88,6 +88,16 @@ Dag-etterpå:
 - [ ] Sammenligne med andres filer (annen rytter): egen funksjon, ikke blandet inn i egne økter. Appen er personlig; filnavn er for svakt til å kjenne igjen rytter (VinkSite kan endre navnene). Ingen rytterprofiler før det trengs.
 - [ ] Flere treninger med lang tid imellom: vis FTP og W′ per økt tydeligere, og vurder W/kg når vekt per økt lagres.
 
+## Konkurrenter og marked (kartlagt 3.12, enkelt søk, ikke fullstendig)
+- Tidtaking og øktlogg: TrackTimer (iOS/iPad, manuell tidtaking av tempo, forfølgelse og flying, øktlogg), Timer4Track, MyRaceLab (motorsport). Ingen watt eller fysikkmodell.
+- Tidtakingsanlegg i velodromer: RACE RESULT (Manchester, gaffelsendere og sløyfebokser), Swiss Timing (CT Trainer-app, statistikk og puls). Leverer tider, ikke modellering. VinkSite/MyLaps hos oss er i samme kategori.
+- Aero/CdA: A Faster You (profesjonell programvare og tjeneste, 10+ WorldTour-lag, Visma | Lease a Bike), Alphamantis Track Aero System (CdA per runde, utstyr og pris), Best Bike Split analytics (landevei og triatlon, ikke velodrom). Akademisk: Bos mfl. (arXiv 2201.06788, modell for watt per runde), TU Delft (velodromgeometri og CdA), Ferguson mfl. 2021 (modeller for sprint), Springer 2026 (perturbasjonsanalyse for marginal gain i sprint).
+- Ikke funnet: noe som kobler tidtakingsfil med Karoo/FIT og regner F200 som energimodell (W′, tapt tid per fase, hopp, bakke), uten konto og med statisk drift. Dette er det som skiller appen ut.
+- Ikke sjekket: WKO5, Golden Cheetah, Notio, andre kraftanalyseverktøy og eventuelle velodrom-apper i Europa (BahnRadsport, UCI-miljøer).
+- [ ] Gjør en grundigere markedsundersøkelse før App Store/beta: funksjonssammenligning, pris, brukergrupper (sprinter, ungdom, klubb, trener), hvem som har tilgang til tidtakingsdata (formater, API).
+- [ ] Risiko: velodromer med eget tidtakingsanlegg gir ulike dataformater. I dag bare VinkSite (CSV/FIT). Kartlegg MyLaps, RACE RESULT, Swiss Timing og deres eksport, og lag importer per format.
+- [ ] Risiko: A Faster You eller lignende legger til sprintanalyse. Hold forspranget på F200-modellen, tilløp og tapt tid per fase.
+
 ## Lufttetthet per økt (funnet 3.12)
 Lufttetthet er i dag fast (1,18 i modellen, 1,2 i CdA per runde). Dag-til-dag-variasjon er ±3–4 % (ca ±0,1–0,15 s på F200, ca 0,04 s per 1 %), ekstremt spenn ca 9 %. CdA-anslaget tar opp feilen, så stillinger sammenlignet mellom dager kan bli skjeve (3 % ρ ≈ ±0,008 CdA).
 - [ ] **Temperatur:** les `temperature` fra Karoo-fila (29.11: 18–22 °C) og bruk snitt for økta.
