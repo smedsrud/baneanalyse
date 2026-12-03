@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import * as THREE from 'three';
   import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
   import type { TrackConfig } from '../track';
@@ -7,7 +7,7 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, onghost, minimal = false }: {
+  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, onghost, minimal = false, extra }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen på skjermen sendes til onpin. */
     pin?: number | null;
@@ -16,6 +16,8 @@
     onghost?: (p: { x: number; y: number } | null) => void;
     /** Bare banen og kameraknappene (fokusmodus). */
     minimal?: boolean;
+    /** Flere knapper i samme rad, til høyre for Oversikt (2D/3D og «I banen» i avspilleren). */
+    extra?: Snippet;
     /** Spor bak rytteren, farget etter watt. */
     trail?: TrailPoint[];
     /** Beste 5 s og 10 s og toppwatt for en F200. */
@@ -611,6 +613,7 @@
   <div class="tools" class:left={fill} class:top={minimal}>
     <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
     <button onclick={() => resetView()}>Oversikt</button>
+    {#if extra}{@render extra()}{/if}
   </div>
   {#if !fill}<p class="help">{follow ? "Kameraet sitter på styret og følger linja du kjørte. Trykk Oversikt for å gå ut." : "Dra for å rotere, scroll for zoom, høyreklikk og dra for å flytte."}</p>{/if}
 </div>
@@ -645,11 +648,9 @@
   .htop b { font-size: clamp(22px, 6vmin, 40px); }
   .htop .hd { font-size: clamp(18px, 4.6vmin, 30px); }
   .htop .hd.behind { color: #ff8a8a; text-shadow: 0 0 10px rgb(255 80 80 / 0.55), 0 0 2px rgb(0 0 0 / 0.8); }
-  .tools { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; gap: 6px; }
-  /* I avspilleren: under 2D/3D oppe til venstre, så panelet aldri dekker dem */
-  /* Fokusmodus: 2D/3D-raden er skjult, så kameraknappene flytter helt opp */
-  .tools.left.top { top: 10px; }
-  .tools.left { right: auto; left: 10px; top: 46px; }
+  .tools { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* I avspilleren: oppe til venstre, med 2D/3D og «I banen» i samme rad */
+  .tools.left { right: 10px; left: 10px; top: 10px; }
   .tools button.on { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
 </style>

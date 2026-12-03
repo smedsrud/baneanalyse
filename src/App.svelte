@@ -351,13 +351,34 @@
       y: Math.min(s.height - boxEl.offsetHeight - 4, Math.max(4, e.clientY - s.top - bdrag.dy)),
     };
   }
+  /** Flytter en nedtrekksmeny inn hvis den havner utenfor skjermkanten. */
+  function inView(node: HTMLElement) {
+    const r = node.getBoundingClientRect(), w = document.documentElement.clientWidth;
+    const dx = r.right > w - 8 ? w - 8 - r.right : r.left < 8 ? 8 - r.left : 0;
+    if (dx) node.style.translate = `${dx}px 0`;
+  }
   function boxUp() { bdrag = null; document.body.style.userSelect = ''; }
   /** Automatisk plass: øverst, sentrert over stedet, og alltid inne i vinduet. */
   let stageW = $state(0), stageH = $state(0), boxW = $state(320), boxH = $state(80);
+  /** Knapperaden oppe til venstre (kamera, 2D/3D, I banen): høyre kant og bunn, så boksen ikke legger seg over den. */
+  let toolsBox = $state({ r: 0, b: 0 });
+  $effect(() => {
+    void stageW; void stageH; void mode3d; void focus;
+    const id = requestAnimationFrame(() => {
+      const t = stageEl?.querySelector('.tools, .ptools'), s = stageEl?.getBoundingClientRect();
+      if (!t || !s) return;
+      // Raden går over hele bredden; det er knappene som teller
+      const kids = [...t.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+      if (!kids.length) return;
+      toolsBox = { r: Math.max(...kids.map((r) => r.right)) - s.left, b: Math.max(...kids.map((r) => r.bottom)) - s.top };
+    });
+    return () => cancelAnimationFrame(id);
+  });
   const boxPos = $derived.by(() => {
     if (boxXY) return boxXY;
     const px = pinXY?.x ?? stageW / 2;
-    return { x: Math.min(stageW - boxW - 12, Math.max(12, px - boxW / 2)), y: 14 };
+    const x = Math.min(stageW - boxW - 12, Math.max(12, px - boxW / 2));
+    return { x, y: x < toolsBox.r + 8 ? toolsBox.b + 10 : 14 };
   });
   /** Streken fra boksen til stedet: fra nærmeste punkt på boksens kant. */
   const leader = $derived.by(() => {
@@ -1256,6 +1277,27 @@
   </aside>
 {/snippet}
 
+{#snippet viewTools()}
+  <div class="seg">
+    <button class:sel={!mode3d} aria-pressed={!mode3d} onclick={() => (mode3d = false)}>2D</button>
+    <button class:sel={mode3d} aria-pressed={mode3d} onclick={() => (mode3d = true)}>3D</button>
+  </div>
+  <div class="layers">
+    <button class="layerbtn" class:sel={layersOpen} aria-expanded={layersOpen} onclick={() => (layersOpen = !layersOpen)}>I banen <span aria-hidden="true">▾</span></button>
+    {#if layersOpen}
+      <button class="lscrim" aria-label="Lukk" onclick={() => (layersOpen = false)}></button>
+      <div class="lmenu" role="group" aria-label="Vis i banen" use:inView>
+        {#if hasGhost}<label><input type="checkbox" bind:checked={ghostOn} /><span class="lk ghostk"></span>Ideell (spøkelse)<small></small></label>{/if}
+        {#if marksAll?.best5}<label><input type="checkbox" bind:checked={showMk.s5} /><span class="lk m5"></span>Beste 5 s<small>{Math.round(marksAll.best5.w)} W</small></label>{/if}
+        {#if marksAll?.best10}<label><input type="checkbox" bind:checked={showMk.s10} /><span class="lk m10"></span>Beste 10 s<small>{Math.round(marksAll.best10.w)} W</small></label>{/if}
+        {#if !hasGhost && !marksAll}<p class="lnone">Ingen F200 i denne bolken. Spøkelset og merkene for beste 5 s, 10 s og toppwatt finnes for F200.</p>{/if}
+        {#if marksAll?.peak}<label><input type="checkbox" bind:checked={showMk.peak} /><span class="lk bolt">⚡</span>Toppwatt<small>{Math.round(marksAll.peak.w)} W</small></label>{/if}
+        {#if marksAll?.top}<label><input type="checkbox" bind:checked={showMk.top} /><span class="lk topk">»</span>Toppfart<small>{nb2(marksAll.top.kmh, 1)} km/t</small></label>{/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet dragNote(t: DragTest)}
   {@const yes = ttMarks[t.id] === 'yes'}
   <aside class="cfg" aria-label="CdA- og rullemotstandstest oppdaget">
@@ -1948,33 +1990,15 @@
 
       {:else if screen.name === 'play'}
         <div class="player" class:land={dock !== 'bottom'} bind:clientWidth={pw} bind:clientHeight={ph}>
-          <div class="stagebox" bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style:left="{dock === 'left' && !dmin ? snaps[0] : 0}px" style:right="{dock === 'right' && !dmin ? snaps[0] : 0}px" style:bottom="{dock === 'bottom' ? (dmin ? 64 : snaps[0]) : 0}px">
+          <div class="stagebox" class:lopen={layersOpen} bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style:left="{dock === 'left' && !dmin ? snaps[0] : 0}px" style:right="{dock === 'right' && !dmin ? snaps[0] : 0}px" style:bottom="{dock === 'bottom' ? (dmin ? 64 : snaps[0]) : 0}px">
             {#if mode3d}
-              <Track3D config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
+              <Track3D extra={viewTools} config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
             {:else}
               <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? null} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} />
             {/if}
-            {#if !focus}
+            {#if !mode3d}
             <div class="ptools" role="group" aria-label="Visning">
-              <div class="seg">
-                <button class:sel={!mode3d} aria-pressed={!mode3d} onclick={() => (mode3d = false)}>2D</button>
-                <button class:sel={mode3d} aria-pressed={mode3d} onclick={() => (mode3d = true)}>3D</button>
-              </div>
-                <div class="layers">
-                  <button class="layerbtn" class:sel={layersOpen} aria-expanded={layersOpen} onclick={() => (layersOpen = !layersOpen)}>I banen <span aria-hidden="true">▾</span></button>
-                  {#if layersOpen}
-                    <button class="lscrim" aria-label="Lukk" onclick={() => (layersOpen = false)}></button>
-                    <div class="lmenu" role="group" aria-label="Vis i banen">
-                      {#if hasGhost}<label><input type="checkbox" bind:checked={ghostOn} /><span class="lk ghostk"></span>Ideell (spøkelse)<small></small></label>{/if}
-                      {#if marksAll?.best5}<label><input type="checkbox" bind:checked={showMk.s5} /><span class="lk m5"></span>Beste 5 s<small>{Math.round(marksAll.best5.w)} W</small></label>{/if}
-                      {#if marksAll?.best10}<label><input type="checkbox" bind:checked={showMk.s10} /><span class="lk m10"></span>Beste 10 s<small>{Math.round(marksAll.best10.w)} W</small></label>{/if}
-                      {#if !hasGhost && !marksAll}<p class="lnone">Ingen F200 i denne bolken. Spøkelset og merkene for beste 5 s, 10 s og toppwatt finnes for F200.</p>{/if}
-                      {#if marksAll?.peak}<label><input type="checkbox" bind:checked={showMk.peak} /><span class="lk bolt">⚡</span>Toppwatt<small>{Math.round(marksAll.peak.w)} W</small></label>{/if}
-                      {#if marksAll?.top}<label><input type="checkbox" bind:checked={showMk.top} /><span class="lk topk">»</span>Toppfart<small>{nb2(marksAll.top.kmh, 1)} km/t</small></label>{/if}
-                    </div>
-                  {/if}
-                </div>
-
+              {@render viewTools()}
             </div>
             {/if}
             {#if mode3d && ghost && ghostXY}
@@ -2334,6 +2358,8 @@
   .leader .dot { fill: var(--brand-yellow); stroke: var(--brand-ink); stroke-width: 1.5; }
   .leader .ring { fill: none; stroke: var(--brand-yellow); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ping 1.4s ease-out infinite; }
   @keyframes ping { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
+  /* Åpen «I banen»-meny legger seg over funnet */
+  .stagebox.lopen .fbox { z-index: 3; }
   .fbox { position: absolute; z-index: 4; width: min(360px, calc(100% - 24px)); padding: 14px 12px 8px; background: rgb(0 0 0 / 0.9); color: var(--brand-cream);
     box-shadow: 0 8px 26px rgb(0 0 0 / 0.4); cursor: grab; touch-action: none; user-select: none; }
   .fbox::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--stripes); }
