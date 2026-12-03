@@ -92,3 +92,110 @@ Dag-etterpå:
 - [ ] Squat-test (fri stang med sikring) etter sykdom, regn om 5/3/1.
 - [ ] Neste 4×4: 315 W, +5 W-regelen.
 - [ ] Melding til VinkSite/Velodromen om live-feed, API, tidsoppløsning og fotocelle.
+
+## Variabelliste: alle tall i beregningene (3.12)
+Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **måling** (fra filene), **antakelse** (fast tall eller standardverdi), **tilpasset** (regnet ut fra rytterens egne data) eller **avrunding/glatting**. Filer: `ideal.ts` = modell, `analysis.ts` = F200/intervall-rapport, `profile.ts` = CdA/CP, `App.svelte` = innstillinger.
+
+### Funn å følge opp (uenigheter i koden)
+- [ ] **Lufttetthet to steder:** `PHYS.rho` = 1,18 (`ideal.ts`, F200-modellen) mot `RHO` = 1,2 (`profile.ts`, CdA per runde). Samme fysikk, to verdier (1,7 % forskjell, ca 0,06 s på F200). Samle i én konstant, helst beregnet per økt (temperatur fra Karoo, trykk og fuktighet inntastet).
+- [ ] **Beste kadens:** `CAD_OPT_DEFAULT` = 125 rpm (`ideal.ts`), men `cadOptSet` starter på 115 rpm i `App.svelte`. Appen bruker 115. Gjør kommentarer og standardverdi like.
+- [ ] **Hjulomkrets 2095 mm** er for liten (se utvikling over). Påvirker all fart fra kadens.
+- [ ] **Rullemotstand i svingene:** Crr er én verdi for hele banen. Svingene har mer rulletap (helning, skrubb).
+- [ ] **Lagret sammendrag og modellendring:** endres en konstant under, må lagrede sammendrag regnes om (versjonsnummer på modellen).
+
+### Fysikk (konstanter i koden)
+| Variabel | Verdi | Brukes i | Type | Merknad |
+|---|---|---|---|---|
+| ρ (lufttetthet) | 1,18 kg/m³ (`PHYS.rho`) og 1,2 (`profile.ts`) | Modell (bevegelseslikning), CdA fra 200m, CdA per runde, watt for fart | Antakelse | 20 °C, 1013 hPa, 40 % gir 1,200. ±1 % ρ gir ca ±0,04 s på F200. Se funn over. |
+| Crr (rullemotstand) | 0,0025 (`PHYS.crr`, `CRR_DEFAULT`); 0,004 i gamle lagrede sammendrag (`CRR_OLD`) | Modell, CdA, wattbehov | Antakelse, overstyres av tilpasset Crr fra CdA/Crr-test | Tre med høyt trykk 0,0015–0,002 pluss sving. |
+| η (drivlinjetap) | 0,98 (`PHYS.eta`, `ETA`) | Alle effektbalanser | Antakelse | Fastnav, ren kjede. |
+| g | 9,81 m/s² | Rulling, stigning, bakke | Konstant | |
+| Rotasjonsfaktor | 1,03 (`PHYS.rot`; skrevet rett inn i `profile.ts` og `wbal.ts`) | Bevegelsesenergi, akselerasjon | Antakelse | Hjulenes treghet. Ligger som tall flere steder. |
+| τf (tidskonstant sprintfall) | 20 s (`PHYS.tauF`) | Sprintkurve når den ikke kan tilpasses | Antakelse, tilpasses normalt fra egne data | `fitSprint` søker 3–120 s i 0,5 s-steg, `fitSprintEnvelope` 5–60 s i 0,25 s-steg. |
+| P_LAG | 0,7 s (`ideal.ts`) | Watt henger etter farten i simuleringen | Antakelse | Ikke målt. |
+
+### Rytter og sykkel (innstillinger)
+| Variabel | Standard | Brukes i | Type | Merknad |
+|---|---|---|---|---|
+| Rytter + sykkel (kg) | 85 + 7,5 | Alle effektbalanser og kinetisk energi | Satt av deg | 1 kg ≈ 1,1 % av massen; påvirker CdA og tilløp. |
+| FTP / CP | Fra FIT-fila, ellers anslått 0,9 × beste 5 min (`detect.ts`), ellers satt av deg; 300 W som siste utvei i en funksjon (`App.svelte` ca linje 956) | Terskel i W′bal, «full innsats», intervallvurdering, CdA-filter | Måling eller antakelse | Anslaget 0,9 × 5 min er en tommelfingerregel. |
+| W′ (batteri) | Satt av deg, ellers fra CP-kurven (3–20 min), ellers minste verdi som ikke går tom (`minW0`), minst 20 kJ | W′bal, poengsum (andeler av W′), «Effektivt tilløp» | Tilpasset eller antakelse | `minW0` er et nedre anslag (binærsøk 1–80 kJ, 30 steg). |
+| Toppwatt Pmax | Høyeste watt i økta, eller tilpasset kurve | Sprintkurve, «full innsats»-grense | Måling, tilpasset | 1 s målefeil og enkelttopper slår rett inn. |
+| Full innsats-grense (`fullW`) | CP + 0,5 × (Pmax − CP) | Hvilke sekunder som teller som full innsats (`fatigueWeight`, kvadratisk mellom CP og fullW) | Antakelse | Valgt, ikke validert. |
+| Beste kadens (`cadOpt`) | 115 rpm i appen (125 i `ideal.ts`) | Kadensfaktor x·(2−x) på sprintwatt | Antakelse | Kan ikke bestemmes uten maksinnsats godt under og over toppen. Kadensfaktor har bunn 0,15. |
+| Klinge, tannhjul, hjulomkrets | 60, 15, 2095 mm | Fart fra kadens (meter per omdreining) | Satt av deg, men 2095 er trolig for lite | Rulletest mangler. Utvikling brukes bare når du har satt den selv (`gearSet`). |
+| Maks puls | 190 (hjul), ellers ikke brukt i regning | Visning | Satt av deg | |
+| Tidsforskyvning (offset) | −60…+60 s i 0,1 s | Synk av Karoo mot tidtaking | Tilpasset (runde-trykk, kadens-match) | Feil her flytter watt mot fart og gir feil CdA (1 s ≈ ±0,02 CdA). |
+
+### Bane (`track.ts`, `line.ts`)
+| Variabel | Verdi | Brukes i | Type |
+|---|---|---|---|
+| Rundelengde (svart strek) | 200 m | Fart fra rundetid, F200-lengde, alle meter-posisjoner | Måling (banen), men rytterens linje er lenger |
+| Langside | 38 m, svinger 62 m, radius ca 19,7 m | Posisjon, bakke, 3D | Målt des. 2026 |
+| Start/mål mot sving 1 | 9 m | Meter-posisjon | Målt |
+| Pursuit-linjer | 190 og 90 m | Tempoløp | Målt |
+| Blå strek | 2,35 m fra svart (`BLUE_M`) | Høyde/linjevalg | Målt, lik hele veien (antakelse) |
+| Sideposisjon `BLUE` / `FENCE` / `SAFETY` / `SAFETY_DIST` | 0,5 / 0,95 / −1 / 3,5 m | Linje i banen (2D/3D) | Tegnevalg |
+| Rullestart `ENTRY_AT/DONE`, `EXIT_AT/DONE` | −110/−75 m, 75/110 m | Linje før første og etter siste passering | Antakelse (visualisering) |
+| Banehelning (`bankingBend`) | 46,7 | 3D/høyde | Målt/anslått |
+| Høyde H (vantet i sving 4 mot svart) | Fra 3D-modellen i `App.svelte` | Gratis fart i dykk, kostnad i bakke | Anslått fra modell; **sjekkes** (ca 3,5 m ved dykkstart, se over) |
+| Profil (`f200Profile`) | `upFrom` midt på langsiden, `upTo` = 0,25 × sving 3, `diveFrom` = 0,7 × sving 3-4, `diveTo` 5 m | Høyde langs svart strek | Antakelse, andelene er valgt |
+| Heights `pre`, `deckOfLap` | 15 m glatting rundt hver runde (`near >= 15`) | Høyde før start, fra distanse per runde | Tilpasset |
+
+### Fart, distanse og CdA
+| Variabel | Verdi/regel | Brukes i | Type |
+|---|---|---|---|
+| Fart fra kadens | kadens/60 × meter per omdreining (rullet ut av utvikling, ellers kalibrert mot raskeste runder: ratio 0,955–1,012 mot oppsett) | Alle fartsserier, CdA | Tilpasset; 200 m per runde er en nedre grense |
+| Fartsregel for slow lap | runde < 93 % av median regnes som sakte; flyer ≥ 1,25 × median og ≥ 1,1 × «hard» | Gjenkjenning av F200 | Antakelse (`detect.ts`) |
+| Hard terskel | 0,85 × FTP (`HARD_FTP`), skilt mellom hard og lett 60 % av veien | Gjenkjenning av intervall | Antakelse |
+| Sprint-gjenkjenning | watt > 2,2 × FTP | `detect.ts` | Antakelse |
+| Jevn runde (CdA per runde) | fartsforskjell til nabo ≤ 6 %, watt 40–110 % av FTP, ≥ 60 % wattdekning | `profile.ts` | Antakelse |
+| Gyldig CdA | 0,12–0,6 per runde; 0,15–0,45 fra 200m (klemmes); 0,12–0,7 med Crr 0,001–0,04 i CdA/Crr-test | `estimateCdA`, `cdaLaps`, `dragTest` | Antakelse (filter) |
+| CdA fra 200m | η·∫P dt + (KE inn − KE ut) − rulling = ½·ρ·CdA·∫v³ dt, dt 0,25 s, fart med 0,05 s før mål | `estimateCdA` | Tilpasset; følsom: ±1 s synk ≈ ±0,02, ±2 % watt ≈ ±0,005 |
+| Distanse fra 0,1 s-steg | kmh/3,6 × dt, skalert | Tempoløp (`tt.ts`) | Avrunding i integrasjon |
+
+### Modellen for ideell F200 (`ideal.ts`)
+| Variabel | Verdi | Brukes i | Type |
+|---|---|---|---|
+| Steglengde `ds` | 0,5 m | Alle simuleringer | Numerisk valg (feil < 0,01 s) |
+| Sprintkurve | Pmaks(τ) = CP + (Pmax − CP)·e^(−(τ−τ0)/τf) | «Ideell innsats», fall i watt | Tilpasset; modellen, ikke validert for flere sprinter |
+| Opptrappingswatt | Fra CP til wMax i 25 W-steg (full søk) eller 50 W-steg (hill/dive) | Valg av opptrapping | Numerisk valg |
+| Hoppunkt | Søk i 10 m-steg (2,5 m i dive-tabell), 18/11/12/16 halveringer for andel k | Valg av hopp | Numerisk valg |
+| W′-likhet | 50 J toleranse mellom kandidater | Velger kortest hopp ved lik W′ | Avrunding |
+| Måltid-fart | `targetV` = 0,998 × maks inngangsfart når modellen ikke når din | Fall-back for F200 1 | Antakelse |
+| Effort (innsats) | mean(watt / (Pcap × kadensfaktor)), klemt 0,3–1 | Skalering av ideell innsats | Tilpasset |
+| kJ-verdikart | +40 W i 10 m-biter, hundredeler per kJ | Hvor energi gir mest | Numerisk valg |
+| Wattfall (hold) | Beste 10 s som holde-nivå, ikke hvis fx ≤ −L + 20 | Kost av wattfall | Antakelse (10 s) |
+| Dive-tabell | Startfart og avtrapping 0,55 km/t per km/t | Fart ut av sving 4 | Tilpasset fra modellen |
+
+### Vurderinger og poeng (`analysis.ts`, `overview.ts`, `session.ts`)
+| Variabel | Verdi | Brukes i | Type |
+|---|---|---|---|
+| Toppfartsvindu | −1,5 til +2 s fra start/mål | Toppfart ved start | Tommelfingerregel |
+| Fartsfall bra / dårlig | 5 % / 10 % | Vurdering | Tommelfingerregel |
+| Fartsøkning | 10 % av veien bunn → topp, min 3 km/t | «Hvor begynner opptrappingen» | Antakelse |
+| Spider: Fart ved start | 100 − 100·(vMax − vLine)/(0,08·vMax) | Poeng | Antakelse (8 % nedslag til 0) |
+| Spider: Effektivt tilløp | 0,4 × W′ til 0 poeng | Poeng | Antakelse |
+| Spider: Full gass før start | 8 s til 0 poeng | Poeng | Antakelse |
+| Spider: W′bal ved start | 0,4 × W′ til 0 poeng | Poeng | Antakelse |
+| Spider: Ingen tapt innsats | 0,25 × W′ til 0 poeng | Poeng | Antakelse |
+| Spider: Fartstap etter toppen | 4 prosentpoeng til 0 poeng | Poeng | Antakelse |
+| Spider: Anaerob kapasitet | < 94 % = «krefter igjen», ≥ 99 % = tømt | Tekst og poeng | Antakelse |
+| Tapt tid per fase | > 0,04 s = vurderes; > 0,1 s = «bad»; ≤ 0,02 s = «ingen tid tapt» | Funn og oversikt | Antakelse |
+| Opptrappingsfase | W′ > 0,4 kJ = advarsel, > 1 kJ = «bad»; > 1,2 × FTP snitt | Tilløp | Antakelse |
+| Intervall: «ujevn» | lapCv ≥ 1,5 %; fall ≤ −3 % eller ≥ 0,3 s tapt | Oversikt | Antakelse |
+| Intervall: «potensial» | Snitt av første tredjedel hvis ≥ 1,5 % over snittet | Oversiktstabell | Antakelse |
+| Serie: samme intervall | hvile ≤ maks(300 s, 3 × forrige); varighet 0,6–1,67 × forrige | `session.ts` | Antakelse |
+| Serie: fall/sterk start | fall ≥ 3 %; intervall 1 ≥ 4 % over resten | `session.ts` | Antakelse |
+| Tempoløp: andre halvdel | > 2,5 % tregere / > 1,5 % raskere | `tt.ts` | Antakelse |
+| Tempoløp: gjenkjenning | stående start (< 4 km/t), toppwatt ≥ 1,8 × FTP, ≥ 25 km/t, tillit ≥ 0,7 | `tt.ts` | Antakelse |
+
+### Avrunding og glatting (visning mot regning)
+- **Bare visning:** `Math.round` og `toFixed` i tekst (W heltall, tid 0,01 s, kJ 0,1, % heltall); komma som desimaltegn. Påvirker ikke beregninger.
+- **Påvirker beregning:** `Math.round(cp)`, `Math.round(wPrime)` i `fitCp`; `powerCurve` runder beste watt til heltall; `cdaLaps` runder watt til heltall (men CdA er ikke rundet); posisjoner i 0,1 m (`Math.round(v*10)/10`); tid i 0,5 m-tabell (`Math.round(x/0.5)`); `OFFSETS` i 0,1 s; kadens-bøtter på 5 rpm (`floor(c/5)*5+2.5`); wattvindu 11 punkter × 0,5 m = 5 m glatting (`sm`).
+- **Glatting av watt:** snitt over 1 s for «full innsats» og beste 5/10 s i 0,25 s-steg. Watt henger 0,5–1 s etter fart, derfor snitt over hele 200m i CdA.
+
+### Neste steg for lista
+- [ ] Flytt alle konstanter til én fil (`constants.ts`) med kommentar, kilde og «antakelse/måling»-merke, og bruk samme verdi overalt (fjerner ρ, rot og cadOpt-uenigheten).
+- [ ] Vis «Forutsetninger» i appen: ρ, Crr, η, masse, FTP, W′, cadOpt og hjulomkrets med kilde per økt, så forskjeller mellom økter kan forklares.
+- [ ] Følsomhetstabell per F200: hvor mye tiden endrer seg med ±2 % ρ, ±0,0005 Crr, ±1 kg, ±10 W FTP, ±0,5 s synk.
