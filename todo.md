@@ -60,6 +60,9 @@ Dag-etterpå:
 - [ ] Sammenligning av økter over tid (F200-tid, beste watt per varighet, CP/W′).
 - [ ] Melding om løse filer vises ikke når én økt åpnes direkte.
 
+## Begreper (i morgen)
+- [ ] Bestem ett begrep for delen før 200 m: rundebrikken sier «Tilløp 1 av 2», mens fasene heter «Bygge høyde» og «Bygge fart» (og teksten bruker også «opptrapping» og «tilløp»). Velg ord, og bruk dem likt i rundebrikken, fasene, funnene, strekningstabellen og rapporten.
+
 ## Profil og sittestilling (bygget 2.12)
 - [x] Sittestilling: CdA per rolig runde på svart, stillinger delt der de skifter, vist i funnene og i profilen. «Raskeste stilling hadde gitt …» på intervaller.
 - [x] Profil (#/profil, ikon i appbaren og på forsiden): kraftkurve 5 s–20 min (bane, inne som referanse), CP og W′ fra ekte maksdrag, stillinger, sprint-CdA, makspuls, vekt og kadens. Kilde på hvert tall (fra data / fra test / satt av deg) med lenke til økta.

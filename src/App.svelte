@@ -44,7 +44,7 @@
   import { wbal, minW0, wbalSeries } from './lib/wbal';
   import { idealUsedAt, f200Profile, meanMax, fitCadence } from './lib/ideal';
   import { buildReport } from './lib/report';
-  import { keyFindings, type Finding } from './lib/findings';
+  import { keyFindings, reportFindings, type Finding } from './lib/findings';
   import { overviewRows } from './lib/overview';
   import { analyseSession, type SessionAnalysis } from './lib/session';
   import ExportBar from './lib/components/ExportBar.svelte';
@@ -407,7 +407,10 @@
     if (boxXY) return boxXY;
     const px = pinXY?.x ?? stageW / 2;
     const x = Math.min(stageW - boxW - 12, Math.max(12, px - boxW / 2));
-    return { x, y: x < toolsBox.r + 8 ? toolsBox.b + 10 : 14 };
+    const y = x < toolsBox.r + 8 ? toolsBox.b + 10 : 14;
+    // Ligger stedet der boksen ville stått, legges boksen under stedet i stedet, så prikken synes
+    if (pinXY && pinXY.y < y + boxH + 24) return { x, y: Math.min(stageH - boxH - 12, pinXY.y + 40) };
+    return { x, y };
   });
   /** Streken fra boksen til stedet: fra nærmeste punkt på boksens kant. */
   const leader = $derived.by(() => {
@@ -544,10 +547,37 @@
           return 0;
         }
       }
+      // Første del av den flygende runden: dykket endte på svart ved streken, så gli derfra opp til snitthøyden for runden
+      // (ellers hopper syklisten ved start/mål)
+      const fly = f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && t >= block.passings[x.segment.flyingLap] && t < block.passings[x.segment.flyingLap + 1]);
+      if (fly && p.meters < 25) {
+        const q = Math.min(1, Math.max(0, p.meters / 25));
+        return lineAt(t) * q * q * (3 - 2 * q);
+      }
     }
     return lineAt(t);
   }
   const lateral = $derived(latAt(cursor, pos));
+  /** Rundebrikken i banevinduet: hvilken runde (av hvor mange) og hva den er i en F200 (tilløp, 200 m, utrulling). */
+  const lapInfo = $derived.by(() => {
+    if (!block || !view) return null;
+    const n = block.lapTimes.length, last = block.passings[n];
+    // Siste F200 i bolken som har startet (rundene etter 200-en er utrulling resten av bolken, til neste F200 starter)
+    const r = f200s.filter((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && cursor >= x.t0 - 1).at(-1)
+      ?? (cursor < 0 ? f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null) : undefined);
+    const fly = r?.segment.flyingLap ?? null;
+    if (pos?.lap == null) return cursor < 0 ? { lap: 'Rullestart', role: r ? 'F200' : '' } : cursor > last ? { lap: 'Utrulling', role: '' } : null;
+    const k = pos.lap - 1;
+    // I en F200 telles rundene i tilløpet (rundene etter 200-en er utrulling, ikke en del av løpet)
+    if (r && fly !== null && k >= r.segment.lapFrom) {
+      const nUp = fly - r.segment.lapFrom;
+      if (k < fly) return { lap: `Tilløp ${k - r.segment.lapFrom + 1} av ${nUp}`, role: k === fly - 1 ? 'siste før 200 m' : '' };
+      if (k === fly) return { lap: '200 m', role: 'tidtatt' };
+      return { lap: 'Utrulling', role: '' };
+    }
+    return { lap: `Runde ${pos.lap} av ${n}`, role: '' };
+  });
+
 
   /** Merker for F200 i bolken: beste 5 s og 10 s og toppwatt (den F200 markøren er i, ellers den første). */
   const marksAll = $derived.by((): PowerMarks | null => {
@@ -575,15 +605,51 @@
     if (!a) return null;
     return { best5: showMk.s5 ? a.best5 : null, best10: showMk.s10 ? a.best10 : null, peak: showMk.peak ? a.peak : null, top: showMk.top ? a.top : null };
   });
-  /** Stedet i banen funnet gjelder (meter etter start/mål) og hvor det havner på skjermen. */
-  const focusPin = $derived(focus && focus.report.segment.block === blockIdx && view ? view.positionAt(focus.at).meters : null);
-  let pinRaw = $state<{ x: number; y: number } | null>(null);
-  const setPin = (p: { x: number; y: number } | null) => (pinRaw = p);
-  /** Stedet på skjermen, holdt inne i banevinduet. Er det utenfor, står prikken i kanten (out = true). */
-  const pinXY = $derived.by(() => {
-    if (!pinRaw || !stageW) return null;
-    const m = 10, x = Math.min(stageW - m, Math.max(m, pinRaw.x)), y = Math.min(stageH - m, Math.max(m, pinRaw.y));
-    return { x, y, out: x !== pinRaw.x || y !== pinRaw.y };
+  /**
+   * Alle funn i F200-en som vises, i rekkefølge: det åpne er en boks, de andre små nummererte merker med svak strek
+   * til sitt sted. Avspillingen åpner hvert funn når den passerer det; trykk på et merke åpner det også.
+   */
+  const focusList = $derived.by((): Finding[] => {
+    if (!focus) return [];
+    if (focus.kind !== 'loss') return [focus];
+    const l = reportFindings(focus.report);
+    return l.some((x) => x.id === focus!.id) ? l : [focus, ...l].sort((a, b) => a.at - b.at);
+  });
+  const focusIdx = $derived(focusList.findIndex((f) => f.id === focus?.id));
+  /** Stedene i banen (meter etter start/mål) og hvor de havner på skjermen. */
+  const focusPins = $derived(focus && focus.report.segment.block === blockIdx && view ? focusList.map((f) => view!.positionAt(f.at).meters) : []);
+  /** Høyden i banen der du var i øyeblikket, så punktet står der syklisten er (også i rullestarten, før du er oppe på banen). */
+  const focusLats = $derived(focusPins.length && view ? focusList.map((f) => latAt(f.at)) : []);
+  let pinsRaw = $state<({ x: number; y: number } | null)[]>([]);
+  const setPins = (ps: ({ x: number; y: number } | null)[]) => (pinsRaw = ps);
+  /** Stedene på skjermen, holdt inne i banevinduet. Er et sted utenfor, står prikken i kanten (out = true). */
+  const pinsXY = $derived(pinsRaw.map((p) => {
+    if (!p || !stageW) return null;
+    const m = 10, x = Math.min(stageW - m, Math.max(m, p.x)), y = Math.min(stageH - m, Math.max(m, p.y));
+    return { x, y, out: x !== p.x || y !== p.y };
+  }));
+  const pinXY = $derived(pinsXY[focusIdx] ?? null);
+  /** Merkene for de lukkede funnene: litt over stedet, vekselvis til siden, inne i vinduet. */
+  const markers = $derived(focusList.map((f, i) => {
+    const p = pinsXY[i];
+    if (!p || i === focusIdx) return null;
+    const x = Math.min(stageW - 16, Math.max(16, p.x + (i % 2 ? 30 : -30))), y = Math.min(stageH - 16, Math.max(16, p.y - 40));
+    return { f, i, x, y, p };
+  }).filter((m) => m !== null));
+  /** Åpne et funn: boksen flytter seg dit, og avspillingen går fra to sekunder før. */
+  function openFinding(f: Finding) {
+    focus = f; focusOpen = false; boxXY = null;
+    cursor = Math.max(view?.t0 ?? 0, f.at - 2);
+    if (!playing) togglePlay();
+  }
+  // Når avspillingen passerer stedet for et lukket funn, åpnes det
+  let prevCursor = 0;
+  $effect(() => {
+    const c = cursor, p = prevCursor;
+    prevCursor = c;
+    if (!focus || focusList.length < 2 || !playing || c < p || c - p > 3) return;
+    const hit = focusList.find((f) => p < f.at - 0.3 && c >= f.at - 0.3);
+    if (hit && hit.id !== focus.id) { focus = hit; focusOpen = false; boxXY = null; }
   });
 
   /** Ideell innsats under en F200: W′ ved samme sted i banen, og seksjoner per runde. */
@@ -1476,7 +1542,7 @@
       </label>
     {/if}
     {#if r.focusId}
-      <button class="fcs" onclick={() => inSession(r.sid, () => { const f = findings.find((x) => x.id === r.focusId); if (f) showMe(f); })} aria-label="Vis meg hvor på banen" title="Vis meg hvor">▶</button>
+      <button class="fcs" onclick={() => inSession(r.sid, () => { const f = findings.find((x) => x.id === r.focusId) ?? f200s.flatMap(reportFindings).find((x) => x.id === r.focusId); if (f) showMe(f); })} aria-label="Vis meg hvor på banen" title="Vis meg hvor">▶</button>
     {/if}
   </li>
   {/if}
@@ -2091,9 +2157,9 @@
         <div class="player" class:land={dock !== 'bottom'} bind:clientWidth={pw} bind:clientHeight={ph}>
           <div class="stagebox" class:lopen={layersOpen} bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style:left="{dock === 'left' && !dmin ? snaps[0] : 0}px" style:right="{dock === 'right' && !dmin ? snaps[0] : 0}px" style:bottom="{dock === 'bottom' ? (dmin ? 64 : snaps[0]) : 0}px">
             {#if mode3d}
-              <Track3D extra={viewTools} config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
+              <Track3D extra={viewTools} config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
             {:else}
-              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? null} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pin={focusPin} onpin={setPin} />
+              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? null} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} />
             {/if}
             {#if !mode3d}
             <div class="ptools" role="group" aria-label="Visning">
@@ -2107,23 +2173,30 @@
                 <text x={ghostXY.x + 38} y={ghostXY.y - 35}>Ideell</text>
               </svg>
             {/if}
+            {#if lapInfo}
+              <div class="lapchip" aria-live="polite"><b>{lapInfo.lap}</b>{#if lapInfo.role}<span>{lapInfo.role}</span>{/if}</div>
+            {/if}
             {#if focus && focus.report.segment.block === blockIdx}
               {@const ph = focus.report.phases.find((p) => p.key === focus!.phase)}
               <svg class="leader" aria-hidden="true">
                 {#if leader}<path d={leader.d} /><circle cx={leader.x0} cy={leader.y0} r="3.5" class="anchor" />{/if}
                 {#if pinXY}{#if !pinXY.out}<circle cx={pinXY.x} cy={pinXY.y} r="9" class="ring" />{/if}<circle cx={pinXY.x} cy={pinXY.y} r="4.5" class="dot" />{/if}
+                {#each markers as m (m.f.id)}<path class="mline" d="M{m.x} {m.y} L{m.p.x} {m.p.y}" /><circle cx={m.p.x} cy={m.p.y} r="3" class="mdot" />{/each}
               </svg>
+              {#each markers as m (m.f.id)}
+                <button class="fmark" style:left="{m.x}px" style:top="{m.y}px" onclick={() => openFinding(m.f)} aria-label="Funn {m.i + 1}: {m.f.phaseLabel ?? ''}" title="{m.f.phaseLabel ?? ''}{m.f.lossS !== null ? ` · −${m.f.lossS.toFixed(2).replace('.', ',')} s` : ''}">{m.i + 1}</button>
+              {/each}
               <div class="fbox {focus.kind}" class:dragging={!!bdrag} bind:this={boxEl} bind:offsetWidth={boxW} bind:offsetHeight={boxH}
                 style:left="{boxPos.x}px" style:top="{boxPos.y}px" role="group" aria-label="Funnet, dra for å flytte"
                 onpointerdown={boxDown} onpointermove={boxMove} onpointerup={boxUp} onpointercancel={boxUp}>
                 <div class="fbhead">
-                  {@render findIcon(focus.kind)}
+                  {#if focusList.length > 1}<span class="fbnum" title="Funn {focusIdx + 1} av {focusList.length}">{focusIdx + 1}</span>{:else}{@render findIcon(focus.kind)}{/if}
                   <span class="fbwhere">{segmentLabel(focus.report.segment)}{focus.phaseLabel ? ` · ${focus.phaseLabel}` : ''}</span>
-                  {#if focus.cause}<CauseTag cause={focus.cause} dark />{/if}
                   {#if focus.lossS !== null}<span class="fbcost">−{focus.lossS.toFixed(2).replace('.', ',')} s{#if focus.totalS}<small>av {focus.totalS.toFixed(2).replace('.', ',')} s</small>{/if}</span>{/if}
                   <button class="fbx" onclick={closeFocus} aria-label="Lukk funnet og vis hele avspilleren">×</button>
                 </div>
                 <p class="fbtext">{focus.text}</p>
+                {#if focus.cause}<div class="fbcause"><CauseTag cause={focus.cause} dark /></div>{/if}
                 {#if focusOpen}
                   <div class="fbmore">
                     {#if focus.detail}<p>{focus.detail}</p>{/if}
@@ -2462,6 +2535,19 @@
   .leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
   .leader path { fill: none; stroke: var(--brand-yellow); stroke-width: 2; stroke-dasharray: 5 4; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6)); }
   .leader .anchor { fill: var(--brand-yellow); }
+  /* Rundebrikken nede til venstre i banevinduet */
+  .lapchip { position: absolute; left: 12px; bottom: 12px; z-index: 3; display: flex; align-items: baseline; gap: 8px; padding: 5px 11px; border-radius: 999px;
+    background: rgb(0 0 0 / 0.72); color: var(--brand-cream); font-size: 13px; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .lapchip b { font-weight: 800; }
+  .lapchip span { color: var(--brand-yellow); font-weight: 700; font-size: 12px; }
+  /* Lukkede funn: nummererte merker med svak strek til stedet */
+  .leader .mline { fill: none; stroke: var(--brand-yellow); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: 0.55; }
+  .leader .mdot { fill: var(--brand-yellow); opacity: 0.7; }
+  .fmark { position: absolute; z-index: 4; translate: -50% -50%; width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+    background: rgb(0 0 0 / 0.85); color: var(--brand-yellow); border: 1.5px solid var(--brand-yellow); font-size: 12px; font-weight: 800; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); }
+  .fmark:hover { background: var(--brand-yellow); color: var(--brand-ink); }
+  .fbcause { margin: 6px 0 2px; }
+  .fbnum { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-yellow); color: var(--brand-ink); font-size: 12px; font-weight: 800; }
   .leader .dot { fill: var(--brand-yellow); stroke: var(--brand-ink); stroke-width: 1.5; }
   .leader .ring { fill: none; stroke: var(--brand-yellow); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ping 1.4s ease-out infinite; }
   @keyframes ping { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }

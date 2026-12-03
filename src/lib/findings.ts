@@ -26,13 +26,26 @@ export interface Finding {
 /** Øyeblikket i fasen funnet handler om. */
 function momentOf(p: Phase): number {
   if (p.key === 'speed') return p.t1; // der opptrappingen startet
-  if (p.key === 'sprint') return p.t0;
+  if (p.key === 'sprint') return (p.t0 + p.t1) / 2; // midt i sprinten, så den ikke faller sammen med opptrappingen
+  if (p.key === 'height' && p.maxT != null) return p.maxT; // der toppwatten opp i banen kom
   return (p.t0 + p.t1) / 2;
 }
 
 const s2 = (x: number) => x.toFixed(2).replace('.', ',');
 /** Hele avstanden til din ideelle F200 med samme energi (samme grunnlag som tapene per fase). */
 const totalOf = (r: F200Report) => (r.losses ? Math.max(0, r.lapTime - r.losses.fromP2) : r.ideal?.gainS ?? null);
+
+/** Alle funn i én F200 (faser med tidstap, og for hardt opp i banen), i den rekkefølgen de skjer. */
+export function reportFindings(r: F200Report): Finding[] {
+  const out: Finding[] = [];
+  for (const p of r.phases) {
+    const l = p.lossS ?? 0;
+    if (l > 0.04 && (p.note ?? p.short)) out.push({ id: `${r.segment.id}:${p.key}`, report: r, kind: 'loss', phase: p.key, phaseLabel: p.label, text: p.note ?? `${p.short}.`, lossS: l, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text, cause: p.cause });
+  }
+  const h = r.phases.find((x) => x.key === 'height' && x.short);
+  if (h && !out.some((f) => f.phase === 'height')) out.push({ id: `${r.segment.id}:height`, report: r, kind: 'loss', phase: 'height', phaseLabel: h.label, text: h.note ?? `${h.short}.`, lossS: null, totalS: totalOf(r), t0: h.t0, t1: h.t1, at: momentOf(h), detail: h.text, cause: h.cause });
+  return out.sort((a, b) => a.at - b.at);
+}
 
 /**
  * De største tidstapene på tvers av alle F200 (maks tre), og det som var best utført.

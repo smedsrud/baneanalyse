@@ -7,11 +7,16 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, onghost, minimal = false, extra }: {
+  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, pins = [], pinLats = [], onpins, onghost, minimal = false, extra }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen på skjermen sendes til onpin. */
     pin?: number | null;
     onpin?: (p: { x: number; y: number } | null) => void;
+    /** Flere steder (meter etter start/mål); posisjonene på skjermen sendes samlet til onpins. */
+    pins?: number[];
+    /** Høyden i banen for hvert sted (samme mål som lateral); uten den: litt over blå strek. */
+    pinLats?: number[];
+    onpins?: (ps: ({ x: number; y: number } | null)[]) => void;
     /** Hvor spøkelset står på skjermen (til merkelappen «Ideell» med strek). */
     onghost?: (p: { x: number; y: number } | null) => void;
     /** Bare banen og kameraknappene (fokusmodus). */
@@ -58,6 +63,8 @@
   let curPin: number | null = null, curOnPin: typeof onpin = undefined, lastPin = '', curOnGhost: typeof onghost = undefined, lastGhost = '';
   $effect(() => { curOnGhost = onghost; lastGhost = ''; });
   $effect(() => { curPin = pin; curOnPin = onpin; lastPin = ''; });
+  let curPins: number[] = [], curPinLats: number[] = [], curOnPins: typeof onpins = undefined, lastPins = '';
+  $effect(() => { curPins = pins; curPinLats = pinLats; curOnPins = onpins; lastPins = ''; });
 
   let resetView = () => {};
 
@@ -567,6 +574,15 @@
         }
         const key = out ? `${Math.round(out.x)},${Math.round(out.y)}` : '-';
         if (key !== lastPin) { lastPin = key; curOnPin(out); }
+      }
+      if (curOnPins) {
+        const outs = curPins.map((m, i) => {
+          const pd = tg.dFromMeters(m), lat = curPinLats[i];
+          const v = tg.point(pd, lat != null ? lateralToOffset(lat, tg.blue(pd), tg.width(pd)) : tg.blue(pd) + 0.8, 0.1).project(camera);
+          return v.z < 1 && Math.abs(v.x) < 4 && Math.abs(v.y) < 4 ? { x: ((v.x + 1) / 2) * host.clientWidth, y: ((1 - v.y) / 2) * host.clientHeight } : null;
+        });
+        const key = outs.map((o) => (o ? `${Math.round(o.x)},${Math.round(o.y)}` : '-')).join(';');
+        if (key !== lastPins) { lastPins = key; curOnPins(outs); }
       }
 
     };

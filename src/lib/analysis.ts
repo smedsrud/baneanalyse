@@ -70,6 +70,8 @@ export interface Phase {
   /** Meter før start/mål (negativ = inne i 200m) og tid i bolken. */
   x0: number; x1: number; t0: number; t1: number;
   kj: number | null; wkj: number | null; avgW: number | null; maxW: number | null;
+  /** Når toppwatten i fasen kom (tid i bolken). */
+  maxT?: number | null;
   kmhIn: number | null; kmhOut: number | null;
   idealWkj: number | null; idealKmhOut: number | null;
   /** ok = som det skal, warn = verdt å se på, bad = alvorlig feil. */
@@ -766,10 +768,10 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   // 2 bygge fart: mellom 1 og 3, 4 holde farten: 200m
   if (ftp && pw) {
     const mk = (key: Phase['key'], label: string, ta: number, tb: number): Phase => {
-      const xa = where(ta).meters, xb = tb >= e200 ? -L : where(tb).meters;
+      const xa = where(ta).meters, xb = tb >= e200 ? -L : where(tb).meters, top = max(pw, ta, tb);
       return {
         key, label, x0: xa, x1: xb, t0: ta, t1: tb,
-        kj: energyKJ(pw, ta, tb), wkj: over(ta, tb), avgW: mean(pw, ta, tb), maxW: max(pw, ta, tb)?.v ?? null,
+        kj: energyKJ(pw, ta, tb), wkj: over(ta, tb), avgW: mean(pw, ta, tb), maxW: top?.v ?? null, maxT: top?.t ?? null,
         kmhIn: sm(ta), kmhOut: sm(tb - 0.1),
         idealWkj: ideal && tb > tM ? idealWkj(ideal, Math.min(xa, where(tM).meters), xb) : null,
         idealKmhOut: ideal && tb > tM ? idealKmhAt(ideal, xb + 0.5) : null,

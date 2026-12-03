@@ -1,6 +1,6 @@
 import type { Cause, F200Report, IntervalReport } from './analysis';
 import { segmentLabel } from './detect';
-import type { Finding } from './findings';
+import { reportFindings, type Finding } from './findings';
 
 /** En rad i funnoversikten: en gjenkjent øvelse, hva den ga, hva funnet mener den kunne gitt, og lenke. */
 export interface OvRow {
@@ -31,7 +31,8 @@ export function overviewRows(f200s: F200Report[], intervals: IntervalReport | nu
   for (const r of f200s) {
     const tot = r.losses ? Math.max(0, r.lapTime - r.losses.fromP2) : r.ideal?.gainS ?? null;
     const top = [...r.phases].filter((p) => (p.lossS ?? 0) > 0.04 && (p.note ?? p.short)).sort((a, b) => (b.lossS ?? 0) - (a.lossS ?? 0))[0];
-    const focus = findings.find((f) => f.report.segment.id === r.segment.id && f.kind === 'loss') ?? findings.find((f) => f.report.segment.id === r.segment.id) ?? null;
+    // Det største tapet i denne F200-en (samme som teksten på kortet), ellers et funn fra nøkkelfunnene
+    const focus = (top ? reportFindings(r).find((f) => f.phase === top.key) : null) ?? findings.find((f) => f.report.segment.id === r.segment.id) ?? null;
     const has = tot !== null && tot >= 0.02;
     rows.push({
       id: r.segment.id, kind: 'f200', type: 'F200', label: segmentLabel(r.segment),

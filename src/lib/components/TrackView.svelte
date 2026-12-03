@@ -4,7 +4,7 @@
   import { defaultParams } from '../track3d';
   import { wattColor, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, time = 0, timer = null, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin }: {
+  let { config, meters, active = true, watt = null, time = 0, timer = null, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, pins = [], pinLats = [], onpins }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null;
     /** Sideposisjon: 0 = svart, 0.5 = blå, 1 = vantet. */
     lateral?: number;
@@ -21,6 +21,11 @@
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen i forelderen sendes til onpin. */
     pin?: number | null;
     onpin?: (p: { x: number; y: number } | null) => void;
+    /** Flere steder; posisjonene sendes samlet til onpins. */
+    pins?: number[];
+    /** Høyden i banen for hvert sted (samme mål som lateral); uten den: litt over blå strek. */
+    pinLats?: number[];
+    onpins?: (ps: ({ x: number; y: number } | null)[]) => void;
   } = $props();
   let svgEl: SVGSVGElement;
   let sizeTick = $state(0);
@@ -39,6 +44,14 @@
     if (!m) return;
     const pt = new DOMPoint(q.x, q.y).matrixTransform(m);
     onpin({ x: pt.x - host.left, y: pt.y - host.top });
+  });
+  $effect(() => {
+    void sizeTick;
+    if (!onpins) return;
+    if (!svgEl) { onpins(pins.map(() => null)); return; }
+    const m = svgEl.getScreenCTM(), host = svgEl.parentElement!.getBoundingClientRect();
+    if (!m) return;
+    onpins(pins.map((x, i) => { const q = pinLats[i] != null ? at(x, pinLats[i]) : at(x, 0, blueAt(bendFracAtMeters(config, x)) + 0.8); const pt = new DOMPoint(q.x, q.y).matrixTransform(m); return { x: pt.x - host.left, y: pt.y - host.top }; }));
   });
 
   const S = $derived(config.straight);
@@ -202,9 +215,9 @@
     {#if delta !== null}<text x="2" y="7.5" class="watt f200t tr" class:behind={delta > 0.005}>{delta >= 0 ? '+' : '−'}{Math.abs(delta).toFixed(2)}</text>{/if}
   {/if}
 
-  {#if gdot}<circle cx={gdot.x} cy={gdot.y} r="2.2" class="ghost"><title>Din ideelle F200</title></circle><path d="M{gdot.x + 1.4} {gdot.y - 1.4} Q{gdot.x + 3} {gdot.y - 5.5} {gdot.x + 6} {gdot.y - 6.4}" class="ghostline" /><text x={gdot.x + 6.4} y={gdot.y - 6} class="ghostlab">Ideell</text>{/if}
-  <circle cx={dot.x} cy={dot.y} r="2.6" class="dot-ring" class:inactive={!active} />
-  <circle cx={dot.x} cy={dot.y} r="1.8" class="dot" class:inactive={!active} />
+  {#if gdot}<circle cx={gdot.x} cy={gdot.y} r="1.3" class="ghost"><title>Din ideelle F200</title></circle><path d="M{gdot.x + 0.9} {gdot.y - 0.9} Q{gdot.x + 2.5} {gdot.y - 4.8} {gdot.x + 5.4} {gdot.y - 5.7}" class="ghostline" /><text x={gdot.x + 5.8} y={gdot.y - 5.3} class="ghostlab">Ideell</text>{/if}
+  <circle cx={dot.x} cy={dot.y} r="1.55" class="dot-ring" class:inactive={!active} />
+  <circle cx={dot.x} cy={dot.y} r="1.05" class="dot" class:inactive={!active} />
 </svg>
 
 <style>
