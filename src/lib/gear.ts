@@ -37,28 +37,42 @@ function median(xs: number[]): number | null {
 
 export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, trackLength: number, setup: { chainring: number; circMm: number } | null = null): BlockGear[] {
   const ss = ride.samples;
-  const revsBetween = (a: number, b: number) => {
+  /** Integral mellom to tider (ms) av en verdi per sekund: kadens/60 gir pedalomdreininger, fart gir meter. */
+  const integral = (a: number, b: number, f: (s: (typeof ss)[number]) => number) => {
     let r = 0;
     for (let i = 1; i < ss.length; i++) {
       const t0 = ss[i - 1].ms, t1 = ss[i].ms;
       if (t1 <= a || t0 >= b) continue;
       const lo = Math.max(a, t0), hi = Math.min(b, t1);
-      const c = ((ss[i - 1].cadence ?? 0) + (ss[i].cadence ?? 0)) / 2;
-      r += (c / 60) * ((hi - lo) / 1000);
+      r += ((f(ss[i - 1]) + f(ss[i])) / 2) * ((hi - lo) / 1000);
     }
     return r;
   };
+  const revsBetween = (a: number, b: number) => integral(a, b, (s) => (s.cadence ?? 0) / 60);
+  const metersBetween = (a: number, b: number) => integral(a, b, (s) => s.speed ?? 0);
   const raw = blocks.map((b) => {
     const t0 = b.startMs + offsetMs, t1 = t0 + b.passings[b.passings.length - 1] * 1000;
-    const ratios = ss.filter((s) => s.ms >= t0 && s.ms <= t1 && (s.cadence ?? 0) > 60 && (s.speed ?? 0) > 5).map((s) => s.speed! / (s.cadence! / 60));
     // Raskeste runder i bolken (innen 5 % av den raskeste), antatt på svart
     const kmh = b.lapTimes.map((lt) => trackLength / lt);
     const top = Math.max(...kmh.filter((_, i) => !b.slowLaps[i]));
     const revs = b.lapTimes.map((_, i) => (!b.slowLaps[i] && kmh[i] >= 0.95 * top ? revsBetween(t0 + b.passings[i] * 1000, t0 + b.passings[i + 1] * 1000) : 0)).filter((r) => r > 5);
     const rv = median(revs);
-    return { wheelRatio: ratios.length >= 20 ? median(ratios) : null, lapMpr: rv ? trackLength / rv : null };
+    // Hjulfart / kadens er fast på et gir. Sammenlignes per hel runde: sekund for sekund henger hjulsensoren etter
+    // i akselerasjoner og gir mye støy. Spriker forholdet mellom rundene (midtre halvdel over 4 %), eller mangler det
+    // i mange runder (sensoren faller ut), brukes ikke hjulsensoren i bolken.
+    const ratios = b.lapTimes.map((_, i) => {
+      if (b.slowLaps[i]) return null;
+      const a = t0 + b.passings[i] * 1000, e = t0 + b.passings[i + 1] * 1000, rv = revsBetween(a, e), m = metersBetween(a, e);
+      return rv > 5 && m > trackLength * 0.5 ? m / rv : null;
+    }).filter((x): x is number => x !== null);
+    const sorted = [...ratios].sort((a, b) => a - b), q = (f: number) => sorted[Math.floor(f * (sorted.length - 1))];
+    const steady = ratios.length >= 3 && (q(0.75) - q(0.25)) / q(0.5) <= 0.04;
+    return { wheelRatio: steady ? median(ratios) : null, lapMpr: rv ? trackLength / rv : null };
   });
-  // Felles skala for hjulsensorens omkrets
+  // Felles skala for hjulsensorens omkrets. Den skal være lik i alle bolker; spriker den mer enn 2 %, stoles det ikke
+  // på hjulsensoren i det hele tatt, og rundene alene bestemmer utviklingen.
+  const ks = raw.filter((r) => r.wheelRatio && r.lapMpr).map((r) => r.lapMpr! / r.wheelRatio!);
+  if (ks.length >= 2 && Math.max(...ks) / Math.min(...ks) > 1.02) for (const r of raw) r.wheelRatio = null;
   const k = median(raw.filter((r) => r.wheelRatio && r.lapMpr).map((r) => r.lapMpr! / r.wheelRatio!));
   // Første anslag per bolk, så grupper bolker med samme gir (innen 2,5 %): forholdet hjul/kranker er fast på et gir,
   // så alle bolker på samme gir får samme meter per tråkk (median av de raske rundene i gruppen).
@@ -73,7 +87,7 @@ export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, tr
   for (const gr of groups) {
     const laps = gr.map((i) => raw[i].lapMpr).filter((x): x is number => x !== null);
     const mpr = laps.length ? median(laps)! : median(gr.map((i) => first[i]!))!;
-    for (const i of gr) { out[i].mpr = mpr; out[i].source = raw[i].wheelRatio ? 'hjul' : 'runder'; }
+    for (const i of gr) { out[i].mpr = mpr; out[i].source = laps.length ? 'runder' : 'hjul'; }
   }
   // Bolker uten mål: nærmeste bolk med mål
   for (const g of out) if (!Number.isFinite(g.mpr)) {

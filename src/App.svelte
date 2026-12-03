@@ -280,6 +280,26 @@
   const f200s = $derived(
     detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrUse, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf })) : [],
   );
+  /**
+   * Hvor sikkert er hovedfunnet? Synken mellom sykkel og tidtaking er usikker med ca ±1 s, og en forskyvning flytter
+   * tap mellom fasene. Hver F200 regnes også med synken flyttet ±0,5 s; årsakene til det største tapet samles per F200.
+   * Mer enn én årsak = funnet avhenger av synken.
+   */
+  const causeAlt = $derived.by((): Record<string, Cause[]> => {
+    if (!detection || !timing || !ride || !f200s.length) return {};
+    const topCause = (r: (typeof f200s)[number]) => [...r.phases].filter((p) => (p.lossS ?? 0) > 0.04 && p.cause).sort((a, b) => (b.lossS ?? 0) - (a.lossS ?? 0))[0]?.cause ?? null;
+    const out: Record<string, Cause[]> = {};
+    for (const r of f200s) { const c = topCause(r); out[r.segment.id] = c ? [c] : []; }
+    for (const d of [-500, 500]) {
+      const segs = detection.segments.filter((s) => s.type === 'f200');
+      const vs = new Map(segs.map((s) => [s.block, buildBlockView(timing!.blocks[s.block], track.length, ride, offsetMs + d)]));
+      for (const s of segs) {
+        const c = topCause(f200Report(vs.get(s.block)!, s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrUse, hrSimulated: !!ride.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf }));
+        if (c && out[s.id] && !out[s.id].includes(c)) out[s.id].push(c);
+      }
+    }
+    return out;
+  });
   /** Best utførte F200 (høyest poeng, ved likt: raskest) og raskeste, når det er flere. */
   const bestF200 = $derived.by(() => {
     const scored = f200s.filter((r) => r.scoreTotal !== null);
@@ -492,7 +512,7 @@
   function toRow(r: (typeof ovRows)[number]): MultiRow {
     const aero = r.kind === 'interval' ? intervalAero.get(r.id) : undefined;
     const finding = aero && bestStance ? `${r.finding} Kjørt med CdA ${nb2(aero.cda)}; i din raskeste stilling (${nb2(bestStance.cda)}) ca ${nb2(aero.savedS, 1)} s raskere på samme watt.` : r.finding;
-    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '', cause: r.cause, hrNote: r.kind === 'f200' ? hrWarn(f200s.find((x) => x.segment.id === r.id)?.hrStart ?? null, r.cause) : hrWarn(intervals?.rows.find((x) => x.segment.id === r.id)?.hrStart ?? null, undefined, hrBase, { pct: 80, over: 15 }) };
+    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '', cause: r.cause, causeAlt: r.kind === 'f200' && (causeAlt[r.id]?.length ?? 0) > 1 ? causeAlt[r.id] : undefined, hrNote: r.kind === 'f200' ? hrWarn(f200s.find((x) => x.segment.id === r.id)?.hrStart ?? null, r.cause) : hrWarn(intervals?.rows.find((x) => x.segment.id === r.id)?.hrStart ?? null, undefined, hrBase, { pct: 80, over: 15 }) };
   }
   const sessionA = $derived(analyseSession(f200s, intervals));
   const pos = $derived(view?.positionAt(cursor) ?? null);
@@ -992,6 +1012,28 @@
   }
   const lapsCda = $derived(detection?.ftp ? cdaLaps(steadyNow, riderKg + bikeKg, detection.ftp, crrUse) : []);
   const stancesNow = $derived(stances(lapsCda));
+  /**
+   * Bolker uten sensordata: inne i opptaket uten watt, kadens og puls (Karoo var ikke med, eller mistet sensorene),
+   * eller utenfor opptaket (før start eller etter stopp på Karoo). Samlet i sammenhengende strekk med klokkeslett.
+   */
+  const sensorGaps = $derived.by(() => {
+    if (!rawRide || !timing) return [] as { kind: 'tom' | 'utenfor'; from: number; to: number; t0: number; t1: number }[];
+    const has = (s: { v: (number | null)[] } | undefined, a: number, b: number, t: number[]) => !!s && s.v.some((x, i) => x !== null && x > 0 && t[i] >= a && t[i] <= b);
+    const kinds = views.map((v) => {
+      const last = v.block.passings[v.block.passings.length - 1];
+      if (!v.hasRide) return 'utenfor' as const;
+      const t = v.power[0]?.t ?? [];
+      return has(v.power[0], 0, last, t) || has(v.cadence[0], 0, last, t) || has(v.hr[0], 0, last, t) ? null : ('tom' as const);
+    });
+    const out: { kind: 'tom' | 'utenfor'; from: number; to: number; t0: number; t1: number }[] = [];
+    kinds.forEach((k, i) => {
+      if (!k) return;
+      const b = timing!.blocks[i], end = b.startMs + b.passings[b.passings.length - 1] * 1000, prev = out[out.length - 1];
+      if (prev && prev.kind === k && prev.to === i) { prev.to = i + 1; prev.t1 = end; } else out.push({ kind: k, from: i + 1, to: i + 1, t0: b.startMs, t1: end });
+    });
+    return out;
+  });
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 
 
 
@@ -1039,7 +1081,7 @@
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), funnene samles på én side. */
   /** Ett intervall inni en serie (rad i det samlede kortet). */
   interface SubRow { id: string; n: number; w: number | null; kmh: number; hr: number | null; note: string; href: string; low: boolean }
-  interface MultiRow { hrNote?: string | null; cause?: Cause; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
+  interface MultiRow { hrNote?: string | null; cause?: Cause; causeAlt?: Cause[]; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
   /**
    * Feeden på funnsiden: alle lagrede treninger, nyeste først, med funnene som ble lagret da de ble analysert.
    * Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). Dager uten lagrede funn kan analyseres.
@@ -1420,7 +1462,10 @@
     <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
       <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
-      {#if r.cause}<span class="fccause"><CauseTag cause={r.cause} /></span>{/if}
+      {#if r.cause}
+        {@const alts = (r.causeAlt ?? []).filter((c) => c !== r.cause && (c === 'krefter') !== (r.cause === 'krefter'))}
+        <span class="fccause"><CauseTag cause={r.cause} />{#if alts.length}<span class="fcor">eller</span><CauseTag cause={alts[0]} /><span class="fcunc" title="Synken mellom sykkelcomputer og tidtaking er usikker med ca ±1 s. Med synken flyttet ±0,5 s havner det største tapet i en annen fase.">avhenger av synken</span>{/if}</span>
+      {/if}
       {#if r.hrNote}<span class="fchr"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 13.5s-5.5-3.3-5.5-7.2A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 1.7C13.5 10.2 8 13.5 8 13.5z" /></svg>{r.hrNote}</span>{/if}
     </button>
     {#if r.kind === 'tt'}
@@ -1734,6 +1779,17 @@
                 {#if d.live}
                   {#if dragNow}{@render dragNote(dragNow)}{/if}
                   {#if stancesNow.length}{@render stanceNote(stancesNow, true)}{/if}
+                  {#if sensorGaps.length}
+                    <aside class="cfg" aria-label="Bolker uten sensordata">
+                      <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
+                      <div class="cfgb">
+                        {#each sensorGaps as g, k (k)}
+                          {@const which = g.from === g.to ? `Bolk ${g.from}` : `Bolk ${g.from}–${g.to}`}
+                          <p class="cfgh">{#if g.kind === 'tom'}<b>Ingen sensordata i {which.toLowerCase()} ({clock(g.t0)}–{clock(g.t1)}).</b> Verken watt, kadens eller puls, selv om sykkelcomputeren logget. Var den med på sykkelen, eller mistet den sensorene? Bolkene får bare rundetider.{:else}<b>{which} ({clock(g.t0)}–{clock(g.t1)}) er utenfor sykkelfila.</b> Bare rundetider der.{/if}</p>
+                        {/each}
+                      </div>
+                    </aside>
+                  {/if}
                   {#if rawRide && !rawRide.lapPresses.length}
                     <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
                       <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
@@ -2416,7 +2472,9 @@
   .fbox::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--stripes); }
   .fbox.dragging { cursor: grabbing; box-shadow: 0 14px 36px rgb(0 0 0 / 0.55); }
   .fbhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .fccause { display: block; margin-top: 5px; }
+  .fccause { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+  .fcor { font-size: 11.5px; color: var(--text-secondary); }
+  .fcunc { font-size: 11.5px; color: var(--text-secondary); font-style: italic; }
   .fchr { display: flex; align-items: flex-start; gap: 5px; margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
   .fchr svg { flex: none; margin-top: 2px; fill: none; stroke: var(--brand-red); stroke-width: 1.6; }
   .fbhead .ficon { color: var(--brand-cream); }
