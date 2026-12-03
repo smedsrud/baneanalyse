@@ -20,7 +20,7 @@
       <thead>
         <tr>
           <th>Runde</th><th>Tid</th><th>km/t</th>
-          {#if has100}<th title="Start/mål til 100 m-streken, regnet fra sykkeldata">0–100 m</th><th title="100 m-streken til start/mål, regnet fra sykkeldata">100–200 m</th>{/if}
+          {#if has100}<th title="Start/mål til 100 m-streken{row.measured100 ? ', målt av tidtakingen' : ', regnet fra sykkeldata'}">0–100 m</th><th title="100 m-streken til start/mål{row.measured100 ? ', målt av tidtakingen' : ', regnet fra sykkeldata'}">100–200 m</th>{/if}
           {#if hasW}<th>Watt</th>{/if}
           {#if hasCad}<th>Kadens</th>{/if}
           {#if hasHr}<th>Puls</th>{/if}
@@ -41,7 +41,7 @@
       </tbody>
     </table>
   </div>
-  <p class="muted">Uthevet: raskeste runde og raskeste 100 m. Rundetiden er fra tidtakingen; 100 m-tidene er delt opp med distansen fra sykkeldataene, og forutsetter samme høyde hele runden.</p>
+  <p class="muted">Uthevet: raskeste runde og raskeste 100 m. {row.measured100 ? 'Rundetiden og 100 m-tidene er målt av tidtakingen.' : 'Rundetiden er fra tidtakingen; 100 m-tidene er delt opp med distansen fra sykkeldataene, og forutsetter samme høyde hele runden.'}</p>
 </section>
 
 <style>

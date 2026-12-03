@@ -1,7 +1,8 @@
 /**
- * Sorterer en bunke filer i økter: tidtaking (VinkSite CSV/FIT) og sykkelcomputer-FIT som hører sammen på tid.
+ * Sorterer en bunke filer i økter: tidtaking (MyLaps/Sporthive CSV, VinkSite CSV/FIT) og sykkelcomputer-FIT som hører sammen på tid.
  */
-import { parseVinkCsv, parseVinkFit, isVinkFit } from './parse/vinksite';
+import { parseVinkFit, isVinkFit } from './parse/vinksite';
+import { parseTimingCsv } from './parse/timing';
 import { parseRideFit } from './parse/fit';
 import type { TimingSession } from './types';
 import { localDate, type StoredFile } from './store';
@@ -19,7 +20,7 @@ export async function readFiles(files: File[]): Promise<{ timings: TimingItem[];
     try {
       if (n.endsWith('.csv')) {
         const text = await f.text();
-        const t = parseVinkCsv(text, f.name);
+        const t = parseTimingCsv(text, f.name);
         timings.push(withRange({ file: f, stored: { name: f.name, kind: 'csv', data: text, size: f.size } }, t));
       } else if (n.endsWith('.fit')) {
         const buf = await f.arrayBuffer();

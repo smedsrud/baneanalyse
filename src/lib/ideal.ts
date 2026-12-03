@@ -1,3 +1,4 @@
+import { RHO, ETA, G, ROT, CRR_DEFAULT, CAD_OPT_DEFAULT, TAU_F_DEFAULT } from './constants';
 /**
  * Fysikkmodell av ideell innsats på F200 for denne rytteren: samme fart ved startstreken, så fersk som mulig på 200m.
  *
@@ -81,17 +82,16 @@ export function fitCadence(samples: { cadence: number | null; power: number | nu
   const pts = [...bins.entries()].map(([c, p]) => ({ c, p })).sort((a, b) => a.c - b.c);
   if (pts.length < 4) return null;
   // Beste kadens kan ikke bestemmes uten maksinnsatser både godt under og godt over toppen. Inntil da brukes
-  // en typisk verdi for sprintere (ca 125 rpm, Dorel mfl. 2005, Douglas mfl. 2021). Høyden på kurven settes slik at
+  // standardverdien (CAD_OPT_DEFAULT, se constants.ts). Høyden på kurven settes slik at
   // den ligger over alt rytteren har vist (punkter ved høy kadens kommer ofte sent i spurten, når rytteren er sliten).
   const cadOpt = cadOptSet ?? CAD_OPT_DEFAULT;
   const peak = Math.max(...pts.map((q) => q.p / cadFactorAt(q.c, cadOpt)));
   return { cadOpt, peak, points: pts, assumed: cadOptSet == null };
 }
 
-/** Typisk beste kadens for sprintwatt (rpm). */
-export const CAD_OPT_DEFAULT = 125;
+export { CAD_OPT_DEFAULT };
 
-export const PHYS = { rho: 1.18, crr: 0.0025, eta: 0.98, g: 9.81, rot: 1.03, tauF: 20 };
+export const PHYS = { rho: RHO, crr: CRR_DEFAULT, eta: ETA, g: G, rot: ROT, tauF: TAU_F_DEFAULT };
 
 /**
  * Tilpasser sprintmodellen til rytterens beste wattsnitt i treningen (1–15 s):

@@ -1,4 +1,5 @@
 import type { RideSample, Series } from './types';
+import { ROT } from './constants';
 
 /**
  * Anaerob reserve (W′, "batteriet") gjennom treningen, Skibas differensialmodell (Skiba mfl. 2015):
@@ -48,5 +49,5 @@ export function wbalSeries(samples: RideSample[], bal: number[], rideStartMs: nu
 /** Bevegelsesenergi (kJ) ved fart v (km/t), med ca 3 % ekstra for hjul som roterer. */
 export function kineticKJ(massKg: number, kmh: number): number {
   const v = kmh / 3.6;
-  return (0.5 * massKg * v * v * 1.03) / 1000;
+  return (0.5 * massKg * v * v * ROT) / 1000;
 }

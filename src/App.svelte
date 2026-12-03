@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { parseVinkCsv, parseVinkFit, isVinkFit } from './lib/parse/vinksite';
+  import { parseVinkFit, isVinkFit } from './lib/parse/vinksite';
+  import { parseTimingCsv } from './lib/parse/timing';
   import { parseRideFit, isIndoorFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
@@ -28,6 +29,7 @@
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
   import { ttNotes, type TT } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
+  import { RHO, ETA, CAD_OPT_DEFAULT } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
   import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, DURATIONS, durLabel, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest } from './lib/profile';
@@ -154,7 +156,7 @@
   /** FTP satt av brukeren, null = fra FIT-fila eller anslått fra treningen. */
   let ftpSet = $state<number | null>(saved.ftp ?? null);
   /** Beste kadens for sprintwatt (rpm), satt av rytteren. */
-  let cadOptSet = $state<number>(saved.cadOpt ?? 115);
+  let cadOptSet = $state<number>(saved.cadOpt ?? CAD_OPT_DEFAULT);
   /** Maks puls (bpm), satt av rytteren. Finnes ikke i FIT-fila (der står bare høyeste puls i treningen). */
   let maxHrSet = $state<number | null>(saved.maxHr ?? null);
   // Fastnav: klinge og hjulomkrets (målt med rulletest). Når du har satt dem, regnes farten fra den fysiske utviklingen.
@@ -761,13 +763,13 @@
       const [inp] = await Promise.all([read(), progressTo(0.3, 450)]);
       loading.sub = `Tidtaking: ${inp.timing.name}`;
       await nextFrame();
-      const t = typeof inp.timing.data === 'string' ? parseVinkCsv(inp.timing.data, inp.timing.name) : parseVinkFit(inp.timing.data, inp.timing.name);
+      const t = typeof inp.timing.data === 'string' ? parseTimingCsv(inp.timing.data, inp.timing.name) : parseVinkFit(inp.timing.data, inp.timing.name);
       await progressTo(0.42, 250);
       let r: Ride | null = null;
       if (inp.ride) {
         loading.sub = `Sykkelcomputer: ${inp.ride.name}`;
         await nextFrame();
-        if (isVinkFit(inp.ride.data)) throw new Error('Fila fra sykkelcomputeren ser ut som en VinkSite-fil.');
+        if (isVinkFit(inp.ride.data)) throw new Error('Fila fra sykkelcomputeren ser ut som en tidtakingsfil.');
         r = parseRideFit(inp.ride.data, inp.ride.name);
         if (inp.demo && !r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       }
@@ -857,11 +859,11 @@
         loading = null;
         notice = [linked.length ? `${linked.length} ${linked.length === 1 ? 'sykkelfil koblet til lagret trening' : 'sykkelfiler koblet til lagrede treninger'}` : '', ...left, ...notes]
           .filter(Boolean).map((b) => b.replace(/\.$/, '')).join('. ') + '.';
-        if (!linked.length) { error = 'Fant ingen tidtakingsfil, og ingen lagret trening fra samme dag å koble sykkelfila til. Last opp banedata (VinkSite CSV eller FIT) også.'; notice = left.join('. '); }
+        if (!linked.length) { error = 'Fant ingen tidtakingsfil, og ingen lagret trening fra samme dag å koble sykkelfila til. Last opp banedata (CSV fra Sporthive) også.'; notice = left.join('. '); }
         if (linked.length === 1) await openStored(linked[0].timing, linked[0].ride);
         return;
       }
-      if (!timings.length) { loading = null; error = notes.join(' ') || 'Fant ingen tidtakingsfil (VinkSite CSV eller FIT).'; return; }
+      if (!timings.length) { loading = null; error = notes.join(' ') || 'Fant ingen tidtakingsfil. Last ned CSV for treningen fra Sporthive (MyLaps).'; return; }
       const g = pair(timings, rides);
       if (indoor.length) g.notes.push(...notes.splice(0));
       let added = 0, dup = 0;
@@ -990,6 +992,9 @@
   }
   const lapsCda = $derived(detection?.ftp ? cdaLaps(steadyNow, riderKg + bikeKg, detection.ftp, crrUse) : []);
   const stancesNow = $derived(stances(lapsCda));
+
+
+
   /** Laveste stilling i profilen (eller i denne treningen), til «hadde du ligget i …». */
   const bestStance = $derived.by(() => {
     const g = stanceGs[0];
@@ -1123,11 +1128,12 @@
   }
   function analyzeFiles(tf: File, rf: File | null) { handleFiles(rf ? [tf, rf] : [tf]); }
   function loadTestData() {
-    // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), hjulsensor, puls og lap-trykk
+    // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), puls og lap-trykk.
+    // Tidtaking fra Sporthive (MyLaps) med 100 m-passeringer; bolkene etter treningen (kurs) har ingen sykkeldata.
     analyze(async () => {
-      const get = (u: string, what: string) => fetch(u).then((r) => { if (!r.ok) throw new Error(`Fant ikke eksempelfil fra ${what}`); return r.arrayBuffer(); });
-      const [v, k] = await Promise.all([get('demo/2026-11-29_Asker.fit', 'tidtakingen'), get('demo/2026-11-29_ride.fit', 'sykkelcomputer')]);
-      return { timing: { data: v, name: '2026-11-29_Asker.fit' }, ride: { data: k, name: 'Trening 2026-11-29 14:58.fit' }, demo: true };
+      const get = (u: string, what: string) => fetch(u).then((r) => { if (!r.ok) throw new Error(`Fant ikke eksempelfil fra ${what}`); return r; });
+      const [v, k] = await Promise.all([get('demo/2026-11-29_sporthive.csv', 'tidtakingen').then((r) => r.text()), get('demo/2026-11-29_ride.fit', 'sykkelcomputer').then((r) => r.arrayBuffer())]);
+      return { timing: { data: v, name: '2026-11-29_sporthive.csv' }, ride: { data: k, name: 'Trening 2026-11-29 14:58.fit' }, demo: true };
     });
   }
 
@@ -1512,7 +1518,7 @@
       {#if stanceGs.length > 1}
         {@const a = stanceGs[0]}
         {@const b = stanceGs[stanceGs.length - 1]}
-        <p class="gnote">Fra stilling {stanceGs.length} til stilling 1 er luftmotstanden {Math.round((100 * (b.cda - a.cda)) / b.cda)} % lavere. Ved 50 km/t er det ca {Math.round(0.5 * 1.2 * (b.cda - a.cda) * (50 / 3.6) ** 3 / 0.98)} W.</p>
+        <p class="gnote">Fra stilling {stanceGs.length} til stilling 1 er luftmotstanden {Math.round((100 * (b.cda - a.cda)) / b.cda)} % lavere. Ved 50 km/t er det ca {Math.round(0.5 * RHO * (b.cda - a.cda) * (50 / 3.6) ** 3 / ETA)} W.</p>
       {/if}
     {:else}
       <ul class="fcards">{@render pcard('Ingen stillinger ennå', '–', 'none', 'Trenger rolige runder med jevn fart, for eksempel i oppvarmingen.')}</ul>

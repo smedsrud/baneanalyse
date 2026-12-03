@@ -188,6 +188,8 @@ export interface F200Report {
   sprintCapPct?: number | null;
   /** Snittpuls de siste 10 s før tilløpet starter (bpm), null uten ekte puls. */
   hrStart: number | null;
+  /** De to 100 m-tidene i den tidtatte 200 m, målt av tidtakingen (MyLaps). null uten 100 m-passering. */
+  split100: [number, number] | null;
   capacityW: number | null;
   /** Utveksling i bolken: meter per pedalomdreining og gear inches. */
   mpr: number | null;
@@ -648,6 +650,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     keStart: o.massKg && entry ? kineticKJ(o.massKg, entry) : null,
     topCadActual: ideal && view.cadence[0] ? (() => { let t = a0; while (t < s200 && where(t).meters > ideal!.profile.upTo) t += 0.1; return valueAt(view.cadence[0], t); })() : null,
     best5: bestWin(5), best10: bestWin(10), peakT: peak?.t ?? null, capacityPct: capW && avg200 ? (100 * avg200) / capW : null, capacityW: capW, hrStart: o.hrSimulated || !view.hr[0] ? null : mean(view.hr[0], a0 - 10, a0),
+    split100: view.block.mids?.[j] != null && track.length === 200 ? [view.block.mids[j]! - s200, e200 - view.block.mids[j]!] : null,
     mpr: o.mpr ?? null, gearInches: o.mpr ? gearInches(o.mpr) : null,
     cdA, ideal, idealJumpPlace: ideal ? placeName(track, L - ideal.jumpX) : null, metersAt: (t) => where(t).meters, t0: a0, t1: e200,
     scores: [], scoreTotal: null, summary: [],
@@ -891,7 +894,8 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
       ph4.cause = spare ? 'krefter' : 'sted';
       ph4.text = `${f1(r.entryKmh)} → ${f1(r.exitKmh)} km/t gjennom 200m, snitt ${Math.round(r.avgW ?? 0)} W${capTxt}. `
         + (r.losses?.fromLine != null ? `Med full innsats hele veien fra farten du hadde ved start/mål, var ca ${r.losses.fromLine.toFixed(2)} s mulig. ` : '')
-        + (d > 5 ? 'Stort fartsfall: hold deg aero og press helt til mål.' : '');
+        + (d > 5 ? 'Stort fartsfall: hold deg aero og press helt til mål.' : '')
+        + (r.split100 ? ` Målt av tidtakingen: første 100 m ${r.split100[0].toFixed(3)} s, andre ${r.split100[1].toFixed(3)} s (${r.split100[1] >= r.split100[0] ? `${f1((100 * (r.split100[1] - r.split100[0])) / r.split100[0])} % tregere` : `${f1((100 * (r.split100[0] - r.split100[1])) / r.split100[0])} % raskere`}).` : '');
     }
     // Tap per fase (s): beste mulige sluttid gitt der du var ved start/mål av fasen, mot ved start/mål av neste
     const L4 = r.losses;
@@ -1071,6 +1075,8 @@ export interface IntervalRow {
   restBefore: number | null;
   /** Tider for hver halve runde (start/mål → 100 m-streken → start/mål), i rekkefølge, og den beste. Fra sykkeldata. */
   split100: number[] | null;
+  /** 100 m-tidene er målt av tidtakingen (MyLaps), ikke anslått fra sykkeldata. */
+  measured100: boolean;
   best100: number | null;
   /** Hver runde i draget. h1/h2 = start/mål → 100 m-streken og videre til start/mål (fra sykkeldata). */
   lapRows: { n: number; time: number; kmh: number; h1: number | null; h2: number | null; avgW: number | null; cad: number | null; hr: number | null }[];
@@ -1078,8 +1084,18 @@ export interface IntervalRow {
 
 /** Halve runder: tiden fra start/mål til 100 m-streken og videre til start/mål, regnet fra distansen i sykkeldataene. */
 function halfLaps(v: BlockView, lapFrom: number, lapTo: number, trackLength: number): number[] | null {
-  if (!v.hasRide || !v.lapDist) return null;
   const p = v.block.passings, half = trackLength / 2, out: number[] = [];
+  // Målt: 100 m-passeringen fra tidtakingen (MyLaps). Ellers anslått fra distansen på sykkelen.
+  const mids = v.block.mids;
+  if (mids && trackLength === 200) {
+    for (let k = lapFrom; k <= lapTo && k + 1 < p.length; k++) {
+      const m = mids[k];
+      if (m == null) return null;
+      out.push(m - p[k], p[k + 1] - m);
+    }
+    return out.length ? out : null;
+  }
+  if (!v.hasRide || !v.lapDist) return null;
   for (let k = lapFrom; k <= lapTo && k + 1 < p.length; k++) {
     let lo = p[k], hi = p[k + 1];
     if (!(v.lapDist[k] > 0)) return null;
@@ -1127,6 +1143,7 @@ export function intervalReport(views: BlockView[], segs: Segment[], all: Segment
       hrStart: hrSimulated || !v.hr[0] ? null : mean(v.hr[0], s.t0 - 10, s.t0),
       restBefore: prev && prev.type === 'rest' && prev.block === s.block ? prev.t1 - prev.t0 : null,
       split100: halfLaps(v, s.lapFrom, s.lapTo, trackLength),
+      measured100: !!v.block.mids && trackLength === 200,
       best100: null,
       lapRows: [],
     };

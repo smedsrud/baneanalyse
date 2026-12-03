@@ -5,6 +5,7 @@
  * - Sittestillinger: CdA per rolig runde (fart fra faktisk distanse og rundetid), gruppert der stillingen skifter.
  * Hvert tall har en kilde: data (treningen), test (gjenkjent test) eller satt av deg, med dato og fil.
  */
+import { RHO, ETA, G, ROT, CRR_DEFAULT, CRR_OLD } from './constants';
 import type { BlockView } from './model';
 import type { Ride } from './types';
 
@@ -52,14 +53,7 @@ export function fitCp(curve: Record<number, number>, ftpRef: number | null = nul
 export interface CdaLap { block: number; lap: number; t: number; kmh: number; w: number; cda: number }
 export interface Stance { cda: number; laps: number; kmh: number; w: number; from: number; to: number; block: number }
 
-const RHO = 1.2, ETA = 0.98, G = 9.81;
-/**
- * Rullemotstand på tre når ingen test finnes. Tubeless/tube på tre med høyt trykk ligger rundt 0,0015–0,002 på trommel;
- * svingene (helning og skrubb) legger til litt, så 0,0025 er et nøkternt utgangspunkt. Landevei ligger rundt 0,004.
- */
-export const CRR_DEFAULT = 0.0025;
-/** Crr som ble brukt før (sammendrag lagret uten crr). */
-const CRR_OLD = 0.004;
+export { CRR_DEFAULT };
 
 /** En jevn runde på svart: fart, snittwatt og effekten som gikk til å endre farten. */
 export interface SteadyLap { block: number; lap: number; t: number; kmh: number; w: number; acc: number }
@@ -87,7 +81,7 @@ export function steadyLaps(views: BlockView[], massKg: number, skip: (block: num
       if (n < lt[i] * 0.6) continue;
       const w = sum / n;
       // Effekt som gikk til å endre farten (fra runden før til runden etter)
-      const acc = (0.5 * massKg * 1.03 * (vNext * vNext - vPrev * vPrev)) / (2 * lt[i]);
+      const acc = (0.5 * massKg * ROT * (vNext * vNext - vPrev * vPrev)) / (2 * lt[i]);
       out.push({ block: b.index, lap: i + 1, t: p[i], kmh: kmh[i], w, acc });
     }
   }
@@ -175,7 +169,7 @@ export function dragTest(laps: SteadyLap[], massKg: number): DragTest | null {
   };
 }
 
-const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
 
 /**
  * Deler rundene i stillinger. Per sammenhengende strekk (samme bolk, ingen store hull) finnes de skiftene som best
@@ -190,7 +184,12 @@ export function stances(laps: CdaLap[], minLen = 2, penalty = 0.0016): Stance[] 
     const r = runs[runs.length - 1], prev = r?.[r.length - 1];
     if (prev && prev.block === l.block && l.lap - prev.lap <= 3) r.push(l); else runs.push([l]);
   }
-  for (const r of runs) {
+  for (const r0 of runs) {
+    // Enkeltrunder som skiller seg ut fra naborundene (et rykk, en forbikjøring) er ikke en stilling: ta dem ut
+    const r = r0.filter((x, i) => {
+      const nb = [...r0.slice(Math.max(0, i - 2), i), ...r0.slice(i + 1, i + 3)].map((y) => y.cda);
+      return nb.length < 2 || Math.abs(x.cda - median(nb)) <= 0.05;
+    });
     const n = r.length;
     if (n < minLen) continue;
     // Kumulative summer for spredning (SSE) i [a, b)

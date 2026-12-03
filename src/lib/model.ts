@@ -76,6 +76,15 @@ export function buildBlockView(
 ): BlockView {
   const p = block.passings;
   const last = p[p.length - 1];
+  /** 100 m-passeringen i runde i (MyLaps), og hvor langt ut i runden sløyfa ligger (andel av runden langs svart). */
+  const mids = block.mids ?? null;
+  const midAt = (i: number) => { const m = mids?.[i]; return m != null && m > p[i] && m < p[i + 1] ? m : null; };
+  const H = 100 / trackLength;
+  /** Andel av runden fra en størrelse som vokser jevnt gjennom runden (tid eller distanse), med 100 m-passeringen som fast punkt. */
+  const frac = (i: number, x: number, xa: number, xb: number, xm: number | null) => {
+    if (xm === null || !(xm > xa && xm < xb)) return (x - xa) / (xb - xa);
+    return x <= xm ? (H * (x - xa)) / (xm - xa) : H + ((1 - H) * (x - xm)) / (xb - xm);
+  };
 
   // Rundesnitt fra tidtakingen (trapp)
   const lapAvg: Series = {
@@ -122,7 +131,7 @@ export function buildBlockView(
       positionAt(t) {
         const i = lapIndexAt(p, t);
         if (i < 0 || i >= p.length - 1) return { lap: null, meters: 0, lapTime: null };
-        const f = (t - p[i]) / (p[i + 1] - p[i]);
+        const f = frac(i, t, p[i], p[i + 1], midAt(i));
         return { lap: i + 1, meters: f * trackLength, lapTime: t - p[i] };
       },
     };
@@ -169,7 +178,8 @@ export function buildBlockView(
       const i = lapIndexAt(p, t);
       const d = dAt(t);
       if (i >= 0 && i < p.length - 1 && lapDist[i] > 0) {
-        const f = (d - Dp[i]) / lapDist[i];
+        const m = midAt(i);
+        const f = frac(i, d, Dp[i], Dp[i + 1], m === null ? null : dAt(m));
         return { lap: i + 1, meters: f * trackLength, lapTime: t - p[i] };
       }
       // Utenfor serien: bruk rå distanse fra nærmeste passering

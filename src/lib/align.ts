@@ -91,6 +91,28 @@ function lapIntegrals(blocks: Block[], cum: { ts: number[]; C: number[] }, offse
 }
 
 /**
+ * Integral per halvrunde (start/mål → 100 m → start/mål) når tidtakingen har 100 m-passeringer (MyLaps):
+ * dobbelt så mange faste punkter å synke mot. Uten dem: per runde.
+ */
+function segIntegrals(blocks: Block[], cum: { ts: number[]; C: number[] }, offsetMs: number): (number | null)[][] {
+  return blocks.map((b) => {
+    if (!b.mids) return lapIntegrals([b], cum, offsetMs)[0];
+    const at = (s: number) => b.startMs + s * 1000 + offsetMs;
+    const out: (number | null)[] = [];
+    b.lapTimes.forEach((_, i) => {
+      const m = b.mids![i];
+      const pts = m != null ? [b.passings[i], m, b.passings[i + 1]] : [b.passings[i], b.passings[i + 1]];
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const a = at(pts[k]), e = at(pts[k + 1]);
+        // Halvrunder skaleres til hel runde, så hel og halv kan stå side om side i kostnaden
+        out.push(a < cum.ts[0] || e > cum.ts[cum.ts.length - 1] ? null : (interpAt(cum.ts, cum.C, e) - interpAt(cum.ts, cum.C, a)) * (pts.length === 3 ? 2 : 1));
+      }
+    });
+    return out;
+  });
+}
+
+/**
  * Kostnad: snitt av |forskjell| mellom påfølgende runder. Tåler at linjen endres
  * (en lengre runde høyt i banen gir bare ett hopp), i motsetning til spredning rundt snittet.
  */
@@ -126,13 +148,13 @@ export function fineAlign(blocks: Block[], ride: Ride, centerMs: number, rangeMs
   if (ride.speedSource === 'none' || !ride.samples.length) return null;
   const cum = cumulative(ride, useCadence);
   const curve: { o: number; c: number }[] = [];
-  for (let o = centerMs - rangeMs; o <= centerMs + rangeMs; o += stepMs) curve.push({ o, c: cost(lapIntegrals(blocks, cum, o)).cost });
+  for (let o = centerMs - rangeMs; o <= centerMs + rangeMs; o += stepMs) curve.push({ o, c: cost(segIntegrals(blocks, cum, o)).cost });
   let best = curve[0];
   for (const p of curve) if (p.c < best.c) best = p;
   if (!Number.isFinite(best.c)) return null;
   // Finjuster rundt minimum
   for (let o = best.o - stepMs; o <= best.o + stepMs; o += 10) {
-    const c = cost(lapIntegrals(blocks, cum, o)).cost;
+    const c = cost(segIntegrals(blocks, cum, o)).cost;
     if (c < best.c) best = { o, c };
   }
   const near = curve.filter((p) => p.c <= best.c * 1.05).map((p) => p.o);

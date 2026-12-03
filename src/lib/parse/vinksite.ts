@@ -2,7 +2,7 @@ import { Decoder, Stream } from '@garmin/fitsdk';
 import type { Block, TimingSession } from '../types';
 
 /** "36.540" eller "1:13.585" -> sekunder */
-function parseLapTime(s: string): number | null {
+export function parseLapTime(s: string): number | null {
   s = s.trim();
   if (!s) return null;
   let sec = 0;
@@ -31,7 +31,7 @@ export function osloOffsetMinutes(date: string): number {
   return Math.round((local.getTime() - utc.getTime()) / 60000);
 }
 
-function makeBlock(index: number, startMs: number, lapTimes: number[]): Block {
+export function makeBlock(index: number, startMs: number, lapTimes: number[]): Block {
   const passings = [0];
   for (const lt of lapTimes) passings.push(passings[passings.length - 1] + lt);
   const med = median(lapTimes);

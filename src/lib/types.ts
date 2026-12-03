@@ -9,11 +9,20 @@ export interface Block {
   lapTimes: number[];
   /** Runder som trolig inneholder stopp (mye lengre enn median i bolken). */
   slowLaps: boolean[];
+  /**
+   * Passering ved 100 m-sløyfa i hver runde (s relativt til første passering, null der den mangler).
+   * Finnes i MyLaps/Sporthive-eksporten, ikke i VinkSite. Like nøyaktig som passeringene.
+   */
+  mids?: (number | null)[];
 }
 
 export interface TimingSession {
   name: string;
   blocks: Block[];
+  /** Hvor fila kommer fra. */
+  source?: 'vinksite' | 'mylaps';
+  /** Transponder (MyLaps). */
+  transponder?: string;
 }
 
 /** Ett opptakspunkt fra sykkelcomputeren (1 s). */

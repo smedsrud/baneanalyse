@@ -33,7 +33,7 @@
   let note = $state('');
   let over = $state(false);
 
-  /** Legger filene i riktig felt: CSV og VinkSite-FIT er banedata, annen FIT er sykkeldata. Samme fil to ganger hoppes over. */
+  /** Legger filene i riktig felt: CSV (Sporthive/MyLaps, eller eldre VinkSite) og VinkSite-FIT er banedata, annen FIT er sykkeldata. Samme fil to ganger hoppes over. */
   async function take(files: FileList | File[] | null | undefined) {
     note = '';
     const same = (a: File, b: File) => a.name === b.name && a.size === b.size;
@@ -95,7 +95,7 @@
           <label class="pick">{files.length ? 'Legg til' : 'Velg'}<input type="file" {accept} multiple onchange={pick} /></label>
         </div>
       {/snippet}
-      {@render slot(1, 'Banedata', 'CSV eller FIT fra VinkSite', timingFiles, '.csv,.fit', (f) => (timingFiles = timingFiles.filter((x) => x !== f)))}
+      {@render slot(1, 'Banedata', 'CSV fra Sporthive (MyLaps)', timingFiles, '.csv,.fit', (f) => (timingFiles = timingFiles.filter((x) => x !== f)))}
       <div class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M5 12h14" /></svg></div>
       {@render slot(2, 'Sykkeldata', 'FIT inkl. watt, kadens, HR', rideFiles, '.fit', (f) => (rideFiles = rideFiles.filter((x) => x !== f)))}
       <p class="many">Du kan velge eller slippe flere filer, også fra flere dager.</p>

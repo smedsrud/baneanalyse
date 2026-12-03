@@ -149,7 +149,7 @@
     <h3>Nøkkeltall</h3>
     <div class="kpis">
       {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b><Roll value={r.scoreTotal} /><small> %</small></b><small>av ideell innsats</small></div>{/if}
-      <div><span>Tid 200 m</span><b><Roll value={r.lapTime} digits={3} /></b><small>s{id && id.gainS > 0.02 ? `, ideell innsats ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
+      <div><span>Tid 200 m</span><b><Roll value={r.lapTime} digits={3} /></b><small>s{r.split100 ? ` · 100 m: ${r.split100[0].toFixed(3).replace('.', ',')} + ${r.split100[1].toFixed(3).replace('.', ',')}` : ''}{id && id.gainS > 0.02 ? `, ideell innsats ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
       <div><span>Snittfart</span><b><Roll value={r.kmh} digits={1} /></b><small>km/t</small></div>
       {#if r.gearInches}<div><span>Utveksling</span><b><Roll value={r.gearInches} digits={1} /><small> in</small></b><small>{teeth ? `${teeth} · ` : ''}{r.mpr?.toFixed(2).replace('.', ',')} m per tråkk</small></div>{/if}
       <div><span>Maks / snitt på 200</span><b><Roll value={r.maxW} /><small> / {w(r.avgW)}</small></b><small>W</small></div>

@@ -107,7 +107,10 @@ I dag er Asker (Langenga, 200 m) fast i koden (`ASKER` i `track.ts`, `const trac
 - Ikke funnet: noe som kobler tidtakingsfil med Karoo/FIT og regner F200 som energimodell (W′, tapt tid per fase, hopp, bakke), uten konto og med statisk drift. Dette er det som skiller appen ut.
 - Ikke sjekket: WKO5, Golden Cheetah, Notio, andre kraftanalyseverktøy og eventuelle velodrom-apper i Europa (BahnRadsport, UCI-miljøer).
 - [ ] Gjør en grundigere markedsundersøkelse før App Store/beta: funksjonssammenligning, pris, brukergrupper (sprinter, ungdom, klubb, trener), hvem som har tilgang til tidtakingsdata (formater, API).
-- [ ] Risiko: velodromer med eget tidtakingsanlegg gir ulike dataformater. I dag bare VinkSite (CSV/FIT). Kartlegg MyLaps, RACE RESULT, Swiss Timing og deres eksport, og lag importer per format.
+- [x] MyLaps/Sporthive CSV støttes (3.12): kjennes igjen på kolonnene, gir 100 m-passering i hver runde (brukt i posisjon, 100 m-tider, F200 og synk), dato og transponder i fila. VinkSite CSV/FIT virker som før.
+- [ ] Risiko: velodromer med eget tidtakingsanlegg gir ulike dataformater. I dag VinkSite (CSV/FIT) og MyLaps (CSV).
+- [x] VinkSite skrevet ut av alt brukeren ser (3.12): forsiden og feilmeldinger nevner bare Sporthive (MyLaps). Innlesingen av VinkSite beholdes i det stille for lagrede treninger og backup. Eksempeldata byttet til Sporthive-CSV for 29.11.
+- [ ] **F200-funn er følsomme for synken:** 29.11 F200 2 byttet hovedfunn (Krefter → Taktikk) da synken flyttet seg ca 0,6 s (innenfor usikkerheten ±1 s). Farten ved start/mål endret seg 0,7 km/t, og ca 0,08 s flyttet mellom fase 3 og 4. Vurder: regn funnene ved synk ±0,5 s og merk dem som usikre når hovedfunnet skifter, eller vis begge årsaker når tapene er nesten like. Kartlegg MyLaps, RACE RESULT, Swiss Timing og deres eksport, og lag importer per format.
 - [ ] Risiko: A Faster You eller lignende legger til sprintanalyse. Hold forspranget på F200-modellen, tilløp og tapt tid per fase.
 
 ## Lufttetthet per økt (funnet 3.12)
@@ -139,8 +142,8 @@ Frem til beta utvikles modellen fritt mot egne data og sprinter. Før andre får
 Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **måling** (fra filene), **antakelse** (fast tall eller standardverdi), **tilpasset** (regnet ut fra rytterens egne data) eller **avrunding/glatting**. Filer: `ideal.ts` = modell, `analysis.ts` = F200/intervall-rapport, `profile.ts` = CdA/CP, `App.svelte` = innstillinger.
 
 ### Funn å følge opp (uenigheter i koden)
-- [ ] **Lufttetthet to steder:** `PHYS.rho` = 1,18 (`ideal.ts`, F200-modellen) mot `RHO` = 1,2 (`profile.ts`, CdA per runde). Samme fysikk, to verdier (1,7 % forskjell, ca 0,06 s på F200). Samle i én konstant, helst beregnet per økt (temperatur fra Karoo, trykk og fuktighet inntastet).
-- [ ] **Beste kadens:** `CAD_OPT_DEFAULT` = 125 rpm (`ideal.ts`), men `cadOptSet` starter på 115 rpm i `App.svelte`. Appen bruker 115. Gjør kommentarer og standardverdi like.
+- [x] **Lufttetthet to steder** (samlet i `constants.ts` som `RHO` = 1,2 overalt, 3.12; F200-tidene ble uendret fordi CdA tilpasses): `PHYS.rho` = 1,18 (`ideal.ts`, F200-modellen) mot `RHO` = 1,2 (`profile.ts`, CdA per runde). Samme fysikk, to verdier (1,7 % forskjell, ca 0,06 s på F200). Samle i én konstant, helst beregnet per økt (temperatur fra Karoo, trykk og fuktighet inntastet).
+- [x] **Beste kadens** (samlet: `CAD_OPT_DEFAULT` = 115 i `constants.ts`, også standard i Innstillingene): `CAD_OPT_DEFAULT` = 125 rpm (`ideal.ts`), men `cadOptSet` starter på 115 rpm i `App.svelte`. Appen bruker 115. Gjør kommentarer og standardverdi like.
 - [ ] **Hjulomkrets 2095 mm** er for liten (se utvikling over). Påvirker all fart fra kadens.
 - [ ] **Rullemotstand i svingene:** Crr er én verdi for hele banen. Svingene har mer rulletap (helning, skrubb).
 - [ ] **Lagret sammendrag og modellendring:** endres en konstant under, må lagrede sammendrag regnes om (versjonsnummer på modellen).
@@ -152,7 +155,7 @@ Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **målin
 | Crr (rullemotstand) | 0,0025 (`PHYS.crr`, `CRR_DEFAULT`); 0,004 i gamle lagrede sammendrag (`CRR_OLD`) | Modell, CdA, wattbehov | Antakelse, overstyres av tilpasset Crr fra CdA/Crr-test | Tre med høyt trykk 0,0015–0,002 pluss sving. |
 | η (drivlinjetap) | 0,98 (`PHYS.eta`, `ETA`) | Alle effektbalanser | Antakelse | Fastnav, ren kjede. |
 | g | 9,81 m/s² | Rulling, stigning, bakke | Konstant | |
-| Rotasjonsfaktor | 1,03 (`PHYS.rot`; skrevet rett inn i `profile.ts` og `wbal.ts`) | Bevegelsesenergi, akselerasjon | Antakelse | Hjulenes treghet. Ligger som tall flere steder. |
+| Rotasjonsfaktor | 1,03 (`ROT` i `constants.ts`) | Bevegelsesenergi, akselerasjon | Antakelse | Hjulenes treghet. |
 | τf (tidskonstant sprintfall) | 20 s (`PHYS.tauF`) | Sprintkurve når den ikke kan tilpasses | Antakelse, tilpasses normalt fra egne data | `fitSprint` søker 3–120 s i 0,5 s-steg, `fitSprintEnvelope` 5–60 s i 0,25 s-steg. |
 | P_LAG | 0,7 s (`ideal.ts`) | Watt henger etter farten i simuleringen | Antakelse | Ikke målt. |
 
@@ -238,6 +241,6 @@ Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **målin
 - **Glatting av watt:** snitt over 1 s for «full innsats» og beste 5/10 s i 0,25 s-steg. Watt henger 0,5–1 s etter fart, derfor snitt over hele 200m i CdA.
 
 ### Neste steg for lista
-- [ ] Flytt alle konstanter til én fil (`constants.ts`) med kommentar, kilde og «antakelse/måling»-merke, og bruk samme verdi overalt (fjerner ρ, rot og cadOpt-uenigheten).
+- [x] (3.12: `src/lib/constants.ts` med RHO, ETA, G, ROT, CRR_DEFAULT, CRR_OLD, CAD_OPT_DEFAULT, TAU_F_DEFAULT; terskler i vurderingene ligger fortsatt der de brukes) Flytt alle konstanter til én fil (`constants.ts`) med kommentar, kilde og «antakelse/måling»-merke, og bruk samme verdi overalt (fjerner ρ, rot og cadOpt-uenigheten).
 - [ ] Vis «Forutsetninger» i appen: ρ, Crr, η, masse, FTP, W′, cadOpt og hjulomkrets med kilde per økt, så forskjeller mellom økter kan forklares.
 - [ ] Følsomhetstabell per F200: hvor mye tiden endrer seg med ±2 % ρ, ±0,0005 Crr, ±1 kg, ±10 W FTP, ±0,5 s synk.
