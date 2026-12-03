@@ -73,6 +73,8 @@ Dag-etterpå:
 - [ ] CdA/Crr-test testet bare med kunstige runder. Test med en ekte protokoll (f.eks. 8 runder på 35, 45 og 55 km/t).
 - [ ] Dekk og trykk i innstillingene, så testen kan sammenligne oppsett (f.eks. 140 mot 180 psi). Én ting om gangen.
 - [ ] Temperatur i hallen (lufttetthet, i dag fast 1,2), helst lagret per trening.
+- [x] Ingen antakelse om svart strek: med klinge og omkrets satt regnes utviklingen fysisk (klinge/tannhjul × omkrets), rundene brukes bare til å finne tannhjulet. Stillinger og CdA bruker faktisk distanse per runde.
+- [ ] Mål hjulomkretsen med rulletest. Dataene fra 29.11 og 2.12 krever minst ca 2125–2133 mm (med 60T) for at de raskeste rundene skal bli 200 m; 2095 mm er for lite.
 
 ## Tempoløp (bygget 2.12)
 - [x] Gjenkjenner 500 m, 1 km og forfølgelse 2/3/4 km: stående start, startsted (start/mål eller forfølgelsesstreken 90/190 m), distanse og slutt på distansen, intensitet. Kjøres før F200 og intervaller, så rundene ikke blir intervaller.

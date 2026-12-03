@@ -51,7 +51,7 @@ export function buildReport(x: ReportInput): string {
     `- Tidsforskyvning sykkelcomputer mot tidtaking: ${s.offsetS >= 0 ? '+' : ''}${s.offsetS.toFixed(1)} s${s.offsetRange ? ` (sannsynlig ${s.offsetRange[0].toFixed(1)} til ${s.offsetRange[1].toFixed(1)} s)` : ''}. ${s.alignNote}`,
     `- Rytter ${s.riderKg} kg, sykkel ${s.bikeKg} kg (totalt ${(s.riderKg + s.bikeKg).toFixed(1)} kg).${s.gear ? ` Utveksling ${s.gear}.` : ''}`,
     `- Terskelwatt (CP) ${s.ftp ?? 'ukjent'} W (${s.ftpSource}). W′ ${s.wPrimeKj} kJ (${s.wPrimeSource}), Skibas differensialmodell.`,
-    `- Høyde i banen er anslått fra ekstra distanse per runde mot de raske rundene (antatt på svart strek).`,
+    `- Høyde i banen er anslått fra ekstra distanse per runde (kadens × utvikling) mot 200 m.`,
   ].join('\n'));
 
   out.push(`\n## Funnet`);

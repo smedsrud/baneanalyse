@@ -9,12 +9,20 @@ import type { Block, Ride } from './types';
  * - Uten hjulsensor: meter per omdreining fra de raskeste rundene i bolken, ellers nærmeste bolk.
  * - Bolker med samme gir (innen 2,5 %) får felles meter per omdreining: median av de raske rundene i gruppen.
  * Kadens gir da nøyaktig fart (fastnav), uten forsinkelsen og støyen i hjulsensoren.
+ *
+ * Med klinge og målt hjulomkrets (oppsettet) brukes den fysiske utviklingen: klinge/tannhjul × omkrets. Rundene brukes da
+ * bare til å finne hvilket tannhjul som satt på i bolken. Det antar ingenting om linjen i banen: også de raskeste rundene
+ * kjøres ofte over svart (på rød), og distansen per runde blir det du faktisk kjørte.
  */
 export interface BlockGear {
   index: number;
   /** Meter per pedalomdreining. */
   mpr: number;
-  source: 'hjul' | 'runder' | 'nærmeste';
+  source: 'oppsett' | 'hjul' | 'runder' | 'nærmeste';
+  /** Tannhjul bak (fra oppsettet, eller anslått fra rundene). */
+  cog: number | null;
+  /** Oppsettet passer ikke med rundene (de raskeste rundene ble kortere enn svart eller mye lengre). */
+  mismatch: boolean;
   /** Hjulfart / kadens (m per omdreining med hjulsensorens omkrets), hvis målt. */
   wheelRatio: number | null;
   /** Fra de raskeste rundene (200 m / omdreininger), hvis noen. */
@@ -27,7 +35,7 @@ function median(xs: number[]): number | null {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, trackLength: number): BlockGear[] {
+export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, trackLength: number, setup: { chainring: number; circMm: number } | null = null): BlockGear[] {
   const ss = ride.samples;
   const revsBetween = (a: number, b: number) => {
     let r = 0;
@@ -61,7 +69,7 @@ export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, tr
     const g = groups.find((gr) => Math.abs(first[gr[0]]! / m - 1) < 0.025);
     if (g) g.push(i); else groups.push([i]);
   });
-  const out: BlockGear[] = raw.map((r, i) => ({ index: i, mpr: NaN, source: 'nærmeste' as const, ...r }));
+  const out: BlockGear[] = raw.map((r, i) => ({ index: i, mpr: NaN, source: 'nærmeste' as BlockGear['source'], cog: null, mismatch: false, ...r }));
   for (const gr of groups) {
     const laps = gr.map((i) => raw[i].lapMpr).filter((x): x is number => x !== null);
     const mpr = laps.length ? median(laps)! : median(gr.map((i) => first[i]!))!;
@@ -72,6 +80,17 @@ export function calibrateGears(blocks: Block[], ride: Ride, offsetMs: number, tr
     let best: BlockGear | null = null;
     for (const h of out) if (Number.isFinite(h.mpr) && (!best || Math.abs(h.index - g.index) < Math.abs(best.index - g.index))) best = h;
     g.mpr = best?.mpr ?? NaN;
+  }
+  // Fysisk utvikling fra oppsettet. Utviklingen fra rundene antar 200 m på de raskeste rundene, så den er lik eller litt
+  // kortere enn den virkelige (rundene er aldri kortere enn svart). Nærmeste tannhjul gir den virkelige; passer det ikke
+  // (mer enn 1,2 % for lang eller 4,5 % for kort), stemmer ikke klinge eller omkrets, og rundene brukes som før.
+  const dev = setup ? (setup.chainring * setup.circMm) / 1000 : null;
+  for (const g of out) {
+    if (!Number.isFinite(g.mpr)) continue;
+    if (!dev) { g.cog = null; continue; }
+    const cog = Math.round(dev / g.mpr), phys = dev / cog, ratio = g.mpr / phys;
+    g.cog = cog;
+    if (ratio >= 0.955 && ratio <= 1.012) { g.mpr = phys; g.source = 'oppsett'; } else g.mismatch = true;
   }
   return out;
 }

@@ -10,12 +10,14 @@
   import Roll from './Roll.svelte';
   import ExportBar from './ExportBar.svelte';
 
-  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '', full = false, title = '' }: {
+  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '', full = false, title = '', teeth = null }: {
     report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean; potential?: boolean; lane?: { x0: number; x1: number; m: number }[] | null;
     /** Bla til forrige/neste F200 (sveip sidelengs på toppen, eller pilene). pos = «2 av 3». */
     onprev?: (() => void) | null; onnext?: (() => void) | null; pos?: string;
     /** Rapportvisning: alle grafene under hverandre, hver med nedlasting og deling. title = navnet på F200-en. */
     full?: boolean; title?: string;
+    /** Tenner foran/bak, f.eks. «60/15». */
+    teeth?: string | null;
   } = $props();
   const figs: Record<string, HTMLElement> = {};
   // Sveip sidelengs på toppen av siden for å bytte F200
@@ -39,6 +41,9 @@
   const splits = $derived(half ? r.splitsHalf : r.splitsLap);
   const hasW = $derived(splits.some((x) => x.wkj !== null));
   const hasIdeal = $derived(splits.some((x) => x.idealWkj !== null));
+  /** Fasen strekningen hører til (midtpunktet), så overgangene kan vises som en stiplet linje i tabellen. */
+  const phaseOf = (x: { fromM: number; toM: number }) => { const m = (x.fromM + x.toM) / 2; return r.phases.find((p) => m <= Math.max(p.x0, p.x1) && m >= Math.min(p.x0, p.x1)) ?? null; };
+  const splitPhases = $derived(splits.map(phaseOf));
   const maxBar = $derived(Math.max(0.001, ...splits.flatMap((x) => [hasW ? x.wkj ?? 0 : x.kj ?? 0, x.idealWkj ?? 0])));
   const pct = (kj: number | null) => (kj === null || !r.balSize ? '–' : `${Math.round((kj / r.balSize) * 100)} %`);
   /** Meter fra start/mål: minus før start/mål, pluss inne i 200m. */
@@ -144,7 +149,7 @@
       {#if r.scoreTotal !== null}<div class="score"><span>Utførelse</span><b><Roll value={r.scoreTotal} /><small> %</small></b><small>av ideell innsats</small></div>{/if}
       <div><span>Tid 200 m</span><b><Roll value={r.lapTime} digits={3} /></b><small>s{id && id.gainS > 0.02 ? `, ideell innsats ca ${(r.lapTime - id.gainS).toFixed(2)}` : ''}</small></div>
       <div><span>Snittfart</span><b><Roll value={r.kmh} digits={1} /></b><small>km/t</small></div>
-      {#if r.gearInches}<div><span>Utveksling</span><b><Roll value={r.gearInches} digits={1} /><small> in</small></b><small>{r.mpr?.toFixed(2)} m per tråkk</small></div>{/if}
+      {#if r.gearInches}<div><span>Utveksling</span><b><Roll value={r.gearInches} digits={1} /><small> in</small></b><small>{teeth ? `${teeth} · ` : ''}{r.mpr?.toFixed(2).replace('.', ',')} m per tråkk</small></div>{/if}
       <div><span>Maks / snitt på 200</span><b><Roll value={r.maxW} /><small> / {w(r.avgW)}</small></b><small>W</small></div>
       {#if r.balStart !== null}<div><span>W′bal ved start/mål</span><b>{pct(r.balStart)}</b><small>{r.balStart.toFixed(1)} kJ, {pct(r.balFinish)} ved mål</small></div>{/if}
       <div><span>Fartsøkning</span><b>{r.accelMeters === null ? '–' : Math.round(r.accelMeters)}</b><small>m før start/mål{r.accelPlace ? `, ${r.accelPlace}` : ''}</small></div>
@@ -185,8 +190,12 @@
           </tr>
         </thead>
         <tbody>
-          {#each splits as x}
+          {#each splits as x, i}
             {@const mine = hasW ? x.wkj : x.kj}
+            {@const ph = splitPhases[i]}
+            {#if ph && ph !== splitPhases[i - 1]}
+              <tr class="phrow" class:first={i === 0}><td colspan={hasIdeal ? 8 : 7}><span>{ph.label}</span></td></tr>
+            {/if}
             <tr class:fly={x.flying}>
               <td>{span(x)}</td>
               <td class="muted2">{x.where}</td>
@@ -309,4 +318,7 @@
     .play { width: 100%; justify-content: center; }
     .time b { font-size: 38px; }
   }
+  /* Fasene i strekningstabellen: en stiplet linje med fasens navn i liten, svak skrift */
+  .splits tr.phrow td { padding: 3px 0 1px; border-bottom: 0; border-top: 1px dashed var(--grid-strong); font-size: 10.5px; line-height: 1.1; font-weight: 500; letter-spacing: 0.02em; color: var(--text-secondary); text-align: left; }
+  .splits tr.phrow.first td { border-top: 0; }
 </style>

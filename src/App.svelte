@@ -135,10 +135,6 @@
   let menuOpen = $state(false);
   // Lukk menyen når skjermen byttes
   $effect(() => { void screenKey; menuOpen = false; });
-  // Fastnav-utveksling og hjulomkrets (brukes for rå fart når farten kommer fra kadens)
-  let chainring = $state(60);
-  let cog = $state(15);
-  let circMm = $state(2095);
   /** Ekstra meter per runde → høyde i banen, fra 3D-modellen av banen (dosering og bredde). */
   const tg3 = new TrackGeometry(track, defaultParams(track));
   const toHeight = extraToLateral(tg3, lateralToOffset, FENCE);
@@ -160,15 +156,25 @@
   let cadOptSet = $state<number>(saved.cadOpt ?? 115);
   /** Maks puls (bpm), satt av rytteren. Finnes ikke i FIT-fila (der står bare høyeste puls i treningen). */
   let maxHrSet = $state<number | null>(saved.maxHr ?? null);
+  // Fastnav: klinge og hjulomkrets (målt med rulletest). Når du har satt dem, regnes farten fra den fysiske utviklingen.
+  let chainring = $state<number>(saved.chainring ?? 60);
+  let cog = $state(15);
+  let circMm = $state<number>(saved.circMm ?? 2095);
+  /** Har du satt klinge eller omkrets selv? Først da brukes oppsettet (standardverdiene kan være feil med flere prosent). */
+  let gearSet = $state<boolean>(saved.gearSet ?? false);
+  let gearSeen = false;
+  $effect(() => { void chainring; void circMm; if (gearSeen) gearSet = true; gearSeen = true; });
   $effect(() => {
-    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet, maxHr: maxHrSet });
+    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet, maxHr: maxHrSet, chainring, circMm, gearSet });
     try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
   });
   /** Fastnav: utveksling per bolk (kan byttes mellom bolker), og fart fra kadens med den. */
-  const gears = $derived(rawRide && timing && align?.useCadence ? calibrateGears(timing.blocks, rawRide, offsetMs, track.length) : null);
+  const gears = $derived(rawRide && timing && align?.useCadence ? calibrateGears(timing.blocks, rawRide, offsetMs, track.length, gearSet ? { chainring, circMm } : null) : null);
   const ride = $derived(rawRide && timing && gears ? withBlockCadenceSpeed(rawRide, timing.blocks, offsetMs, gears) : rawRide);
   /** Tannhjul anslått fra meter per omdreining, klinge og omkrets. */
   const cogOf = (mpr: number) => (chainring * circMm) / 1000 / mpr;
+  /** Tenner foran/bak i bolken, f.eks. «60/15» (bak fra oppsettet eller anslått fra rundene). */
+  const teethOf = (block: number) => { const g = gears?.[block]; return g && Number.isFinite(g.mpr) ? `${gearSet && g.source === 'oppsett' ? '' : 'ca '}${chainring}/${g.cog ?? Math.round(cogOf(g.mpr))}` : null; };
   /** Tidsforskyvning i telleverket: −60 til +60 s i steg på 0,1 s. */
   const OFFSETS = Array.from({ length: 1201 }, (_, i) => Math.round((i - 600)) / 10);
   /** Avspilleren i fullskjerm: størrelse, retning og stoppene til skuffen. */
@@ -256,7 +262,7 @@
   });
   const efforts = $derived(detection?.segments.filter((s) => ['interval', 'tempo', 'f200', 'sprint'].includes(s.type)) ?? []);
 
-  /** Målt distanse for en runde på svart strek (de raske rundene), i samme enhet som view.lapDist. */
+  /** Distanse for en runde på svart strek, i samme enhet som view.lapDist: 200 m når farten kommer fra kadens (fysisk utvikling, eller kalibrert mot de raskeste rundene), ellers målt fra hjulsensoren. */
   const refDist = $derived(align ? (align.useCadence ? track.length : align.perLap) : null);
   /** Ekstra meter per runde i forhold til svart strek, per bolk. */
   const lapExtraAll = $derived(views.map((v) => (v.lapDist && refDist ? v.lapDist.map((d) => track.length * (d / refDist - 1)) : null)));
@@ -928,7 +934,7 @@
     await loadProfile();
     nav('#/profil');
   }
-  /** Stillingene i treningen som er lastet nå (rolige runder på svart, utenfor F200 og sprinter). */
+  /** Stillingene i treningen som er lastet nå (rolige runder med jevn fart, utenfor F200 og sprinter). */
   const steadyNow = $derived.by(() => {
     if (!detection?.ftp || !rawRide) return [];
     const hard = detection.segments.filter((x) => x.type === 'f200' || x.type === 'sprint');
@@ -953,7 +959,7 @@
   /** Teksten i merket ved CdA og Crr: oppskrift når testen gjenstår, kilde når den er bekreftet. */
   const aeroTip = $derived(crrSrc
     ? `CdA og Crr er bekreftet med test ${crrSrc.day}: Crr ${crrTxt(crrUse)}. Kjør testen på nytt hvis du bytter dekk, trykk eller stilling.`
-    : `Kjør 8 runder på ${testKmh[0]}, ${testKmh[1]} og ${testKmh[2]} km/t i samme stilling, på svart, med 3–5 min pause mellom, for å bekrefte CdA og Crr. Til da brukes standard Crr ${crrTxt(CRR_DEFAULT)}.`);
+    : `Kjør 8 runder på ${testKmh[0]}, ${testKmh[1]} og ${testKmh[2]} km/t i samme stilling, med 3–5 min pause mellom, for å bekrefte CdA og Crr. Til da brukes standard Crr ${crrTxt(CRR_DEFAULT)}.`);
   function markDrag(t: DragTest, yes: boolean) {
     markTT(t.id, yes ? 'yes' : null);
     void storeSummary().then(loadProfile);
@@ -1065,7 +1071,6 @@
   function analyzeFiles(tf: File, rf: File | null) { handleFiles(rf ? [tf, rf] : [tf]); }
   function loadTestData() {
     // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), hjulsensor, puls og lap-trykk
-    chainring = 60; cog = 15; circMm = 2095;
     analyze(async () => {
       const get = (u: string, what: string) => fetch(u).then((r) => { if (!r.ok) throw new Error(`Fant ikke eksempelfil fra ${what}`); return r.arrayBuffer(); });
       const [v, k] = await Promise.all([get('demo/2026-11-29_Asker.fit', 'tidtakingen'), get('demo/2026-11-29_ride.fit', 'sykkelcomputer')]);
@@ -1271,7 +1276,7 @@
           <li><span class="cfgr">{st.from === st.to ? `Runde ${st.from}` : `Runde ${st.from}–${st.to}`}{st.laps < 4 ? ' (kort)' : ''}</span><b>CdA {nb2(st.cda)}</b><span class="cfgs">{Math.round(w50)} W for 50 km/t · {nb2(v300, 1)} km/t på 300 W{st === fastest && list.length > 1 ? ' · raskest' : ''}</span></li>
         {/each}
       </ul>
-      <p class="cfgf">Watt du trenger for å holde 50 km/t, og farten du får på 300 W, med denne CdA-en (jevn fart på svart, {nb2(riderKg + bikeKg, 1)} kg, rullemotstand {crrTxt(crrUse)}{dragHere || profDrag ? ' fra test' : ''}).</p>
+      <p class="cfgf">Watt du trenger for å holde 50 km/t, og farten du får på 300 W, med denne CdA-en (jevn fart, {nb2(riderKg + bikeKg, 1)} kg, rullemotstand {crrTxt(crrUse)}{dragHere || profDrag ? ' fra test' : ''}).</p>
       <button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button>
     </div>
   </aside>
@@ -1455,7 +1460,7 @@
         <p class="gnote">Fra stilling {stanceGs.length} til stilling 1 er luftmotstanden {Math.round((100 * (b.cda - a.cda)) / b.cda)} % lavere. Ved 50 km/t er det ca {Math.round(0.5 * 1.2 * (b.cda - a.cda) * (50 / 3.6) ** 3 / 0.98)} W.</p>
       {/if}
     {:else}
-      <ul class="fcards">{@render pcard('Ingen stillinger ennå', '–', 'none', 'Trenger rolige runder på svart med jevn fart, for eksempel i oppvarmingen.')}</ul>
+      <ul class="fcards">{@render pcard('Ingen stillinger ennå', '–', 'none', 'Trenger rolige runder med jevn fart, for eksempel i oppvarmingen.')}</ul>
     {/if}
     <ul class="fcards">{@render pcard('Rullemotstand (Crr)', crrTxt(crrUse), crrSrc ? 'test' : 'none',
       crrSrc ? `CdA/Crr-test, ${crrSrc.day}. Brukes i stillingene og F200-modellen.` : 'Standard for tre med høyt dekktrykk. Kjør en CdA/Crr-test for ditt eget tall (se under).', crrSrc?.sid ?? null)}</ul>
@@ -1473,8 +1478,8 @@
 
     <h2 class="gh">Slik blir profilen bedre</h2>
     <ul class="ptests">
-      {#if !stanceGs.some((g) => g.items.some((x) => x.from.summary.stanceTest))}<li><b>Stillingstest på banen.</b> 10 runder i hver stilling (for eksempel oppreist, drops og hoods med vannrette underarmer), jevn fart på svart, rundt 35–40 km/t. Appen kjenner igjen stillingene selv.</li>{/if}
-      {#if !crrSrcAny}<li><b>CdA/Crr-test.</b> Tre jevne drag på 6–10 runder i ulik fart, for eksempel 35, 45 og 55 km/t, i samme stilling og på svart, med 3–5 min pause mellom. Da skilles luftmotstand fra rullemotstand. Bytt bare én ting om gangen (stilling, dekk eller trykk).</li>{/if}
+      {#if !stanceGs.some((g) => g.items.some((x) => x.from.summary.stanceTest))}<li><b>Stillingstest på banen.</b> 10 runder i hver stilling (for eksempel oppreist, drops og hoods med vannrette underarmer), jevn fart, rundt 35–40 km/t. Appen kjenner igjen stillingene selv.</li>{/if}
+      {#if !crrSrcAny}<li><b>CdA/Crr-test.</b> Tre jevne drag på 6–10 runder i ulik fart, for eksempel 35, 45 og 55 km/t, i samme stilling, med 3–5 min pause mellom. Da skilles luftmotstand fra rullemotstand. Bytt bare én ting om gangen (stilling, dekk eller trykk).</li>{/if}
       {#if !cpFit || cpFit.kind === 'indoor'}<li><b>CP-test.</b> 3 min og 12 min så hardt du klarer, med god pause imellom. På banen er best; inne fungerer, men merkes som innetrening.</li>{/if}
       {#if !curveTrack[5]}<li><b>Sprint.</b> Et par maksimale spurter på 5–10 s fra fart, på banen.</li>{/if}
       <li>Last opp filene på forsiden som vanlig. Appen finner testene i analysen, og Zwift-filer kjennes igjen på selve fila.</li>
@@ -1544,22 +1549,23 @@
       <div class="sctl"><WeightDial bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} deg={2.5} major={5} labelEvery={10} label="Sykkelens vekt" /></div>
     </div>
     <div class="srow2">
-      <div class="sdesc"><h3>Klinge</h3><p>Brukes til å regne ut tannhjulet bak fra utvekslingen.</p></div>
+      <div class="sdesc"><h3>Klinge</h3><p>Antall tenner foran. Tannhjulet bak finner appen selv i hver bolk.</p></div>
       <div class="sctl"><Wheel bind:value={chainring} min={40} max={77} unit="T" label="Klinge" /></div>
     </div>
     <div class="srow2">
-      <div class="sdesc"><h3>Hjulomkrets</h3><p>Typisk ca 2070 mm (18 mm dekk) til 2136 mm (28 mm dekk).</p></div>
+      <div class="sdesc"><h3>Hjulomkrets</h3><p>Mål den med en rulletest: sett et merke på dekket og gulvet, sitt på sykkelen med vanlig trykk i dekket, og trill nøyaktig én omdreining rett fram. Avstanden mellom merkene er omkretsen. Typisk 2070–2136 mm. 1 % feil gir ca 2 m feil per runde.</p></div>
       <div class="sctl"><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></div>
     </div>
     {#if gears}
       <div class="sgears">
         <h3>Utveksling i treningen</h3>
-        <p class="sfine">Fart regnes fra kadens og meter per tråkk i hver bolk, fra hjulsensoren skalert med rundetidene, eller fra de raskeste rundene.</p>
+        <p class="sfine">{gearSet ? 'Fart regnes fra kadens × klinge/tannhjul × hjulomkrets. Rundetidene brukes bare til å finne tannhjulet i hver bolk, så farten og distansen per runde er det du faktisk kjørte, uansett linje i banen.' : 'Sett klinge og målt hjulomkrets over. Til da regnes utvekslingen fra de raskeste rundene, som om de ble kjørt på svart strek. Ligger du på rød i dem, blir fart og distanse ca 2 % for lave.'}</p>
+        {#if gears.some((g) => g.mismatch)}<p class="swarn">Klinge og omkrets passer ikke med rundene i {gears.filter((g) => g.mismatch).map((g) => `bolk ${g.index + 1}`).join(', ')}: de raskeste rundene ville blitt kortere enn svart strek eller urimelig lange. Sjekk klinge og omkrets. Rundene brukes der i stedet.</p>{/if}
         <table>
           <tbody>
             {#each gears as g}
-              {@const c = cogOf(g.mpr)}
-              <tr><td>Bolk {g.index + 1}</td><td>{chainring}/{Math.round(c)}</td><td>{gearInches(g.mpr).toFixed(1).replace('.', ',')} in</td><td>{g.mpr.toFixed(2).replace('.', ',')} m/tråkk</td><td class="sfine">fra {g.source}</td></tr>
+              {@const c = g.cog ?? Math.round(cogOf(g.mpr))}
+              <tr><td>Bolk {g.index + 1}</td><td>{chainring}/{c}</td><td>{gearInches(g.mpr).toFixed(1).replace('.', ',')} in</td><td>{g.mpr.toFixed(3).replace('.', ',')} m/tråkk</td><td class="sfine">{g.source === 'oppsett' ? 'fra oppsettet' : g.source === 'nærmeste' ? 'fra nærmeste bolk' : `fra ${g.source === 'hjul' ? 'hjulsensoren' : 'de raskeste rundene'}`}</td></tr>
             {/each}
           </tbody>
         </table>
@@ -1735,7 +1741,7 @@
           {#each f200s as r, i (r.segment.id)}
             <section class="rsec" bind:this={rsecs[2 + i]}>
               <div class="rtop"><h2>{segmentLabel(r.segment)}</h2><ExportBar kind="pdf" target={() => [rsecs[2 + i]]} name="{segmentLabel(r.segment)} {day}" /></div>
-              <F200Detail report={r} full title={segmentLabel(r.segment)} potential={r.segment.id === potF200} lane={lanes.get(r.segment.id) ?? null} best={r.segment.id === bestF200} fastest={r.segment.id === fastestF200} />
+              <F200Detail report={r} teeth={teethOf(r.segment.block)} full title={segmentLabel(r.segment)} potential={r.segment.id === potF200} lane={lanes.get(r.segment.id) ?? null} best={r.segment.id === bestF200} fastest={r.segment.id === fastestF200} />
             </section>
           {/each}
           {#if intervals}
@@ -1917,7 +1923,7 @@
         {/if}
       {:else if screen.name === 'f200'}
         {#if curF200}
-          <F200Detail report={curF200} {...pager(curF200.segment.id)} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
+          <F200Detail report={curF200} teeth={teethOf(curF200.segment.block)} {...pager(curF200.segment.id)} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
           <button class="tile next tofull" onclick={() => nav('#/rapport')}>
             <span class="tn">Hele rapporten</span><span class="tc play" aria-hidden="true">≡</span>
             <span class="ts">Alle F200 og intervaller, med nedlasting og deling</span>
@@ -2562,6 +2568,7 @@
   .sdesc h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
   .sdesc p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 46ch; }
   .sdesc .link { margin-top: 6px; font-size: 13px; }
+  .swarn { margin: 6px 0 8px; font-size: 13px; line-height: 1.45; color: var(--status-warn); }
   .sfine { font-size: 12px; color: var(--text-secondary); }
   .sdesc .sfine { margin-top: 4px; }
   .sctl { display: flex; justify-content: center; min-width: 0; }

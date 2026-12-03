@@ -2,7 +2,7 @@
  * Din profil: bygget av alle lagrede treninger.
  * - Kraftkurve (beste watt over 5 s til 20 min), bane og inne hver for seg.
  * - CP og W′ fra kraftkurven (3–20 min).
- * - Sittestillinger: CdA per rolig runde på svart, gruppert der stillingen skifter.
+ * - Sittestillinger: CdA per rolig runde (fart fra faktisk distanse og rundetid), gruppert der stillingen skifter.
  * Hvert tall har en kilde: data (treningen), test (gjenkjent test) eller satt av deg, med dato og fil.
  */
 import type { BlockView } from './model';
@@ -48,7 +48,7 @@ export function fitCp(curve: Record<number, number>, ftpRef: number | null = nul
   return { cp: Math.round(cp), wPrime: Math.round(w) };
 }
 
-/** En rolig runde på svart med jevn fart: CdA fra watt og fart. */
+/** En rolig runde med jevn fart: CdA fra watt og fart. */
 export interface CdaLap { block: number; lap: number; t: number; kmh: number; w: number; cda: number }
 export interface Stance { cda: number; laps: number; kmh: number; w: number; from: number; to: number; block: number }
 
@@ -64,17 +64,22 @@ const CRR_OLD = 0.004;
 /** En jevn runde på svart: fart, snittwatt og effekten som gikk til å endre farten. */
 export interface SteadyLap { block: number; lap: number; t: number; kmh: number; w: number; acc: number }
 
-/** Jevne runder på svart (runden er ca 200 m langs sykkelens distanse), utenfor F200 og andre harde drag. */
+/**
+ * Jevne runder, utenfor F200 og andre harde drag. Farten er distansen du faktisk kjørte (kadens × utvikling) delt på
+ * rundetiden fra tidtakingen, så linjen i banen spiller ingen rolle: også rolige runder kjøres ofte over svart.
+ */
 export function steadyLaps(views: BlockView[], massKg: number, skip: (block: number, lap: number) => boolean, trackLength = 200): SteadyLap[] {
   const out: SteadyLap[] = [];
   for (const v of views) {
     const b = v.block, pw = v.power[0];
     if (!pw || !v.lapDist) continue;
     const lt = b.lapTimes, p = b.passings;
-    const kmh = lt.map((x) => (trackLength / x) * 3.6);
+    // Distanse per runde fra sykkelen; urimelige verdier (hull i dataene) gir ingen runde
+    const dist = lt.map((_, i) => { const d = v.lapDist![i]; return d > trackLength * 0.97 && d < trackLength * 1.25 ? d : NaN; });
+    const kmh = lt.map((x, i) => (dist[i] / x) * 3.6);
     for (let i = 1; i < lt.length - 1; i++) {
       if (b.slowLaps[i] || skip(b.index, i)) continue;
-      if (Math.abs(v.lapDist[i] - trackLength) > trackLength * 0.015) continue; // ikke på svart
+      if (!Number.isFinite(kmh[i - 1] + kmh[i] + kmh[i + 1])) continue;
       const vPrev = kmh[i - 1] / 3.6, vNow = kmh[i] / 3.6, vNext = kmh[i + 1] / 3.6;
       if (Math.abs(vNext - vPrev) / vNow > 0.06) continue; // ikke jevn fart
       let sum = 0, n = 0;
