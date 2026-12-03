@@ -8,6 +8,7 @@
   import Slides, { type Slide } from './Slides.svelte';
   import { send, receive } from '../flip';
   import Roll from './Roll.svelte';
+  import CauseTag from './CauseTag.svelte';
   import ExportBar from './ExportBar.svelte';
 
   let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '', full = false, title = '', teeth = null }: {
@@ -118,6 +119,7 @@
               <b>{ph.label}</b>
               <span class="st"><i aria-hidden="true">{ph.status === 'ok' ? '✓' : ph.status === 'warn' ? '!' : '✕'}</i>{ph.status === 'ok' ? 'Bra' : ph.status === 'warn' ? 'Kan forbedres' : 'Feil'}</span>
             </div>
+            {#if ph.cause && ph.status !== 'ok'}<div class="phcause"><CauseTag cause={ph.cause} /></div>{/if}
             {#if ph.lossS != null}<p class="loss">{ph.lossS < 0.01 ? 'Ingen tid tapt her' : `Tapt her: ${nb(ph.lossS.toFixed(2))} s`}</p>{/if}
             <p>{ph.text}</p>
             <dl>
@@ -321,4 +323,5 @@
   /* Fasene i strekningstabellen: en stiplet linje med fasens navn i liten, svak skrift */
   .splits tr.phrow td { padding: 3px 0 1px; border-bottom: 0; border-top: 1px dashed var(--grid-strong); font-size: 10.5px; line-height: 1.1; font-weight: 500; letter-spacing: 0.02em; color: var(--text-secondary); text-align: left; }
   .splits tr.phrow.first td { border-top: 0; }
+  .phcause { margin-top: 6px; }
 </style>

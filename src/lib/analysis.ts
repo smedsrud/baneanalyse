@@ -81,7 +81,20 @@ export interface Phase {
   short?: string;
   /** Coachens stikkord til nøkkelfunn: målte tall og en mulig årsak med spørsmålstegn. */
   note?: string;
+  /**
+   * Hva tapet skyldes: taktikk (krefter brukt feil sted, eller feil plassering i banen) eller krefter
+   * (ikke brukt nok mot det du antas å ha tilgjengelig). Settes når fasen har noe å rette.
+   */
+  cause?: Cause;
 }
+
+export type Cause = 'sted' | 'plassering' | 'krefter';
+/** Merkelapp for årsaken. */
+export const CAUSE_LABEL: Record<Cause, { kind: 'Taktikk' | 'Krefter'; what: string }> = {
+  sted: { kind: 'Taktikk', what: 'krefter feil sted' },
+  plassering: { kind: 'Taktikk', what: 'plassering i banen' },
+  krefter: { kind: 'Krefter', what: 'for lite brukt' },
+};
 
 export interface Split {
   fromM: number;
@@ -171,6 +184,8 @@ export interface F200Report {
   topCadActual: number | null;
   /** Snittwatt på 200m mot det du har vist du klarer etter like lang tid i full innsats (sprintmodellen), og den kapasiteten. */
   capacityPct: number | null;
+  /** Snittwatt i full innsats før start/mål mot det sprintkurven sier du har tilgjengelig (%). */
+  sprintCapPct?: number | null;
   capacityW: number | null;
   /** Utveksling i bolken: meter per pedalomdreining og gear inches. */
   mpr: number | null;
@@ -518,12 +533,12 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   }
 
   /**
-   * Deler tilløpet og 200m i strekninger, fra første passering (rullestarten er ikke med).
+   * Deler tilløpet og 200m i strekninger, fra rullestarten (samme start som fase 1, Bygge høyde).
    * bounds = grenser i meter før start/mål, synkende. Navnet er delen av banen midt i strekningen.
    */
   function splitsAt(bounds: number[]): Split[] {
     const D = (t: number) => where(t).meters;
-    const tA = Math.max(a0, p[seg.lapFrom]);
+    const tA = a0;
     const cross: { t: number; m: number }[] = [{ t: tA, m: D(tA) }];
     let bi = bounds.findIndex((b) => b < D(tA) - 0.5);
     for (let t = tA + 0.1; t < e200 && bi >= 0 && bi < bounds.length; t += 0.1) {
@@ -775,11 +790,13 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     if (ph1.status !== 'ok') {
       ph1.short = `Du brukte mer kraft enn nødvendig på å komme opp i banen (topp ${Math.round(ph1.maxW ?? 0)} W)`;
       ph1.note = `Topp ${Math.round(ph1.maxW ?? 0)} W opp i banen. Unødvendig hardt?`;
+      ph1.cause = 'sted';
     }
     // 2: sporvalg og holde igjen. Feil her er å gå over terskel; tidstapet kommer fra tapsregnskapet under.
     {
       const w = ph2.wkj ?? 0;
       ph2.status = w > 1 ? 'bad' : w > 0.4 ? 'warn' : 'ok';
+      if (w > 0.4) ph2.cause = 'sted';
       // Rundene som for det meste ligger i fasen (minst halve runden); ellers den runden som overlapper mest
       const lane = o.laneDeck ? (() => {
         const ks: { m: number; f: number }[] = [];
@@ -838,6 +855,18 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         : lateJump ? `Full gass ${f1(ref!.actualJumpS)} s før start/mål, planen ${f1(ref!.jumpS)} s. Hopp fra toppen?`
         : [cadTop, 'Sprinten kunne vært fordelt bedre?'].filter(Boolean).join('. ');
       r.idealPlan = id ? plan(id) : null;
+      // Krefter i sprinten: snittwatt i full innsats før start/mål mot det sprintkurven sier du har (uten kadensfaktor,
+      // så et tungt gir også viser seg som krefter som ikke ble tatt ut)
+      if (ref && ref.actualJumpS >= 1.5) {
+        const tf = s200 - ref.actualJumpS;
+        let cap = 0, n = 0;
+        for (let t = tf; t < s200; t += 0.25) { cap += pCap(ref.rider, t - tf); n++; }
+        const got = mean(pw, tf, s200);
+        r.sprintCapPct = n && got !== null ? (100 * got) / (cap / n) : null;
+      }
+      const under = (r.sprintCapPct ?? 100) < 92;
+      ph3.cause = late || lateJump || long > 1.5 ? 'sted' : under ? 'krefter' : 'sted';
+      if (ph3.cause === 'krefter' && r.sprintCapPct != null) ph3.note = `${ph3.note} ${Math.round(r.sprintCapPct)} % av sprintkreftene.`;
     }
     // 4: holde farten. Sammenlign med full innsats fra start med farten og friskheten du hadde.
     {
@@ -854,6 +883,8 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         : spare ? `Du ga ${Math.round(cap!)} % av det du klarer på 200 m; det var krefter igjen`
         : cap !== null && cap < 99 ? `Du ga ${Math.round(cap)} % av det du klarer på 200 m, nesten alt`
         : 'Du kunne holdt farten bedre gjennom 200 m';
+      // Krefter igjen = for lite brukt; tømt og stort fall = kreftene gikk for tidlig
+      ph4.cause = spare ? 'krefter' : 'sted';
       ph4.text = `${f1(r.entryKmh)} → ${f1(r.exitKmh)} km/t gjennom 200m, snitt ${Math.round(r.avgW ?? 0)} W${capTxt}. `
         + (r.losses?.fromLine != null ? `Med full innsats hele veien fra farten du hadde ved start/mål, var ca ${r.losses.fromLine.toFixed(2)} s mulig. ` : '')
         + (d > 5 ? 'Stort fartsfall: hold deg aero og press helt til mål.' : '');
@@ -877,6 +908,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
           : (ph2.wkj ?? 0) > 0.4 ? `Du brukte mer watt enn nødvendig før spurten (${f1(ph2.wkj)} kJ over terskel mens du bygget fart)`
           : 'Du hadde for lite fart eller høyde inn mot spurten';
         const kmh = ph2.kmhOut !== null && ph2.idealKmhOut !== null ? ` ${f1(ph2.kmhOut)} km/t der, ideell ${f1(ph2.idealKmhOut)}.` : '';
+        ph2.cause = lateStart || (ph2.wkj ?? 0) > 0.4 ? 'sted' : 'plassering';
         ph2.note = lateStart ? `Opptrapping fra ${Math.round(ph3.x0)} m.${kmh} For sent og brått?`
           : (ph2.wkj ?? 0) > 0.4 ? `${f1(ph2.wkj)} kJ over terskel mens du bygget fart. For mye for tidlig?`
           : `Lite fart inn mot spurten.${kmh} For lavt i banen?`;

@@ -10,7 +10,8 @@
   import { lapLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
-  import { f200Report, intervalReport } from './lib/analysis';
+  import { f200Report, intervalReport, type Cause } from './lib/analysis';
+  import CauseTag from './lib/components/CauseTag.svelte';
   import { fly, fade } from 'svelte/transition';
   import { backOut } from 'svelte/easing';
   import { onMount, tick as settle, untrack } from 'svelte';
@@ -467,7 +468,7 @@
   function toRow(r: (typeof ovRows)[number]): MultiRow {
     const aero = r.kind === 'interval' ? intervalAero.get(r.id) : undefined;
     const finding = aero && bestStance ? `${r.finding} Kjørt med CdA ${nb2(aero.cda)}; i din raskeste stilling (${nb2(bestStance.cda)}) ca ${nb2(aero.savedS, 1)} s raskere på samme watt.` : r.finding;
-    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '' };
+    return { id: r.id, kind: r.kind as MultiRow['kind'], type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid: curSid ?? '', cause: r.cause };
   }
   const sessionA = $derived(analyseSession(f200s, intervals));
   const pos = $derived(view?.positionAt(cursor) ?? null);
@@ -1008,7 +1009,7 @@
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), funnene samles på én side. */
   /** Ett intervall inni en serie (rad i det samlede kortet). */
   interface SubRow { id: string; n: number; w: number | null; kmh: number; hr: number | null; note: string; href: string; low: boolean }
-  interface MultiRow { sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
+  interface MultiRow { cause?: Cause; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
   interface MultiSession { sid: string; startMs: number; day: string; ftp: number | null; rows: MultiRow[]; nF200: number; stances: Stance[] }
   let multi = $state<MultiSession[] | null>(null);
   /** Økta som er lastet inn nå (id i lagringen). */
@@ -1361,6 +1362,7 @@
     <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
       <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
+      {#if r.cause}<span class="fccause"><CauseTag cause={r.cause} /></span>{/if}
     </button>
     {#if r.kind === 'tt'}
       {@const yes = (r.sid === curSid || !r.sid) && ttMarks[r.id] === 'yes'}
@@ -2026,6 +2028,7 @@
                 <div class="fbhead">
                   {@render findIcon(focus.kind)}
                   <span class="fbwhere">{segmentLabel(focus.report.segment)}{focus.phaseLabel ? ` · ${focus.phaseLabel}` : ''}</span>
+                  {#if focus.cause}<CauseTag cause={focus.cause} dark />{/if}
                   {#if focus.lossS !== null}<span class="fbcost">−{focus.lossS.toFixed(2).replace('.', ',')} s{#if focus.totalS}<small>av {focus.totalS.toFixed(2).replace('.', ',')} s</small>{/if}</span>{/if}
                   <button class="fbx" onclick={closeFocus} aria-label="Lukk funnet og vis hele avspilleren">×</button>
                 </div>
@@ -2370,7 +2373,8 @@
     box-shadow: 0 8px 26px rgb(0 0 0 / 0.4); cursor: grab; touch-action: none; user-select: none; }
   .fbox::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--stripes); }
   .fbox.dragging { cursor: grabbing; box-shadow: 0 14px 36px rgb(0 0 0 / 0.55); }
-  .fbhead { display: flex; align-items: center; gap: 10px; }
+  .fbhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .fccause { display: block; margin-top: 5px; }
   .fbhead .ficon { color: var(--brand-cream); }
   .fbhead .ficon.good { color: var(--brand-yellow); }
   .fbhead .ficon svg { width: 18px; height: 18px; }

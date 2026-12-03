@@ -1,4 +1,4 @@
-import type { F200Report, Phase } from './analysis';
+import type { Cause, F200Report, Phase } from './analysis';
 
 /** Et nøkkelfunn: en setning om hva som skjedde, hva det kostet, og hvor i bolken det skjedde. */
 export interface Finding {
@@ -19,6 +19,8 @@ export interface Finding {
   at: number;
   /** Utfyllende forklaring (fasens tekst). */
   detail: string;
+  /** Taktikk (feil sted, plassering) eller krefter (for lite brukt). */
+  cause?: Cause;
 }
 
 /** Øyeblikket i fasen funnet handler om. */
@@ -44,7 +46,7 @@ export function keyFindings(reports: F200Report[], bestId: string | null, max = 
       if (l <= 0.04 || !(p.note ?? p.short)) continue;
       losses.push({
         id: `${r.segment.id}:${p.key}`, report: r, kind: 'loss', phase: p.key, phaseLabel: p.label,
-        text: p.note ?? `${p.short}.`, lossS: l, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text,
+        text: p.note ?? `${p.short}.`, lossS: l, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text, cause: p.cause,
       });
     }
   }
@@ -54,7 +56,7 @@ export function keyFindings(reports: F200Report[], bestId: string | null, max = 
   if (out.length < max) {
     for (const r of reports) {
       const p = r.phases.find((x) => x.key === 'height' && x.short);
-      if (p && out.length < max) out.push({ id: `${r.segment.id}:height`, report: r, kind: 'loss', phase: 'height', phaseLabel: p.label, text: p.note ?? `${p.short}.`, lossS: null, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text });
+      if (p && out.length < max) out.push({ id: `${r.segment.id}:height`, report: r, kind: 'loss', phase: 'height', phaseLabel: p.label, text: p.note ?? `${p.short}.`, lossS: null, totalS: totalOf(r), t0: p.t0, t1: p.t1, at: momentOf(p), detail: p.text, cause: p.cause });
     }
   }
   const best = reports.find((r) => r.segment.id === bestId) ?? (reports.length === 1 ? reports[0] : null);

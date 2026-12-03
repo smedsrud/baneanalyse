@@ -1,4 +1,4 @@
-import type { F200Report, IntervalReport } from './analysis';
+import type { Cause, F200Report, IntervalReport } from './analysis';
 import { segmentLabel } from './detect';
 import type { Finding } from './findings';
 
@@ -18,6 +18,8 @@ export interface OvRow {
   finding: string;
   /** Funnet som kan vises på banen (F200). */
   focus: Finding | null;
+  /** Hva det viktigste funnet skyldes: taktikk eller krefter. */
+  cause?: Cause;
   href: string;
 }
 
@@ -37,7 +39,7 @@ export function overviewRows(f200s: F200Report[], intervals: IntervalReport | nu
       potential: has ? `${s2(r.lapTime - tot!)} s` : null,
       gain: tot, gainText: has ? `${s2(tot!)} s` : null,
       finding: top ? (top.note ?? `${top.short}.`) : tot === null ? 'Ingen vurdering (mangler data).' : tot <= 0.04 ? 'Som planen. Riktig utført.' : 'Nær planen.',
-      focus, href: `#/f200/${encodeURIComponent(r.segment.id)}`,
+      focus, href: `#/f200/${encodeURIComponent(r.segment.id)}`, cause: top?.cause,
     });
   }
   for (const x of intervals?.rows ?? []) {
