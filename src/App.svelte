@@ -1545,7 +1545,7 @@
       </label>
     {/if}
     {#if r.focusId}
-      <button class="fcs" onclick={() => inSession(r.sid, () => { const f = findings.find((x) => x.id === r.focusId) ?? f200s.flatMap(reportFindings).find((x) => x.id === r.focusId); if (f) showMe(f); })} aria-label="Vis meg hvor på banen" title="Vis meg hvor">▶</button>
+      <button class="fcs" onclick={() => inSession(r.sid, () => { const f = findings.find((x) => x.id === r.focusId) ?? f200s.flatMap(reportFindings).find((x) => x.id === r.focusId); if (f) showMe(f); })} aria-label="Vis meg hvor på banen" title="Vis meg hvor"><span class="pc"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8.5 5.2v13.6L19 12z" /></svg></span></button>
     {/if}
   </li>
   {/if}
@@ -1790,7 +1790,7 @@
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7" /></svg>
     </button>
     <button class="icon" class:on={screen.name === 'report'} onclick={() => nav('#/rapport')} aria-label="Rapport" title="Hele rapporten, med nedlasting og deling">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg>
     </button>
     <button class="icon" class:on={screen.name === 'settings'} onclick={() => nav('#/innstillinger')} aria-label="Innstillinger" title="Justering og utstyr">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
@@ -1964,12 +1964,12 @@
               <span class="ts">Sett start og slutt selv</span>
             </button>
             <button class="tile whole" style:--i={5} onclick={() => playBlock(0)}>
-              <span class="tn">Hele treningen</span><span class="tc play" aria-hidden="true">▶</span>
+              <span class="tn">Hele treningen</span><span class="tc play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8.5 5.2v13.6L19 12z" /></svg></span>
               <span class="ts">Spill av alle bolker på banen</span>
             </button>
           </div>
           <button class="tile next" style:--i={6} onclick={() => nav('#/rapport')}>
-            <span class="tn">Hele rapporten</span><span class="tc play" aria-hidden="true">≡</span>
+            <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
             <span class="ts">All tekst og alle grafer, med nedlasting og deling</span>
             <span class="go" aria-hidden="true">›</span>
           </button>
@@ -2089,7 +2089,7 @@
         {#if curF200}
           <F200Detail report={curF200} teeth={teethOf(curF200.segment.block)} {...pager(curF200.segment.id)} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
           <button class="tile next tofull" onclick={() => nav('#/rapport')}>
-            <span class="tn">Hele rapporten</span><span class="tc play" aria-hidden="true">≡</span>
+            <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
             <span class="ts">Alle F200 og intervaller, med nedlasting og deling</span>
             <span class="go" aria-hidden="true">›</span>
           </button>
@@ -2445,8 +2445,11 @@
   .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .fcres i { font-style: normal; color: var(--brand-red); }
   .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
-  .fcs { flex: none; width: 44px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); font-size: 13px; color: var(--text-primary); }
-  .fcs:hover { border-color: var(--grid-strong); }
+  .fcs { flex: none; width: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
+  .fcs .pc { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-red); color: #fff; transition: transform 0.15s ease; }
+  .fcs .pc svg { fill: currentColor; margin-left: 2px; }
+  .fcs:hover .pc { transform: scale(1.08); }
+  .fcs:active .pc { transform: scale(0.94); }
   .srcp { flex: none; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .srcp.data { background: color-mix(in srgb, var(--brand-cyan) 22%, transparent); color: var(--text-primary); }
   .srcp.test { background: var(--brand-yellow); color: var(--brand-ink); }
@@ -2594,6 +2597,8 @@
   .tile .tn { font-size: 15px; font-weight: 700; }
   .tile .tc { grid-row: span 2; font-size: 44px; font-weight: 800; font-style: italic; line-height: 1; font-variant-numeric: tabular-nums; }
   .tile .tc.play { font-size: 26px; font-style: normal; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-red); color: #fff; }
+  .tile .tc.play svg { fill: currentColor; margin-left: 3px; }
+  .tile .tc.play.doc svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-left: 0; }
   .tile .ts { font-size: 13px; color: var(--text-secondary); }
   .tile .go { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--text-secondary); }
   @media (prefers-reduced-motion: reduce) { .tile { animation: none; transition: none; } }
