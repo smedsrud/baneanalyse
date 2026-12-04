@@ -25,6 +25,17 @@ Dag-etterpå:
 - Last ned VinkSite-CSV og Karoo-FIT samme dag.
 - Send filene hit, så slår jeg dem sammen til én FIT-fil og laster den inn i appen.
 
+## Kadens- og omkretstest (4.12)
+Mål: finne hvorfor kadensdistansen blir 1,5–4 % kortere enn 200 m per runde, når tenner (60/14), banelengde (UCI, 200 m) og hjulomkrets (2095 mot leverandørens 2096 mm) er sikre. En rytter kan ikke sykle kortere enn svart strek, så underskuddet må komme fra kadensen (Wahoo-pedalene), hjulsensoren eller tidsgrunnlaget.
+Samme gir hele testen, 60/14. Noter dekktrykk, dekktype og temperatur i hallen.
+- [ ] **Rulletest med rytter på sykkelen**, samme trykk som i testen: 3 ganger i hver retning på langsiden (ca 10 omdreininger), snitt. Gjenta etter testen (varme dekk, trykket stiger litt).
+- [ ] **Telling av tråkk:** film 20–30 s i jevn fart (ca 35–40 km/t på svart), tell veivomdreininger for hånd og sammenlign med kadensen i fila. Et andre kadensmål (annen sensor eller veivsensor) hvis det finnes.
+- [ ] **Jevn blokk 8–10 runder** på svart strek, ca 40 km/t, uten spurt. Lap ved 2. passering etter mål. Her sammenlignes kadens og hjulsensor per runde uten antakelser om banelengde.
+- [ ] **Hjulsensoren i Karoo:** noter at den er Wahoo, foran. Karoo har ikke innstilling for hjulstørrelse, så skriv ned hva sensoren er satt til hvis det går an.
+- [ ] **Én runde langsomt** (ca 20 km/t) og én rask (ca 45 km/t): stemmer kadensdistansen bedre ved lav fart enn ved høy (tegn på kadens som henger etter)?
+- [ ] Etterpå: regn kadensfaktor (200 m delt på kadensdistanse) og hjulsensorfaktor per runde. Hvis de to avviker like mye i samme retning, er det noe felles (tid, runde). Hvis bare kadensen avviker, er det sensoren, og appen får en kadensfaktor.
+- [ ] Dekk og trykk som kilde til feil (anslag): lean mot underlaget, ikke mot lodd, er det som teller for omkretsen, og den er liten (ca 0,2 % ved 35 km/t, ca 0,03 % ved 59 km/t i svingen). Dekktrykk ±1 bar og 10 °C gir ca 1–3 mm (0,05–0,15 %). Sentrifugalkraft ved 60 km/t gir under 0,1 mm. Tilsammen under ca 0,3 %, altså ikke nok til å forklare 1,5–4 %. Last (rytter på sykkelen) gir derimot noen mm kortere omkrets enn uten last, derfor rulletest med rytter.
+
 ## Gir-test (egen dag, etter strategidagen)
 - 14T og 15T, ev. 13T. Samme strategi (velg beste fra strategidagen).
 - To maks-innsatser per gir, for å måle optimal kadens i stedet for å anta 125 rpm.
@@ -77,7 +88,7 @@ Dag-etterpå:
 - [ ] Dekk og trykk i innstillingene, så testen kan sammenligne oppsett (f.eks. 140 mot 180 psi). Én ting om gangen.
 - [ ] Temperatur i hallen (lufttetthet, i dag fast 1,2), helst lagret per trening.
 - [x] Ingen antakelse om svart strek: med klinge og omkrets satt regnes utviklingen fysisk (klinge/tannhjul × omkrets), rundene brukes bare til å finne tannhjulet. Stillinger og CdA bruker faktisk distanse per runde.
-- [ ] Mål hjulomkretsen med rulletest. Dataene fra 29.11 og 2.12 krever minst ca 2125–2133 mm (med 60T) for at de raskeste rundene skal bli 200 m; 2095 mm er for lite.
+- [ ] Mål hjulomkretsen med rulletest (se «Kadens- og omkretstest»). Leverandøren oppgir 2096 mm og egen måling er 2095 mm, så omkretsen regnes som riktig. Antall tenner og banelengde (UCI, 200 m) er sikre. Dataene fra 29.11 og 2.12 gir likevel kadensdistanse under 200 m per runde, så feilen ligger i kadensen eller tidsgrunnlaget, ikke i hjuldiameteren (se funnet om Wahoo-pedalene).
 
 ## Tempoløp (bygget 2.12)
 - [x] Gjenkjenner 500 m, 1 km og forfølgelse 2/3/4 km: stående start, startsted (start/mål eller forfølgelsesstreken 90/190 m), distanse og slutt på distansen, intensitet. Kjøres før F200 og intervaller, så rundene ikke blir intervaller.
@@ -151,7 +162,7 @@ Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **målin
 ### Funn å følge opp (uenigheter i koden)
 - [x] **Lufttetthet to steder** (samlet i `constants.ts` som `RHO` = 1,2 overalt, 3.12; F200-tidene ble uendret fordi CdA tilpasses): `PHYS.rho` = 1,18 (`ideal.ts`, F200-modellen) mot `RHO` = 1,2 (`profile.ts`, CdA per runde). Samme fysikk, to verdier (1,7 % forskjell, ca 0,06 s på F200). Samle i én konstant, helst beregnet per økt (temperatur fra Karoo, trykk og fuktighet inntastet).
 - [x] **Beste kadens** (samlet: `CAD_OPT_DEFAULT` = 115 i `constants.ts`, også standard i Innstillingene): `CAD_OPT_DEFAULT` = 125 rpm (`ideal.ts`), men `cadOptSet` starter på 115 rpm i `App.svelte`. Appen bruker 115. Gjør kommentarer og standardverdi like.
-- [ ] **Hjulomkrets 2095 mm** er for liten (se utvikling over). Påvirker all fart fra kadens.
+- [ ] **Hjulomkrets 2095 mm** stemmer med leverandørens 2096 mm. Underskuddet i kadensdistansen (runder < 200 m) skyldes noe annet, trolig kadensen (se «Kadens- og omkretstest»). Påvirker all fart fra kadens.
 - [ ] **Rullemotstand i svingene:** Crr er én verdi for hele banen. Svingene har mer rulletap (helning, skrubb).
 - [ ] **Lagret sammendrag og modellendring:** endres en konstant under, må lagrede sammendrag regnes om (versjonsnummer på modellen).
 
@@ -175,7 +186,7 @@ Kartlagt fra koden. Kolonner: hva det er, hvor det brukes, og om det er **målin
 | Toppwatt Pmax | Høyeste watt i økta, eller tilpasset kurve | Sprintkurve, «full innsats»-grense | Måling, tilpasset | 1 s målefeil og enkelttopper slår rett inn. |
 | Full innsats-grense (`fullW`) | CP + 0,5 × (Pmax − CP) | Hvilke sekunder som teller som full innsats (`fatigueWeight`, kvadratisk mellom CP og fullW) | Antakelse | Valgt, ikke validert. |
 | Beste kadens (`cadOpt`) | 115 rpm i appen (125 i `ideal.ts`) | Kadensfaktor x·(2−x) på sprintwatt | Antakelse | Kan ikke bestemmes uten maksinnsats godt under og over toppen. Kadensfaktor har bunn 0,15. |
-| Klinge, tannhjul, hjulomkrets | 60, 15, 2095 mm | Fart fra kadens (meter per omdreining) | Satt av deg, men 2095 er trolig for lite | Rulletest mangler. Utvikling brukes bare når du har satt den selv (`gearSet`). |
+| Klinge, tannhjul, hjulomkrets | 60, 15, 2095 mm | Fart fra kadens (meter per omdreining) | Satt av deg (2095 mot leverandørens 2096) | Rulletest mangler. Utvikling brukes bare når du har satt den selv (`gearSet`). |
 | Maks puls | 190 (hjul), ellers ikke brukt i regning | Visning | Satt av deg | |
 | Tidsforskyvning (offset) | −60…+60 s i 0,1 s | Synk av Karoo mot tidtaking | Tilpasset (runde-trykk, kadens-match) | Feil her flytter watt mot fart og gir feil CdA (1 s ≈ ±0,02 CdA). |
 
