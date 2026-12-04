@@ -19,6 +19,9 @@
   import Logo from './lib/components/Logo.svelte';
   import Roll from './lib/components/Roll.svelte';
   import GearCell from './lib/components/GearCell.svelte';
+  import GpsDownload from './lib/components/GpsDownload.svelte';
+  import { gpsPrefs } from './lib/gpsprefs.svelte';
+  import { buildGpsFit, type GpsWindow } from './lib/gpsfit';
   import Wheel from './lib/components/Wheel.svelte';
   import { send, receive } from './lib/flip';
   import WeightDial from './lib/components/WeightDial.svelte';
@@ -1346,6 +1349,54 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     reportNote = `Lagret ${name}`;
   }
+
+  // ---- FIT med GPS, til opplasting (Strava) ----
+  /** Et stykke av en bolk, fra t0 til t1 (s relativt til første passering), med lap-grenser fra passeringene. */
+  function winOf(b: number, t0: number, t1: number): GpsWindow {
+    const bl = timing!.blocks[b], base = bl.startMs + offsetMs;
+    return { block: b, startMs: base + t0 * 1000, endMs: base + t1 * 1000, lapEdges: bl.passings.filter((x) => x >= t0 - 1e-6 && x <= t1 + 1e-6).map((x) => base + x * 1000) };
+  }
+  /** Hele bolken: fra første start/mål-passering til siste mål (eller siste 100 m hvis den kommer etter). */
+  function blockWin(b: number): GpsWindow {
+    const bl = timing!.blocks[b], p = bl.passings;
+    let end = p[p.length - 1];
+    for (const m of bl.mids ?? []) if (m !== null && m > end) end = m;
+    return winOf(b, p[0], end);
+  }
+  /** Et segment: fra start/mål ved første runde til mål ved siste runde. */
+  function segWin(sg: Segment): GpsWindow {
+    const p = timing!.blocks[sg.block].passings;
+    return winOf(sg.block, p[sg.lapFrom], p[Math.min(sg.lapTo + 1, p.length - 1)]);
+  }
+  const canGps = $derived(!!timing && !!ride && ride.speedSource !== 'none' && (ride.samples?.length ?? 0) > 1);
+  async function saveGps(wins: GpsWindow[], label: string) {
+    if (!timing || !ride) return;
+    const r0 = ride.samples[0].ms, r1 = ride.samples[ride.samples.length - 1].ms;
+    const ok = wins.filter((w) => w.startMs >= r0 - 1500 && w.endMs <= r1 + 1500 && w.endMs - w.startMs > 3000);
+    if (!ok.length) { reportNote = 'Fant ingen data fra sykkelcomputeren for dette.'; return; }
+    const res = buildGpsFit({
+      ride, views, track, windows: ok, followLine: gpsPrefs.follow,
+      blockStartMs: (b) => timing!.blocks[b].startMs + offsetMs,
+      lapOffset: (b, lap) => deckAll[b]?.[lap - 1] ?? null,
+    });
+    const day = timing.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Oslo' }) : 'okt';
+    const { deliver, fileName } = await import('./lib/exporter');
+    const name = `${fileName(`${day} ${label}`)}.fit`;
+    reportNote = '';
+    const out = await deliver(new Blob([res.bytes as BlobPart], { type: 'application/octet-stream' }), name, false);
+    if (out !== 'cancelled') reportNote = `Lagret ${name} (${(res.distance / 1000).toFixed(1).replace('.', ',')} km, ${res.records} punkter${ok.length < wins.length ? `, ${wins.length - ok.length} uten sykkeldata hoppet over` : ''})`;
+  }
+  function dlDay() {
+    if (!timing) return;
+    const bw = timing.blocks.map((_, i) => blockWin(i)).sort((a, b) => a.startMs - b.startMs);
+    const wins: GpsWindow[] = [];
+    bw.forEach((w, i) => {
+      if (!gpsPrefs.cut && i > 0 && w.startMs - bw[i - 1].endMs <= 20 * 60000) wins.push({ block: null, startMs: bw[i - 1].endMs, endMs: w.startMs });
+      wins.push(w);
+    });
+    void saveGps(wins, 'hele-dagen');
+  }
+  function dlSegs(segs: Segment[], label: string) { void saveGps(segs.map(segWin), label); }
   const scrub = () => (playing = false);
   const sign = (ms: number) => `${ms >= 0 ? '+' : '−'}${Math.abs(ms / 1000).toFixed(1)}`;
   const w = (x: number | null | undefined) => (x == null ? '–' : Math.round(x).toString());
@@ -1968,6 +2019,7 @@
               <span class="ts">Spill av alle bolker på banen</span>
             </button>
           </div>
+          {#if canGps}<GpsDownload label="Last ned dagen" sub="FIT med GPS, klar for Strava" showCut onclick={dlDay} />{/if}
           <button class="tile next" style:--i={6} onclick={() => nav('#/rapport')}>
             <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
             <span class="ts">All tekst og alle grafer, med nedlasting og deling</span>
@@ -1981,6 +2033,7 @@
         {#if screen.cat === 'f200'}
         {#if f200s.length}
           <section class="group">
+            {#if canGps}<GpsDownload label="Last ned alle F200" sub="Én FIT-fil, hver F200 fra start til mål" onclick={() => dlSegs(f200s.map((r) => r.segment), 'F200')} />{/if}
                         <div class="cards">
               {#each f200s as r (r.segment.id)}
                 <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
@@ -2026,6 +2079,7 @@
         {:else if screen.cat === 'intervaller'}
         {#if intervals}
           <section class="group">
+            {#if canGps}<GpsDownload label="Last ned alle intervaller" sub="Én FIT-fil, hvert drag fra start til mål" onclick={() => dlSegs(intervals!.rows.map((x) => x.segment), 'intervaller')} />{/if}
                         <div class="cards">
               {#each intervals.rows as x (x.segment.id)}
                 <button class="card interval" onclick={() => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`)}>
@@ -2088,6 +2142,7 @@
       {:else if screen.name === 'f200'}
         {#if curF200}
           <F200Detail report={curF200} teeth={teethOf(curF200.segment.block)} {...pager(curF200.segment.id)} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
+          {#if canGps}<GpsDownload label="Last ned denne F200" sub="FIT med GPS, fra start til mål" onclick={() => dlSegs([curF200.segment], segmentLabel(curF200.segment))} />{/if}
           <button class="tile next tofull" onclick={() => nav('#/rapport')}>
             <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
             <span class="ts">Alle F200 og intervaller, med nedlasting og deling</span>
@@ -2144,6 +2199,7 @@
             <div class="time"><b>{fmtTime(x.duration)}</b></div>
             <button class="btn-primary playbtn" onclick={() => play(x.segment)}><span aria-hidden="true">▶</span> Spill av på banen</button>
           </div>
+          {#if canGps}<GpsDownload label="Last ned dette draget" sub="FIT med GPS, fra start til mål" onclick={() => dlSegs([x.segment], segmentLabel(x.segment))} />{/if}
           <div class="kpis">
             {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W</small></div>{/if}
             <div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>
