@@ -1994,12 +1994,14 @@
                 <summary>Sammenlign F200</summary>
                 <div class="tw">
                   <table>
-                    <thead><tr><th>F200</th><th>Tid</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
+                    <thead><tr><th>F200</th><th>Tid</th><th title="Tenner foran/bak">Gir (T/T)</th><th title="Gear inches: meter per tråkk / π / 0,0254">Gear inches</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
                     <tbody>
                       {#each f200s as r (r.segment.id)}
                         <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
                           <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}{r.segment.id === potF200 ? ' (mest potensial)' : ''}</td>
                           <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
+                          <td>{teethOf(r.segment.block) ?? '–'}</td>
+                          <td>{r.gearInches ? `${r.gearInches.toFixed(1).replace('.', ',')} in` : '–'}</td>
                           <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
                           <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
                           <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
