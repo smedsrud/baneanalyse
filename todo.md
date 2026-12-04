@@ -36,6 +36,16 @@ Samme gir hele testen, 60/14. Noter dekktrykk, dekktype og temperatur i hallen.
 - [ ] Etterpå: regn kadensfaktor (200 m delt på kadensdistanse) og hjulsensorfaktor per runde. Hvis de to avviker like mye i samme retning, er det noe felles (tid, runde). Hvis bare kadensen avviker, er det sensoren, og appen får en kadensfaktor.
 - [ ] Dekk og trykk som kilde til feil (anslag): lean mot underlaget, ikke mot lodd, er det som teller for omkretsen, og den er liten (ca 0,2 % ved 35 km/t, ca 0,03 % ved 59 km/t i svingen). Dekktrykk ±1 bar og 10 °C gir ca 1–3 mm (0,05–0,15 %). Sentrifugalkraft ved 60 km/t gir under 0,1 mm. Tilsammen under ca 0,3 %, altså ikke nok til å forklare 1,5–4 %. Last (rytter på sykkelen) gir derimot noen mm kortere omkrets enn uten last, derfor rulletest med rytter.
 
+## Synk-test med pursuit-linje (5.12)
+Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) og mot Sporthive, og kalibrere hjulføler og kadensfaktor med kjente posisjoner. Kun svart strek, tom bane eller stå på côte d'azur ved linjen.
+- [ ] **Plan:** sykle ut, noter dekktrykk og hvilket merke veivene står i, sykle over start og trykk lap, sykle til pursuit-linjen og stopp med forhjulet på linjen, trykk lap stillestående, start igjen med full kraft, ta en runde og sykle av.
+- [ ] Stopp helst på **190-linjen** (10 m før start/mål): da gir transponderen et ekte tidspunkt 10 m etter standing start. 90-linjen gir 110 m til mållinjen og er fint som nummer to.
+- [ ] Stå stille minst 10 s før start og hold samme veivstilling (f.eks. høyre veiv på 3) ved hvert stopp.
+- [ ] **Kalibrering av hjulføler og kadensfaktor:** stopp på 190, sykle rolig på svart til 90, stopp, og tilbake til 190. Antall omdreininger er et heltall med lik veivstilling (100 m ≈ 11,15 omdr.). To–tre slike runder gir kadensfaktoren, og distanse mot 100,00 m gir hjulstørrelsen i Karoo.
+- [ ] Noter selv: dekktrykk, veivstilling, vekt på rytter og sykkel, Karoo-innstilling for hjulstørrelse.
+- [ ] Bruk lap-trykkene som tidsanker, og se etter hvor watt, fart, kadens og distanse endrer seg ved stopp og start (lagen).
+- [ ] Appen: marker «stopp/start» automatisk i fila og vis lagen per strøm (sammen med visualiseringen av rull-testen).
+
 ## Gir-test (egen dag, etter strategidagen)
 - 14T og 15T, ev. 13T. Samme strategi (velg beste fra strategidagen).
 - To maks-innsatser per gir, for å måle optimal kadens i stedet for å anta 125 rpm.
