@@ -18,6 +18,7 @@
   import { onMount, tick as settle, untrack } from 'svelte';
   import Logo from './lib/components/Logo.svelte';
   import Roll from './lib/components/Roll.svelte';
+  import GearCell from './lib/components/GearCell.svelte';
   import Wheel from './lib/components/Wheel.svelte';
   import { send, receive } from './lib/flip';
   import WeightDial from './lib/components/WeightDial.svelte';
@@ -178,6 +179,8 @@
   const cogOf = (mpr: number) => (chainring * circMm) / 1000 / mpr;
   /** Tenner foran/bak i bolken, f.eks. «60/15» (bak fra oppsettet eller anslått fra rundene). */
   const teethOf = (block: number) => { const g = gears?.[block]; return g && Number.isFinite(g.mpr) ? `${gearSet && g.source === 'oppsett' ? '' : 'ca '}${chainring}/${g.cog ?? Math.round(cogOf(g.mpr))}` : null; };
+  /** Tenner og meter per tråkk i bolken, til gear inches-popupen (fysisk rollout bare når omkretsen er kjent). */
+  const gearOf = (block: number) => { const g = gears?.[block]; if (!g || !Number.isFinite(g.mpr)) return null; const rear = g.cog ?? Math.round(cogOf(g.mpr)); return { front: chainring, rear, mpr: g.mpr, phys: circMm > 0 ? (chainring / rear) * circMm / 1000 : null, estimated: !(gearSet && g.source === 'oppsett') }; };
   /** Tidsforskyvning i telleverket: −60 til +60 s i steg på 0,1 s. */
   const OFFSETS = Array.from({ length: 1201 }, (_, i) => Math.round((i - 600)) / 10);
   /** Avspilleren i fullskjerm: størrelse, retning og stoppene til skuffen. */
@@ -2001,7 +2004,7 @@
                           <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}{r.segment.id === potF200 ? ' (mest potensial)' : ''}</td>
                           <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
                           <td>{teethOf(r.segment.block) ?? '–'}</td>
-                          <td>{r.gearInches ? `${r.gearInches.toFixed(1).replace('.', ',')} in` : '–'}</td>
+                          <td>{#if r.gearInches && gearOf(r.segment.block)}{@const gi = gearOf(r.segment.block)!}<GearCell front={gi.front} rear={gi.rear} mpr={r.mpr ?? gi.mpr} phys={gi.phys} estimated={gi.estimated} />{:else if r.gearInches}{r.gearInches.toFixed(1).replace('.', ',')} in{:else}–{/if}</td>
                           <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
                           <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
                           <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
