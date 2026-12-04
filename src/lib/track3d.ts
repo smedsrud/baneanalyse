@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type TrackConfig, radius, pillPoint } from './track';
+import { ASKER_BANK_DEG, ASKER_WIDTH_M } from './asker-profile';
 
 /**
  * 3D-modell av banen. Bygger på samme pille som 2D (svart strek på 200 m),
@@ -17,6 +18,9 @@ export interface Track3DParams {
   /** Blå strek, m langs dekket fra svart strek. */
   blueStraight: number;
   blueBend: number;
+  /** Tabell fra 3D-modellen (verdi midt i hver meter langs svart strek). Overstyrer sin²-vektingen for dosering og bredde. */
+  bankTable?: number[]; // grader
+  widthTable?: number[]; // m
 }
 
 export function defaultParams(c: TrackConfig): Track3DParams {
@@ -31,7 +35,16 @@ export function defaultParams(c: TrackConfig): Track3DParams {
     // Målt: svart til blå 2,35 m (midt til midt) langs dekket, lik hele veien rundt.
     blueStraight: 2.35,
     blueBend: 2.35,
+    bankTable: ASKER_BANK_DEG,
+    widthTable: ASKER_WIDTH_M,
   };
+}
+
+/** Lineær interpolasjon i en tabell med verdi midt i hver meter, syklisk. */
+function tableAt(t: number[], d: number, L: number): number {
+  const n = t.length, x = ((((d % L) + L) % L) / L) * n - 0.5;
+  const i = Math.floor(x), f = x - i;
+  return t[((i % n) + n) % n] * (1 - f) + t[(((i + 1) % n) + n) % n] * f;
 }
 
 const DEG = Math.PI / 180;
@@ -58,10 +71,12 @@ export class TrackGeometry {
     return f === null ? 0 : Math.sin(Math.PI * f) ** 2;
   }
   bank(d: number): number {
+    if (this.p.bankTable) return tableAt(this.p.bankTable, d, this.c.length) * DEG;
     const w = this.bendWeight(d);
     return (this.p.bankStraight + (this.p.bankBend - this.p.bankStraight) * w) * DEG;
   }
   width(d: number): number {
+    if (this.p.widthTable) return tableAt(this.p.widthTable, d, this.c.length);
     const w = this.bendWeight(d);
     return this.p.widthStraight + (this.p.widthBend - this.p.widthStraight) * w;
   }

@@ -31,10 +31,11 @@ export function trackFromPursuit(length: number, straight: number, pursuitHome: 
  */
 export const ASKER: TrackConfig = {
   length: 200,
-  // Målt på banen (des. 2026): pursuit-linjene nøyaktig på 190 og 90 m (midt på langsidene), sving 1 starter ca 9 m etter
-  // start/mål. Det gir langsider på 38 m (svingene 62 m, radius ca 19,7 m langs svart) og sving 4 slutt på 171 m (målt ca 172–173).
-  straight: 38,
-  finishAt: 38 - 9,
+  // Planform fra 3D-modellen (OBJ, des. 2026): sirkelradius 20,05 m og langsider på 37 m (2·37 + 2π·20,05 = 200).
+  // Pursuit-linjene på 190 og 90 m ligger midt på langsidene, 10 m før start/mål og 18,5 m fra slutten av sving 4,
+  // så start/mål ligger 28,5 m etter slutten av sving 4 (Martin anslo 27 m, tidligere målt ca 29).
+  straight: 37,
+  finishAt: 37 / 2 + 10,
   pursuit: [190, 90],
   bankingBend: 46.7,
 }
