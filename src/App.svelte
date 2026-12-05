@@ -1164,7 +1164,12 @@
       if (st) { curSid = sid; await openStored(st.timing, st.ride, { go: false }); }
     } finally { restoring = false; }
   }
-  refreshSessions().then(restoreOnStart);
+  refreshSessions().then(async () => {
+    // Treninger som ble lastet opp hver for seg (bane og sykkel): slå dem sammen og analyser på nytt i workeren
+    const merged = await mergeOrphans().catch(() => [] as StoredSession[]);
+    if (merged.length) void analyzeMany(merged);
+    await restoreOnStart();
+  });
   /** Filer fra opplasting: sorter etter dato, lagre hver økt, og åpne den hvis det er én. */
   /** Hvor hver trening var (bane, ute med by og land, inne), per trening. */
   let whereMap = $state<Record<string, Where>>(loadWhere());
@@ -1321,6 +1326,28 @@
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
   }
+  /**
+   * Slå sammen treninger som hører sammen men ble lastet opp hver for seg: en banetrening uten sykkeldata og en
+   * trening uten bane (sykkeldata alene) fra samme dag, med start innen 4 timer. Den nærmeste i tid kobles på
+   * banetreningen, og treningen uten bane fjernes. Innetrening (Zwift, rulle) kobles aldri på banen.
+   */
+  async function mergeOrphans(): Promise<StoredSession[]> {
+    const all = await allSessions();
+    const tracks = all.filter((x) => x.timing.name !== NO_TRACK && !x.ride);
+    const loose = all.filter((x) => x.timing.name === NO_TRACK && x.ride && whereMap[x.id]?.kind !== 'indoor');
+    const merged: StoredSession[] = [];
+    for (const t of tracks.sort((a, b) => a.startMs - b.startMs)) {
+      const c = loose.filter((x) => localDate(x.startMs) === localDate(t.startMs) && Math.abs(x.startMs - t.startMs) < 4 * 3600e3)
+        .sort((a, b) => Math.abs(a.startMs - t.startMs) - Math.abs(b.startMs - t.startMs))[0];
+      if (!c || !c.ride) continue;
+      const rec = await addRide(t, c.ride);
+      await deleteSession(c.id);
+      loose.splice(loose.indexOf(c), 1);
+      merged.push(rec);
+    }
+    if (merged.length) await refreshSessions();
+    return merged;
+  }
   let pumping = false;
   async function pump() {
     if (pumping) return;
@@ -1349,8 +1376,15 @@
             void refreshSessions();
           }
           if (res.recs.length) void loadProfile();
-          it.status = res.recs.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
-          it.msg = res.notes.join(' ');
+          // Hører noe sammen med det som allerede er lagret (lastet opp hver for seg)? Koble og analyser på nytt
+          const merged = await mergeOrphans();
+          for (const rec of merged) {
+            const r = await analyseInWorker(rec);
+            if (r.ok) { await setSummary(rec.id, r.summary as SessionSummary); resolveWhere(rec.id, rec.timing.name, null); }
+            it.sids.push(rec.id);
+          }
+          it.status = res.recs.length || merged.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
+          it.msg = [merged.length ? `Koblet sammen med ${merged.length === 1 ? 'sykkeldata' : 'sykkeldata og banedata'} lastet opp tidligere.` : '', ...res.notes.filter((n) => !(merged.length && /ingen sykkelcomputer-fil/.test(n)))].filter(Boolean).join(' ');
           qData.delete(it.key);
         } catch (e) { it.status = 'feil'; it.msg = String(e instanceof Error ? e.message : e); }
         await refreshSessions();
