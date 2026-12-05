@@ -5,7 +5,7 @@
   import ScoreSpider from './ScoreSpider.svelte';
   import KjMap from './KjMap.svelte';
   import WattMap from './WattMap.svelte';
-  import Slides, { type Slide } from './Slides.svelte';
+  import type { Slide } from './Slides.svelte';
   import { send, receive } from '../flip';
   import Roll from './Roll.svelte';
   import CauseTag from './CauseTag.svelte';
@@ -56,7 +56,7 @@
 
   const slides = $derived.by((): Slide[] => {
     const out: Slide[] = [];
-    if (r.headline.length) out.push({ key: 'kj', label: 'Energi (kJ)', body: kjSlide }, { key: 'watt', label: 'Watt', body: wattSlide });
+    if (r.headline.length) out.push({ key: 'watt', label: 'Watt', body: wattSlide }, { key: 'kj', label: 'Energi (kJ)', body: kjSlide });
     if (r.scores.length) out.push({ key: 'spider', label: 'Spider', body: spiderSlide });
     return out;
   });
@@ -95,7 +95,14 @@
         </figure>
       {/each}
     </div>
-  {:else if slides.length}<div class="vis"><Slides {slides} /></div>{/if}
+  {:else if slides.length}
+    <!-- Grafene i full bredde under hverandre, i samme stil som dagsgrafen -->
+    <div class="gstack">
+      {#each slides as sl (sl.key)}
+        <section class="gfig" class:spider={sl.key === 'spider'} aria-label={sl.label}>{@render sl.body()}</section>
+      {/each}
+    </div>
+  {/if}
 
   {#if r.missing.length}
     <div class="missing" role="status">
@@ -230,6 +237,9 @@
 </div>
 
 <style>
+  .gstack { display: flex; flex-direction: column; gap: 22px; margin: 14px 0 8px; }
+  .gfig { min-width: 0; }
+  .gfig.spider { max-width: 520px; }
   .f200 { display: flex; flex-direction: column; gap: 14px; }
   .hero { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
   .time { display: flex; align-items: baseline; gap: 4px; }

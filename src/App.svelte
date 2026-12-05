@@ -23,7 +23,6 @@
   import { send, receive } from './lib/flip';
   import WeightDial from './lib/components/WeightDial.svelte';
   import Drawer from './lib/components/Drawer.svelte';
-  import Trim from './lib/components/Trim.svelte';
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
   import { readFiles, pair } from './lib/group';
@@ -51,6 +50,9 @@
   import ExportBar from './lib/components/ExportBar.svelte';
   import LapTable from './lib/components/LapTable.svelte';
   import TrackPlay from './lib/components/TrackPlay.svelte';
+  import SegmentDialog, { type DaySel } from './lib/components/SegmentDialog.svelte';
+  import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
+  import { rememberName } from './lib/segnames';
   import DayChart, { type DayBlock, type DayLine, type DaySeg } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
@@ -80,7 +82,7 @@
   type Route =
     | { name: 'home' } | { name: 'insight' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
     | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
-    | { name: 'mark'; id: string } | { name: 'edit'; id: string | null };
+    | { name: 'mark'; id: string };
   function parseHash(h: string): Route {
     const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     if (p[0] === 'funnet') return { name: 'found' };
@@ -92,7 +94,7 @@
     if (p[0] === 'f200' && p[1]) return { name: 'f200', id: p[1] };
     if (p[0] === 'f200' || p[0] === 'intervaller' || p[0] === 'annet' || p[0] === 'egne') return { name: 'cat', cat: p[0] };
     if (p[0] === 'merket' && p[1]) return { name: 'mark', id: p[1] };
-    if (p[0] === 'merk') return { name: 'edit', id: p[1] || null };
+    if (p[0] === 'merk') return p[1] ? { name: 'mark', id: p[1] } : { name: 'found' };
     if (p[0] === 'intervall' && p[1]) return { name: 'interval', id: p[1] };
     if (p[0] === 'tempo' && p[1]) return { name: 'tt', id: p[1] };
     if (p[0] === 'spill') return { name: 'play', block: Number(p[1]) || 0 };
@@ -141,8 +143,7 @@
     : screen.name === 'f200' ? '#/f200'
     : screen.name === 'interval' ? '#/intervaller'
     : screen.name === 'tt' ? '#/funnet'
-    : screen.name === 'mark' ? '#/egne'
-    : screen.name === 'edit' ? (screen.id ? `#/merket/${encodeURIComponent(screen.id)}` : ownMarks.length ? '#/egne' : '#/funnet')
+    : screen.name === 'mark' ? '#/funnet'
     : '#/funnet',
   );
   const CAT_TITLE: Record<Cat, string> = { f200: 'F200', intervaller: 'Intervaller', annet: 'Annet', egne: 'Egne drag' };
@@ -1435,6 +1436,20 @@
   /** Egne drag: felt rytteren har merket selv (start, slutt og hva det var), lagret på enheten per trening. */
   const marksKey = $derived(timing ? `tp.ownMarks.${timing.name}|${timing.blocks[0]?.startMs ?? ''}` : '');
   $effect(() => { if (!marksKey) return; try { ownMarks = JSON.parse(localStorage.getItem(marksKey) ?? '[]'); } catch { ownMarks = []; } });
+  /** Drag som er skjult i dagsgrafen, og «vis bare drag», per trening (lagres i nettleseren). */
+  let dayHidden = $state<string[]>([]);
+  let dayOnly = $state(false);
+  const hideKey = $derived(marksKey ? marksKey.replace('tp.ownMarks.', 'tp.dayHidden.') : '');
+  $effect(() => {
+    if (!hideKey) return;
+    try { const v = JSON.parse(localStorage.getItem(hideKey) ?? '{}'); dayHidden = Array.isArray(v.ids) ? v.ids : []; dayOnly = !!v.only; } catch { dayHidden = []; dayOnly = false; }
+  });
+  function saveHidden(ids: string[], only: boolean) {
+    dayHidden = ids; dayOnly = only;
+    try { localStorage.setItem(hideKey, JSON.stringify({ ids, only })); } catch { /* ingen lagring */ }
+  }
+  /** Eget drag som venter på bekreftet sletting. */
+  let delMark = $state<Mark | null>(null);
   function saveMarks(m: Mark[]) { ownMarks = m; try { localStorage.setItem(marksKey, JSON.stringify(m)); } catch { /* ingen lagring */ } }
   /** Tall for et felt i en bolk. */
   function markStats(bi: number, a: number, b: number) {
@@ -1450,32 +1465,46 @@
     };
   }
   /** Redigering av et drag: bolk, start, slutt og navn. */
-  let eb = $state(0), ea = $state(0), ebb = $state(30), elabel = $state(''), ecur = $state(0);
-  function startEdit(m: Mark | null) {
-    if (m) { eb = m.block; ea = m.a; ebb = m.b; elabel = m.label; }
-    else {
-      eb = Math.min(blockIdx, (timing?.blocks.length ?? 1) - 1);
-      const v = views[eb]; const t0 = v?.t0 ?? 0, t1 = v?.t1 ?? 60;
-      ea = t0 + (t1 - t0) * 0.4; ebb = Math.min(t1, ea + 30); elabel = '';
-    }
-    ecur = ea;
+  /** Utsnittet fra dagsgrafen som er i ferd med å lagres som segment. */
+  let segSel = $state<DaySel | null>(null);
+  /** Lagre utsnittet som eget drag (ett per bolk det dekker), og husk navnet. */
+  function saveSel(name: string) {
+    if (!segSel) return;
+    const base = Date.now().toString(36);
+    const add: Mark[] = segSel.parts.map((p, i) => ({ id: `m${base}${i ? `-${i}` : ''}`, block: p.block, a: p.t0, b: p.t1, label: name }));
+    saveMarks([...ownMarks, ...add].sort((x, y) => x.block - y.block || x.a - y.a));
+    rememberName(name);
+    reportNote = `Lagret «${name}» som segment`;
+    setTimeout(() => { if (reportNote.startsWith('Lagret «')) reportNote = ''; }, 3000);
+    segSel = null;
   }
-  // Åpnes redigeringssiden (også fra en lenke): fyll inn feltene
-  $effect(() => {
-    if (screen.name !== 'edit') return;
-    const id = screen.id;
-    untrack(() => startEdit(id ? ownMarks.find((m) => m.id === id) ?? null : null));
-  });
-  function saveEdit() {
-    const id = screen.name === 'edit' && screen.id ? screen.id : `m${Date.now().toString(36)}`;
-    const m: Mark = { id, block: eb, a: ea, b: ebb, label: elabel.trim() || 'Drag' };
-    saveMarks([...ownMarks.filter((x) => x.id !== id), m].sort((x, y) => x.block - y.block || x.a - y.a));
-    nav(`#/merket/${encodeURIComponent(id)}`);
+  /** Rundene et eget drag dekker (mest innenfor), som «runde 18–22». */
+  function markLaps(m: Mark): string | null {
+    const bl = timing?.blocks[m.block], db = dayBlocks[m.block];
+    if (!bl || !db) return null;
+    const p = bl.passings, ks: number[] = [];
+    for (let k = 0; k + 1 < p.length; k++) if (Math.min(m.b, p[k + 1]) - Math.max(m.a, p[k]) > 0.5 * (p[k + 1] - p[k])) ks.push(db.lap0 + k);
+    return !ks.length ? null : ks.length === 1 ? `runde ${ks[0]}` : `runde ${ks[0]}–${ks[ks.length - 1]}`;
   }
-  function deleteMark(id: string) { saveMarks(ownMarks.filter((x) => x.id !== id)); nav(ownMarks.length ? '#/egne' : '#/funnet'); }
+  /** Flytt start (a) eller slutt (b) på et eget drag: ett sekund, eller til forrige/neste passering på start/mål. */
+  function adjMark(m: Mark, edge: 'a' | 'b', kind: 'lap' | 'sec', dir: -1 | 1) {
+    const p = timing?.blocks[m.block]?.passings;
+    if (!p?.length) return;
+    const lo = p[0], hi = p[p.length - 1];
+    let v = m[edge];
+    if (kind === 'sec') v += dir;
+    else v = dir < 0 ? [...p].reverse().find((x) => x < v - 0.05) ?? lo : p.find((x) => x > v + 0.05) ?? hi;
+    v = Math.max(lo, Math.min(hi, v));
+    const a = edge === 'a' ? v : m.a, b = edge === 'b' ? v : m.b;
+    if (b - a < 1) return;
+    saveMarks(ownMarks.map((x) => (x.id === m.id ? { ...x, a, b } : x)));
+  }
+  /** Knappene for å endre lengden på et eget drag vises (segmentsiden). */
+  let editLen = $state(false);
+  /** Eget drag som får nytt navn. */
+  let renameMark = $state<Mark | null>(null);
   /** Spill av et eget drag på banen. */
   function playMark(m: Mark) { play({ id: m.id, type: 'interval', block: m.block, lapFrom: 0, lapTo: 0, t0: m.a, t1: m.b } as unknown as Segment); }
-  const LABELS = ['F200', 'Intervall', 'Sprint', 'Flygende runde', 'Start', 'Ritt', 'Spurt', 'Tempo', 'Oppvarming', 'Nedkjøring'];
   /** Bolker uten F200 eller intervall (de ligger allerede under sine egne overskrifter). */
   /** Hele dagen til grafen på dagsiden: watt (når det finnes), fart fra sensor og fart per runde fra banen, per bolk. */
   const dayBlocks = $derived.by((): DayBlock[] => {
@@ -1506,6 +1535,8 @@
         t.push(p[p.length - 1]); vv.push(null);
         return { t, v: vv };
       }) });
+    // Puls (ikke simulert) som egen linje med egen akse ytterst til høyre
+    if (!ride?.hrSimulated && views.some((v) => has(v.hr[0]))) out.push({ key: 'hr', label: 'Puls', axis: 'hr', unit: 'bpm', color: COLORS.hr, data: views.map((v) => v.hr[0] ?? none) });
     return out;
   });
   const daySegs = $derived.by((): DaySeg[] => {
@@ -1533,8 +1564,7 @@
   const barTitle = $derived(
     screen.name === 'found' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : '')
     : screen.name === 'cat' ? CAT_TITLE[screen.cat]
-    : screen.name === 'edit' ? (screen.id ? 'Rediger drag' : 'Merk drag')
-    : screen.name === 'mark' ? (ownMarks.find((m) => m.id === screen.id)?.label || 'Drag')
+    : screen.name === 'mark' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Drag')
     : screen.name === 'f200' ? (curF200 ? segmentLabel(curF200.segment) : 'F200')
     : screen.name === 'interval' ? (curInterval ? segmentLabel(curInterval.segment) : 'Intervall')
     : screen.name === 'tt' ? (curTT?.event ?? 'Tempoløp')
@@ -1543,8 +1573,10 @@
     : screen.name === 'report' ? 'Rapport'
     : screen.name === 'profile' ? 'Din profil' : '',
   );
+  const curMark = $derived(screen.name === 'mark' ? ownMarks.find((x) => x.id === screen.id) ?? null : null);
   const barSub = $derived(
     screen.name === 'f200' && curF200 ? fmtClock(timing!.blocks[curF200.segment.block].startMs + curF200.segment.t0 * 1000)
+    : screen.name === 'mark' && curMark && timing ? `${fmtClock(timing.blocks[curMark.block].startMs + curMark.a * 1000)}–${fmtClock(timing.blocks[curMark.block].startMs + curMark.b * 1000)}`
     : '',
   );
 </script>
@@ -2007,7 +2039,6 @@
         <button class="mi" class:cur={location.hash === m.h} style:--i={i} onclick={() => { menuOpen = false; nav(m.h); }}><span>{m.t}</span><small>{m.n}</small></button>
       {/each}
       <hr />
-      <button class="mi" style:--i={4} onclick={() => { menuOpen = false; nav('#/merk'); }}><span>Merk drag</span></button>
       <button class="mi" style:--i={4} onclick={() => { menuOpen = false; playBlock(0); }}><span class="mip"><TrackPlay size={20} />Spill av hele treningen</span></button>
       <button class="mi" style:--i={5} onclick={() => { menuOpen = false; nav('#/innstillinger'); }}><span>Innstillinger</span></button>
       <button class="mi" style:--i={6} onclick={() => { menuOpen = false; nav('#/rapport'); }}><span>Hele rapporten</span></button>
@@ -2015,6 +2046,21 @@
     </nav>
   {/if}
   {#if reportNote}<p class="toast" role="status">{reportNote}</p>{/if}
+  {#if delMark}
+    {@const m = delMark}
+    <ConfirmDialog title="Slette «{m.label}»?" text="Segmentet fjernes fra treningen. Dette kan ikke angres." ok="Slett"
+      onok={() => { saveMarks(ownMarks.filter((x) => x.id !== m.id)); saveHidden(dayHidden.filter((x) => x !== m.id), dayOnly); delMark = null; if (screen.name === 'mark') nav('#/funnet'); }}
+      oncancel={() => (delMark = null)} />
+  {/if}
+  {#if renameMark}
+    {@const m = renameMark}
+    {@const bl = timing.blocks[m.block]}
+    <SegmentDialog title="Endre navn" ok="Lagre" initial={m.label}
+      sel={{ parts: [{ block: m.block, t0: m.a, t1: m.b }], startMs: bl.startMs + m.a * 1000, endMs: bl.startMs + m.b * 1000, dur: m.b - m.a, lapFrom: null, lapTo: null }}
+      onsave={(name) => { saveMarks(ownMarks.map((x) => (x.id === m.id ? { ...x, label: name } : x))); rememberName(name); renameMark = null; }}
+      oncancel={() => (renameMark = null)} />
+  {/if}
+  {#if segSel}<SegmentDialog sel={segSel} onsave={saveSel} oncancel={() => (segSel = null)} />{/if}
 
   {#key screenKey}
     <main class="screen {screen.name}" out:leave in:fly={{ x: slideDir * 70, y: slideDir ? 0 : 12, duration: slideDir ? dur * 1.6 : dur, easing: slideDir ? backOut : undefined }} onintroend={() => (slideDir = 0)}>
@@ -2061,16 +2107,16 @@
         <div class="hub">
           <div class="hubtop">
             {#if nDrag}<h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>{:else}<h1 class="hubh">Analysen fant ingen strukturerte drag</h1>{/if}
-            <button class="hubbtn" onclick={() => nav('#/merk')} aria-label="Merk drag" title="Merk drag: sett start og slutt selv">
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
             <button class="hubbtn play" onclick={() => playBlock(0)} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>
           </div>
           {#if !nDrag}
             <p class="lead2">Det ser ut som fri kjøring, for eksempel et ritt. Merk det som var interessant selv, så får du tall og avspilling for det.</p>
           {/if}
-          <p class="meta">{detection.summary} · {timing.blocks.length} {timing.blocks.length === 1 ? 'bolk' : 'bolker'}, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</p>
-          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} />
+          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track}
+            posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }}
+            hidden={dayHidden} onlyDrag={dayOnly} ononly={(v) => saveHidden(dayHidden, v)}
+            onhide={(id, h) => saveHidden(h ? [...new Set([...dayHidden, id])] : dayHidden.filter((x) => x !== id), dayOnly)}
+            ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} />
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
 
         </div>
@@ -2155,7 +2201,6 @@
                   <span class="go" aria-hidden="true">›</span>
                 </button>
               {/each}
-              <button class="card addcard" onclick={() => nav('#/merk')}><span class="big">+</span><span class="sub">Merk et nytt drag</span></button>
             </div>
           </section>
         {:else}
@@ -2390,61 +2435,51 @@
             {#if !laterals}<p class="muted">Last inn FIT fra sykkelcomputeren for høyde i banen.</p>{/if}
           </Drawer>
         </div>
-      {:else if screen.name === 'edit'}
-        {@const v = views[eb]}
-        {@const st = markStats(eb, ea, ebb)}
-        <section class="edit">
-          <p class="lead2">Dra de gule håndtakene til start og slutt på draget. De hopper til nærmeste passering. Dra midt i for å flytte hele.</p>
-          {#if timing.blocks.length > 1}
-            <select value={eb} onchange={(e) => { eb = Number((e.currentTarget as HTMLSelectElement).value); const vv = views[eb]; ea = vv.t0 + (vv.t1 - vv.t0) * 0.4; ebb = Math.min(vv.t1, ea + 30); ecur = ea; }} aria-label="Bolk">
-              {#each timing.blocks as b, i}<option value={i}>Bolk {i + 1} · {fmtClock(b.startMs)} · {b.lapTimes.length} runder</option>{/each}
-            </select>
-          {/if}
-          {#if v}
-            <Trim t0={v.t0} t1={v.t1} power={v.power[0] ?? null} passings={timing.blocks[eb].passings}
-              others={ownMarks.filter((m) => m.block === eb && !(screen.name === 'edit' && m.id === screen.id)).map((m) => ({ a: m.a, b: m.b, label: m.label }))}
-              bind:a={ea} bind:b={ebb} bind:cursor={ecur} />
-            <div class="trimtimes"><span>{fmtTime(ea)}</span><b>{fmtTime(ebb - ea)}</b><span>{fmtTime(ebb)}</span></div>
-          {/if}
-          {#if st}
-            <div class="kpis">
-              <div><span>Tid</span><b>{fmtTime(st.dur)}</b></div>
-              <div><span>Passeringer</span><b>{st.laps}</b></div>
-              {#if st.avgW !== null}<div><span>Snitt / topp</span><b>{Math.round(st.avgW)}<small> / {Math.round(st.maxW ?? 0)} W</small></b></div>{/if}
-              {#if st.kmh !== null}<div><span>Snittfart</span><b>{st.kmh.toFixed(1)}</b><small>km/t, {st.km?.toFixed(2)} km</small></div>{/if}
-              {#if st.kj !== null}<div><span>Energi</span><b>{st.kj.toFixed(1)}</b><small>kJ, {st.wkj?.toFixed(1) ?? '–'} over terskel</small></div>{/if}
-              {#if st.hr !== null}<div><span>Puls</span><b>{Math.round(st.hr)}</b><small>bpm</small></div>{/if}
-            </div>
-          {/if}
-          <label class="lab2">Hva var det?
-            <input type="text" list="draglabels" bind:value={elabel} placeholder="For eksempel Spurt, Start, Ritt" maxlength="40" />
-          </label>
-          <datalist id="draglabels">{#each LABELS as l}<option value={l}></option>{/each}</datalist>
-          <div class="chips">{#each LABELS.slice(0, 6) as l}<button class="chip" class:on={elabel === l} onclick={() => (elabel = l)}>{l}</button>{/each}</div>
-          <div class="row">
-            <button class="btn-primary" onclick={saveEdit}>{screen.id ? 'Lagre endringer' : 'Lagre drag'}</button>
-            {#if screen.id}<button onclick={() => deleteMark(screen.id!)}>Slett</button>{/if}
-          </div>
-        </section>
-
       {:else if screen.name === 'mark'}
         {@const m = ownMarks.find((x) => x.id === screen.id)}
         {#if m}
           {@const st = markStats(m.block, m.a, m.b)}
-          <div class="ihero">
-            <div class="time"><b>{fmtTime(m.b - m.a)}</b></div>
-            <button class="btn-primary playbtn" onclick={() => playMark(m)}><span aria-hidden="true">▶</span> Spill av på banen</button>
-          </div>
-          {#if st}
-            <div class="kpis">
-              <div><span>Passeringer</span><b>{st.laps}</b></div>
-              {#if st.avgW !== null}<div><span>Snittwatt</span><b><Roll value={st.avgW} /></b><small>W, topp {Math.round(st.maxW ?? 0)}</small></div>{/if}
-              {#if st.kmh !== null}<div><span>Snittfart</span><b><Roll value={st.kmh} digits={1} /></b><small>km/t, {st.km?.toFixed(2)} km</small></div>{/if}
-              {#if st.kj !== null}<div><span>Energi</span><b>{st.kj.toFixed(1)}</b><small>kJ, {st.wkj?.toFixed(1) ?? '–'} over terskel</small></div>{/if}
-              {#if st.hr !== null}<div><span>Puls</span><b>{Math.round(st.hr)}</b><small>bpm{maxHrSet ? `, ${Math.round((100 * st.hr) / maxHrSet)} % av maks` : ''}</small></div>{/if}
+          {@const lr = markLaps(m)}
+          <div class="hub own">
+            <div class="hubtop">
+              <h1 class="hubh"><button class="hubname" onclick={() => (renameMark = m)} title="Endre navn">{m.label}</button></h1>
+              <button class="hubbtn" onclick={() => playMark(m)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
+              <button class="hubbtn" onclick={() => (delMark = m)} aria-label="Slett" title="Slett">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+              </button>
             </div>
-          {/if}
-          <p class="muted">Bolk {m.block + 1}, fra {fmtTime(m.a)} til {fmtTime(m.b)}. <button class="link" onclick={() => nav(`#/merk/${encodeURIComponent(m.id)}`)}>Rediger</button></p>
+            <div class="kpis">
+              <div><span>Tid</span><b>{fmtTime(m.b - m.a)}</b>{#if lr}<small>{lr}</small>{/if}</div>
+              {#if st?.avgW != null}<div><span>Snittwatt</span><b><Roll value={st.avgW} /></b><small>W, topp {Math.round(st.maxW ?? 0)}</small></div>{/if}
+              {#if st?.kmh != null}<div><span>Snittfart</span><b><Roll value={st.kmh} digits={1} /></b><small>km/t, {st.km?.toFixed(2)} km</small></div>{/if}
+              {#if st?.kj != null}<div><span>Energi</span><b>{st.kj.toFixed(1)}</b><small>kJ, {st.wkj?.toFixed(1) ?? '–'} over terskel</small></div>{/if}
+              {#if st?.hr != null}<div><span>Puls</span><b>{Math.round(st.hr)}</b><small>bpm{hrMaxUse ? `, ${Math.round((100 * st.hr) / hrMaxUse)} % av maks` : ''}</small></div>{/if}
+            </div>
+            <div class="segwrap" class:editing={editLen}>
+              {#if editLen}
+                <div class="lenb">
+                  <button onclick={() => adjMark(m, 'a', 'lap', -1)}>Legg til runde</button>
+                  <button onclick={() => adjMark(m, 'a', 'sec', -1)}>Legg til 1 s</button>
+                  <button onclick={() => adjMark(m, 'a', 'sec', 1)}>Fjern 1 s</button>
+                  <button onclick={() => adjMark(m, 'a', 'lap', 1)}>Fjern runde</button>
+                </div>
+              {/if}
+              <div class="segchart">
+                <DayChart blocks={[{ ...dayBlocks[m.block], a: m.a, b: m.b }]} lines={dayLines.map((l) => ({ ...l, data: [l.data[m.block]] }))} segs={[]} hrMax={hrMaxUse} wholeLabel="Vis hele segmentet" {track}
+                  posAt={(_, t) => { const ps = views[m.block]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }}>
+                  {#snippet links()}<button type="button" class="lnk" onclick={() => (editLen = !editLen)}>{editLen ? 'Ferdig' : 'Rediger lengde på segment'}</button>{/snippet}
+                </DayChart>
+              </div>
+              {#if editLen}
+                <div class="lenb">
+                  <button onclick={() => adjMark(m, 'b', 'lap', 1)}>Legg til runde</button>
+                  <button onclick={() => adjMark(m, 'b', 'sec', 1)}>Legg til 1 s</button>
+                  <button onclick={() => adjMark(m, 'b', 'sec', -1)}>Fjern 1 s</button>
+                  <button onclick={() => adjMark(m, 'b', 'lap', -1)}>Fjern runde</button>
+                </div>
+              {/if}
+            </div>
+          </div>
         {:else}
           <p class="muted">Fant ikke dette draget.</p>
         {/if}
@@ -2692,6 +2727,18 @@
   .fbtoggle:hover, .fblink:hover { background: none; text-decoration: underline; }
   .fblink { display: block; }
   .mip { display: inline-flex; align-items: center; gap: 8px; }
+  .hubname { all: unset; cursor: pointer; border-radius: 6px; }
+  .hubname:hover { text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 6px; }
+  .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
+  .hub.own .kpis { margin-top: 14px; }
+  .segwrap { display: flex; align-items: center; gap: 12px; }
+  .segchart { flex: 1; min-width: 0; }
+  .lenb { flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .lenb button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .lenb button:hover { border-color: var(--text-secondary); }
+  .lenb button:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
+  .lnk { all: unset; cursor: pointer; color: var(--brand-cyan); font-weight: 600; }
+  .lnk:hover { text-decoration: underline; }
   .hubtop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
     background: transparent; color: var(--text-primary); cursor: pointer; }
@@ -2737,7 +2784,6 @@
   .screen.cat .group:first-child { margin-top: 0; }
   .lead2 { margin: 4px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-secondary); max-width: 60ch; }
   .tile .tc.add { font-size: 30px; font-style: normal; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; border: 2px dashed var(--grid-strong); }
-  .addcard { align-items: center; justify-content: center; border-style: dashed; }
   .edit { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
   .edit select { align-self: flex-start; }
   .trimtimes { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-top: -6px; }

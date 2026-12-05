@@ -4,15 +4,18 @@
   let { report }: { report: F200Report } = $props();
   const r = $derived(report);
 
-  const W = 680, H = 230, padL = 44, padR = 14;
+  /** Bredden i piksler: tegnes 1:1 som dagsgrafen, så teksten har samme størrelse på mobil og desktop. */
+  let cw = $state(680);
+  const W = $derived(Math.max(300, Math.round(cw)));
+  const H = 228, padL = 40, padR = 14;
   // Hele tilløpet fra du kommer inn på banen, til slutten av 200m
   const X_MAX = $derived(Math.max(260, Math.ceil(Math.max(0, ...(report.wattCurve ?? []).map((q) => q.x)) / 10) * 10));
   const X_MIN = -200;
-  const iw = W - padL - padR;
+  const iw = $derived(W - padL - padR);
   const xs = (x: number) => padL + ((X_MAX - x) / (X_MAX - X_MIN)) * iw;
   const cur = $derived((r.wattCurve ?? []).filter((q) => q.x <= X_MAX && q.x >= X_MIN));
   const ymax = $derived(Math.max(300, ...cur.flatMap((q) => [q.you, q.ideal ?? 0])) * 1.08);
-  const y0 = 24, y1 = 196;
+  const y0 = 22, y1 = 194;
   const ys = (w: number) => y1 - (w / ymax) * (y1 - y0);
   const path = (k: 'you' | 'ideal') => {
     let d = '', pen = false;
@@ -51,13 +54,14 @@
 </script>
 
 {#if cur.length}
-  <div class="wm">
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Watt langs banen, deg mot ideell innsats" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
-      <text x={padL} y="12" class="cap">Watt langs banen <tspan class="dim">(deg mot ideell innsats)</tspan></text>
+  <div class="wm" bind:clientWidth={cw}>
+    <p class="cap"><b>Watt langs banen</b> deg mot ideell innsats</p>
+    <svg viewBox="0 0 {W} {H}" width={W} height={H} role="img" aria-label="Watt langs banen, deg mot ideell innsats" onpointermove={onmove} onpointerleave={() => (hoverX = null)}>
       {#each wt as w}
         <line x1={padL} x2={W - padR} y1={ys(w)} y2={ys(w)} class="grid" />
-        <text x={padL - 6} y={ys(w) + 3} class="tick" text-anchor="end">{w}</text>
+        <text x={padL - 6} y={ys(w) + 3} class="tick wt" text-anchor="end">{w}</text>
       {/each}
+      <text x={padL - 6} y={y0 - 10} class="unit" text-anchor="end">W</text>
       {#if b10}
         {@const xa = xs(Math.min(X_MAX, b10.mFrom))}
         {@const xb = xs(Math.max(X_MIN, b10.mTo))}
@@ -86,21 +90,23 @@
 
 <style>
   .wm { margin: 4px 0 2px; }
-  svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
-  .cap { font-size: 12px; font-weight: 600; fill: var(--text-primary, currentColor); }
-  .dim { font-weight: 400; fill: var(--text-secondary); }
+  svg { display: block; max-width: 100%; touch-action: pan-y; }
+  .cap { margin: 0 0 4px 4px; font-size: 13px; color: var(--text-secondary); }
+  .cap b { color: var(--text-primary); }
   .grid { stroke: var(--grid); stroke-width: 1; }
   .b10zone { fill: var(--marker-10); opacity: 0.12; }
   .hold { stroke: var(--marker-10); stroke-width: 1.5; stroke-dasharray: 4 3; }
   .ideal { fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-dasharray: 5 3; }
-  .you { fill: none; stroke: var(--series-1); stroke-width: 2.5; }
+  .you { fill: none; stroke: var(--series-7); stroke-width: 1.8; stroke-linejoin: round; }
   .start { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; }
   .mark { font-size: 11px; fill: var(--text-secondary); }
-  .tick { font-size: 10px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .unit { font-size: 11px; font-weight: 600; fill: var(--series-7); }
+  .tick.wt { fill: var(--series-7); }
+  .tick { font-size: 11px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .cursor { stroke: var(--text-primary, currentColor); stroke-width: 1; opacity: 0.5; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin: 2px 0 0 4px; flex-wrap: wrap; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .sw { display: inline-block; width: 14px; height: 0; border-top: 3px solid var(--series-1); }
+  .sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--series-7); }
   .sw.ideal { border-top: 2px dashed var(--text-secondary); }
   .sw.hz { height: 8px; border: 0; background: var(--marker-10); opacity: 0.35; border-radius: 2px; }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 2.6em; line-height: 1.4; }
