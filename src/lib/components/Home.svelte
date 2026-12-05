@@ -107,7 +107,7 @@
 
     <div class="or"><span>eller</span></div>
     <button class="test" onclick={ontest}>Prøv med eksempeldata <small>29.11: 3 intervaller og 3 F200</small></button>
-    {#if oncontinue}<button class="test" onclick={oncontinue}>Tilbake til analysen →</button>{/if}
+    {#if oncontinue}<button class="test" onclick={oncontinue}>Til innsikt →</button>{/if}
 
     {#if notice}<p class="ok" role="status">{notice}</p>{/if}
 

@@ -4,7 +4,7 @@
   import { parseRideFit, isIndoorFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
-  import { buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
+  import { COLORS, buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
   import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
   import { calibrateGears, withBlockCadenceSpeed, gearInches } from './lib/gear';
   import { withSimulatedHr } from './lib/fake';
@@ -50,6 +50,8 @@
   import { analyseSession, type SessionAnalysis } from './lib/session';
   import ExportBar from './lib/components/ExportBar.svelte';
   import LapTable from './lib/components/LapTable.svelte';
+  import TrackPlay from './lib/components/TrackPlay.svelte';
+  import DayChart, { type DayBlock, type DayLine, type DaySeg } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
   const track = ASKER;
@@ -72,7 +74,7 @@
 
   /**
    * Skjermer, speilet i adressefeltet så tilbakeknappen og lenker virker:
-   * #/ start · #/funnet (oversikt) · #/f200, #/intervaller, #/annet (lister) · #/f200/<id> · #/intervall/<id> · #/spill/<bolk> · #/innstillinger
+   * #/ innsikt (hovedsiden, alle dager) · #/last-opp (skjema og lagrede treninger) · #/funnet (dagen) · #/f200, #/intervaller, #/annet (lister) · #/f200/<id> · #/intervall/<id> · #/spill/<bolk> · #/innstillinger
    */
   type Cat = 'f200' | 'intervaller' | 'annet' | 'egne';
   type Route =
@@ -82,7 +84,8 @@
   function parseHash(h: string): Route {
     const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     if (p[0] === 'funnet') return { name: 'found' };
-    if (p[0] === 'innsikt') return { name: 'insight' };
+    if (p[0] === 'innsikt' || p[0] === '') return { name: 'insight' };
+    if (p[0] === 'last-opp') return { name: 'home' };
     if (p[0] === 'rapport') return { name: 'report' };
     if (p[0] === 'profil') return { name: 'profile' };
     if (p[0] === 'innstillinger') return { name: 'settings' };
@@ -96,8 +99,14 @@
     return { name: 'home' };
   }
   let route = $state<Route>(typeof location !== 'undefined' ? parseHash(location.hash) : { name: 'home' });
-  /** Skjermen som vises: uten data går alt til start. */
-  const screen = $derived<Route>(timing || route.name === 'settings' || route.name === 'profile' ? route : { name: 'home' });
+  /** Lagrede treninger er lest inn (så innsikten ikke blinker forbi skjemaet ved oppstart). */
+  let sessionsReady = $state(false);
+  /** Skjermen som vises: innsikten er hovedsiden når det finnes treninger; uten data går resten til skjemaet. */
+  const screen = $derived.by<Route>(() =>
+    timing || route.name === 'settings' || route.name === 'profile' ? route
+    : route.name === 'insight' && sessions.length ? route
+    : { name: 'home' },
+  );
   const screenKey = $derived(screen.name + ('id' in screen ? screen.id ?? '' : 'block' in screen ? screen.block : 'cat' in screen ? screen.cat : ''));
   /** Rulleposisjon per skjerm, så tilbake havner der du var. */
   const scrollAt = new Map<string, number>();
@@ -124,13 +133,14 @@
   const parent = $derived.by(() =>
     screen.name === 'play' ? playFrom
     : screen.name === 'insight' ? '#/'
+    : screen.name === 'home' ? '#/'
     : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
     : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
-    : screen.name === 'found' ? (hasOverview ? '#/innsikt' : '#/')
+    : screen.name === 'found' ? '#/'
     : screen.name === 'f200' ? '#/f200'
     : screen.name === 'interval' ? '#/intervaller'
-    : screen.name === 'tt' ? (hasOverview ? '#/innsikt' : '#/funnet')
+    : screen.name === 'tt' ? '#/funnet'
     : screen.name === 'mark' ? '#/egne'
     : screen.name === 'edit' ? (screen.id ? `#/merket/${encodeURIComponent(screen.id)}` : ownMarks.length ? '#/egne' : '#/funnet')
     : '#/funnet',
@@ -582,13 +592,65 @@
   });
 
 
-  /** Merker for F200 i bolken: beste 5 s og 10 s og toppwatt (den F200 markøren er i, ellers den første). */
+  /**
+   * Hva merkene i banen gjelder: F200-en markøren er i, ellers draget markøren er i (intervall, sprint, tempoløp,
+   * egne drag), ellers hele bolken.
+   */
+  const marksCtx = $derived.by((): { label: string; t0: number; t1: number } | null => {
+    if (!view || !block) return null;
+    const p = block.passings;
+    const own = ownMarks.filter((m) => m.block === blockIdx).map((m) => ({ label: m.label || 'Drag', t0: m.a, t1: m.b }));
+    const segs = [...efforts.filter((x) => x.block === blockIdx && x.type !== 'f200').map((x) => ({ label: segmentLabel(x), t0: x.t0, t1: x.t1 })), ...own];
+    const at = segs.find((x) => cursor >= x.t0 - 5 && cursor <= x.t1 + 10);
+    return at ?? { label: `Bolk ${blockIdx + 1}`, t0: p[0], t1: p[p.length - 1] };
+  });
+  /** Beste snittwatt over d sekunder mellom t0 og t1, fra sykkelcomputerens watt. */
+  function bestPow(t0: number, t1: number, d: number): { t0: number; t1: number; w: number } | null {
+    const pw = view?.power[0];
+    if (!pw) return null;
+    let best: { t0: number; t1: number; w: number } | null = null, j = 0, sum = 0, n = 0;
+    for (let i = 0; i < pw.t.length; i++) {
+      if (pw.t[i] < t0) continue;
+      if (pw.t[i] + d > t1) break;
+      if (j < i) { j = i; sum = 0; n = 0; }
+      while (j < pw.t.length && pw.t[j] < pw.t[i] + d) { const v = pw.v[j]; if (v !== null) { sum += v; n++; } j++; }
+      if (n >= d * 0.8 && (!best || sum / n > best.w)) best = { t0: pw.t[i], t1: pw.t[i] + d, w: sum / n };
+      const v0 = pw.v[i]; if (v0 !== null) { sum -= v0; n--; }
+    }
+    return best;
+  }
+  /** Største verdi i en serie mellom t0 og t1. */
+  function peakOf(sr: { t: number[]; v: (number | null)[] } | undefined, t0: number, t1: number): { t: number; v: number } | null {
+    if (!sr) return null;
+    let best: { t: number; v: number } | null = null;
+    for (let i = 0; i < sr.t.length; i++) { const v = sr.v[i]; if (sr.t[i] >= t0 && sr.t[i] <= t1 && v !== null && (!best || v > best.v)) best = { t: sr.t[i], v }; }
+    return best;
+  }
+  /** F200-en merkene gjelder: den markøren er i, eller den første i bolken når markøren ikke er i noe annet drag. */
+  const marksF200 = $derived.by(() => {
+    const inBlock = f200s.filter((r) => r.segment.block === blockIdx);
+    return inBlock.find((x) => cursor >= x.t0 - 5 && cursor <= x.t1 + 30) ?? (marksCtx?.label.startsWith('Bolk') ? inBlock[0] : undefined) ?? null;
+  });
+  /** Merker i banen: beste 5 s og 10 s, toppwatt og toppfart. For F200 fra analysen, ellers regnet for draget eller bolken. */
   const marksAll = $derived.by((): PowerMarks | null => {
     if (!view) return null;
-    const inBlock = f200s.filter((r) => r.segment.block === blockIdx);
-    const r = inBlock.find((x) => cursor >= x.t0 - 5 && cursor <= x.t1 + 30) ?? inBlock[0];
-    if (!r) return null;
     const m = (t: number) => view!.positionAt(t).meters;
+    const r = marksF200;
+    if (!r) {
+      const c = marksCtx;
+      if (!c) return null;
+      const band = (b: { t0: number; t1: number; w: number } | null) => {
+        if (!b) return null;
+        const m0 = m(b.t0);
+        let m1 = m(b.t1);
+        while (m1 < m0) m1 += track.length;
+        return { m0, m1, w: b.w, t0: b.t0, t1: b.t1 };
+      };
+      const pk = peakOf(view.power[0], c.t0, c.t1);
+      const sp = peakOf(view.speed.length > 1 ? view.speed[0] : undefined, c.t0, c.t1);
+      const out: PowerMarks = { best5: band(bestPow(c.t0, c.t1, 5)), best10: band(bestPow(c.t0, c.t1, 10)), peak: pk ? { m: m(pk.t), w: pk.v } : null, top: sp ? { m: m(sp.t), kmh: sp.v } : null };
+      return out.best5 || out.best10 || out.peak || out.top ? out : null;
+    }
     // Meter i runden (0–200): går strekningen over start/mål, legg til en runde på slutten så den tegnes framover
     const band = (b: typeof r.best5) => {
       if (!b) return null;
@@ -892,7 +954,7 @@
     } catch (err) {
       loading = null;
       error = String(err instanceof Error ? err.message : err);
-      nav('#/');
+      nav('#/last-opp');
     }
   }
   // ---- Lagrede treninger ----
@@ -901,8 +963,24 @@
   let notice = $state('');
   async function refreshSessions() {
     try { sessions = await listSessions(); usageInfo = await storageUsage(); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
+    sessionsReady = true;
   }
-  refreshSessions();
+  /** Åpnes appen på en adresse inne i en trening (#/funnet, #/f200/… osv.), lastes treningen inn igjen i stedet for å vise skjemaet. */
+  let restoring = $state(false);
+  const SID_KEY = 'baneanalyse.sid';
+  $effect(() => { if (curSid) try { localStorage.setItem(SID_KEY, curSid); } catch { /* ingen lagring */ } });
+  async function restoreOnStart() {
+    if (timing || !sessions.length || ['home', 'insight', 'settings', 'profile'].includes(route.name)) return;
+    let sid: string | null = null;
+    try { sid = localStorage.getItem(SID_KEY); } catch { /* ingen lagring */ }
+    if (!sid || !sessions.some((x) => x.id === sid)) sid = [...sessions].sort((a, b) => b.startMs - a.startMs)[0].id;
+    restoring = true;
+    try {
+      const st = await getSession(sid);
+      if (st) { curSid = sid; await openStored(st.timing, st.ride, { go: false }); }
+    } finally { restoring = false; }
+  }
+  refreshSessions().then(restoreOnStart);
   /** Filer fra opplasting: sorter etter dato, lagre hver økt, og åpne den hvis det er én. */
   async function handleFiles(files: File[]) {
     error = ''; notice = '';
@@ -1399,12 +1477,61 @@
   function playMark(m: Mark) { play({ id: m.id, type: 'interval', block: m.block, lapFrom: 0, lapTo: 0, t0: m.a, t1: m.b } as unknown as Segment); }
   const LABELS = ['F200', 'Intervall', 'Sprint', 'Flygende runde', 'Start', 'Ritt', 'Spurt', 'Tempo', 'Oppvarming', 'Nedkjøring'];
   /** Bolker uten F200 eller intervall (de ligger allerede under sine egne overskrifter). */
+  /** Hele dagen til grafen på dagsiden: watt (når det finnes), fart fra sensor og fart per runde fra banen, per bolk. */
+  const dayBlocks = $derived.by((): DayBlock[] => {
+    if (!timing) return [];
+    let n = 1;
+    return timing.blocks.map((bl) => { const lap0 = n; n += bl.passings.length - 1; return { startMs: bl.startMs, a: bl.passings[0], b: bl.passings[bl.passings.length - 1], passings: bl.passings, lap0 }; });
+  });
+  const dayLines = $derived.by((): DayLine[] => {
+    if (!timing) return [];
+    const has = (sr: { v: (number | null)[] } | undefined) => !!sr && sr.v.some((x) => x !== null);
+    const none = { t: [] as number[], v: [] as (number | null)[] };
+    const out: DayLine[] = [];
+    if (views.some((v) => has(v.power[0]))) out.push({ key: 'w', label: 'Watt', axis: 'left', unit: 'W', color: COLORS.power, data: views.map((v) => v.power[0] ?? none) });
+    // Fart fra sykkelcomputeren (hjul eller kadens), når den finnes; siste fartsserie er alltid rundesnittet fra tidtakingen
+    if (views.some((v) => v.speed.length > 1 && has(v.speed[0]))) out.push({ key: 'vs', label: 'Fart, sensor', axis: 'right', unit: 'km/t', color: COLORS.speed, data: views.map((v) => (v.speed.length > 1 ? v.speed[0] : none)) });
+    // Fart fra banen: snitt per 100 m når tidtakingen har 100 m-passeringer (Sporthive/MyLaps), ellers per runde
+    const any100 = timing.blocks.some((bl) => bl.mids?.some((m) => m !== null));
+    out.push({ key: 'vb', label: `Fart, bane (snitt per ${any100 ? '100 m' : 'runde'})`, axis: 'right', unit: 'km/t', color: COLORS.speed, step: true, dashed: true,
+      data: timing.blocks.map((bl) => {
+        const p = bl.passings, t: number[] = [], vv: (number | null)[] = [];
+        const half = track.length / 2;
+        for (let k = 0; k + 1 < p.length; k++) {
+          const m = bl.mids?.[k] ?? null;
+          if (m !== null && m > p[k] && m < p[k + 1]) {
+            t.push(p[k], m); vv.push((half / (m - p[k])) * 3.6, (half / (p[k + 1] - m)) * 3.6);
+          } else { t.push(p[k]); vv.push((track.length / (p[k + 1] - p[k])) * 3.6); }
+        }
+        t.push(p[p.length - 1]); vv.push(null);
+        return { t, v: vv };
+      }) });
+    return out;
+  });
+  const daySegs = $derived.by((): DaySeg[] => {
+    const out: DaySeg[] = [];
+    for (const s of efforts) {
+      const kind = s.type === 'f200' ? 'f200' : s.type === 'sprint' ? 'sprint' : 'interval';
+      const go = s.type === 'f200' ? () => nav(`#/f200/${encodeURIComponent(s.id)}`)
+        : s.type === 'sprint' ? () => play(s)
+        : () => nav(`#/intervall/${encodeURIComponent(s.id)}`);
+      const lab = segmentLabel(s);
+      out.push({ id: s.id, block: s.block, t0: s.t0, t1: s.t1, label: lab, kind, go });
+    }
+    for (const t of detection?.tts ?? []) out.push({ id: t.id, block: t.block, t0: t.ts, t1: t.tf, label: t.event, kind: 'tt', go: () => nav(`#/tempo/${encodeURIComponent(t.id)}`) });
+    for (const i of otherBlocks) {
+      const p = timing!.blocks[i].passings;
+      out.push({ id: `rolig${i}`, block: i, t0: p[0], t1: p[p.length - 1], label: 'Rolig', kind: 'other', go: () => playBlock(i) });
+    }
+    for (const m of ownMarks) out.push({ id: m.id, block: m.block, t0: m.a, t1: m.b, label: m.label || 'Drag', kind: 'own', go: () => nav(`#/merket/${encodeURIComponent(m.id)}`) });
+    return out;
+  });
   const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo')) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? intervals?.rows.find((x) => x.segment.id === screen.id) ?? null : null);
   const barTitle = $derived(
-    screen.name === 'found' ? ''
+    screen.name === 'found' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : '')
     : screen.name === 'cat' ? CAT_TITLE[screen.cat]
     : screen.name === 'edit' ? (screen.id ? 'Rediger drag' : 'Merk drag')
     : screen.name === 'mark' ? (ownMarks.find((m) => m.id === screen.id)?.label || 'Drag')
@@ -1462,10 +1589,11 @@
     {#if layersOpen}
       <button class="lscrim" aria-label="Lukk" onclick={() => (layersOpen = false)}></button>
       <div class="lmenu" role="group" aria-label="Vis i banen" use:inView>
+        {#if marksAll}<p class="lctx">Gjelder {marksF200 ? segmentLabel(marksF200.segment) : marksCtx?.label ?? ''}</p>{/if}
         {#if hasGhost}<label><input type="checkbox" bind:checked={ghostOn} /><span class="lk ghostk"></span>Ideell (spøkelse)<small></small></label>{/if}
         {#if marksAll?.best5}<label><input type="checkbox" bind:checked={showMk.s5} /><span class="lk m5"></span>Beste 5 s<small>{Math.round(marksAll.best5.w)} W</small></label>{/if}
         {#if marksAll?.best10}<label><input type="checkbox" bind:checked={showMk.s10} /><span class="lk m10"></span>Beste 10 s<small>{Math.round(marksAll.best10.w)} W</small></label>{/if}
-        {#if !hasGhost && !marksAll}<p class="lnone">Ingen F200 i denne bolken. Spøkelset og merkene for beste 5 s, 10 s og toppwatt finnes for F200.</p>{/if}
+        {#if !hasGhost && !marksAll}<p class="lnone">Ingen watt eller fart fra sykkelcomputeren her, så det er ingenting å merke i banen.</p>{/if}
         {#if marksAll?.peak}<label><input type="checkbox" bind:checked={showMk.peak} /><span class="lk bolt">⚡</span>Toppwatt<small>{Math.round(marksAll.peak.w)} W</small></label>{/if}
         {#if marksAll?.top}<label><input type="checkbox" bind:checked={showMk.top} /><span class="lk topk">»</span>Toppfart<small>{nb2(marksAll.top.kmh, 1)} km/t</small></label>{/if}
       </div>
@@ -1491,6 +1619,68 @@
       </label>
     </div>
   </aside>
+{/snippet}
+
+{#snippet insightBody()}
+  <div class="insight">
+    <button class="upl" onclick={() => nav('#/last-opp')}>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
+      <span>Last opp treningsdata</span>
+    </button>
+    {#if feedRows.length > 1}
+      <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
+        <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
+        <button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>
+      </div>
+    {/if}
+    {#if groupBy === 'type' && feedRows.length > 1}
+      {@const allRows = feedRows.flatMap((d) => d.rows!)}
+      {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
+        {@const rows = allRows.filter((r) => r.kind === k)}
+        {#if rows.length}
+          <h2 class="gh">{title}</h2>
+          <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>
+        {/if}
+      {/each}
+    {:else}
+      {#each feed as d (d.sid)}
+        <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small>Asker{d.kicker ? ` · ${d.kicker}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
+        {#if d.rows}
+          {#if d.rows.length}
+            <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
+          {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
+          {#if d.live}
+            {#if dragNow}{@render dragNote(dragNow)}{/if}
+            {#if stancesNow.length}{@render stanceNote(stancesNow, true)}{/if}
+            {#if sensorGaps.length}
+              <aside class="cfg" aria-label="Bolker uten sensordata">
+                <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
+                <div class="cfgb">
+                  {#each sensorGaps as g, k (k)}
+                    {@const which = g.from === g.to ? `Bolk ${g.from}` : `Bolk ${g.from}–${g.to}`}
+                    <p class="cfgh">{#if g.kind === 'tom'}<b>Ingen sensordata i {which.toLowerCase()} ({clock(g.t0)}–{clock(g.t1)}).</b> Verken watt, kadens eller puls, selv om sykkelcomputeren logget. Var den med på sykkelen, eller mistet den sensorene? Bolkene får bare rundetider.{:else}<b>{which} ({clock(g.t0)}–{clock(g.t1)}) er utenfor sykkelfila.</b> Bare rundetider der.{/if}</p>
+                  {/each}
+                </div>
+              </aside>
+            {/if}
+            {#if rawRide && !rawRide.lapPresses.length}
+              <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
+                <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
+                <div class="cfgb">
+                  <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{align ? ` (forskyvning ${sign(align.offsetMs)} s, sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
+                  <button class="cfgl" onclick={() => nav('#/innstillinger')}>Sjekk synkroniseringen ›</button>
+                </div>
+              </aside>
+            {/if}
+          {:else if d.stances.length}{@render stanceNote(d.stances, false)}{/if}
+        {:else}
+          <button class="fco fpend" onclick={() => analyzeMissing()}><small>{d.nLaps} runder, {d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">Analyser ›</span></button>
+        {/if}
+      {/each}
+    {/if}
+
+    <p class="ifoot">Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart. For intervaller er tapet tiden som gikk da farten falt mot slutten, mot farten i første del (første runde, akselerasjonen, regnes ikke med). Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
+  </div>
 {/snippet}
 
 {#snippet fcard(r: MultiRow, sub: string)}
@@ -1657,9 +1847,9 @@
       {#if !crrSrcAny}<li><b>CdA/Crr-test.</b> Tre jevne drag på 6–10 runder i ulik fart, for eksempel 35, 45 og 55 km/t, i samme stilling, med 3–5 min pause mellom. Da skilles luftmotstand fra rullemotstand. Bytt bare én ting om gangen (stilling, dekk eller trykk).</li>{/if}
       {#if !cpFit || cpFit.kind === 'indoor'}<li><b>CP-test.</b> 3 min og 12 min så hardt du klarer, med god pause imellom. På banen er best; inne fungerer, men merkes som innetrening.</li>{/if}
       {#if !curveTrack[5]}<li><b>Sprint.</b> Et par maksimale spurter på 5–10 s fra fart, på banen.</li>{/if}
-      <li>Last opp filene på forsiden som vanlig. Appen finner testene i analysen, og Zwift-filer kjennes igjen på selve fila.</li>
+      <li>Last opp filene som vanlig. Appen finner testene i analysen, og Zwift-filer kjennes igjen på selve fila.</li>
     </ul>
-    <button class="tile next" onclick={() => nav('#/')}>
+    <button class="tile next" onclick={() => nav('#/last-opp')}>
       <span class="tn">Last opp filer</span><span class="tc play" aria-hidden="true">+</span>
       <span class="ts">Banedata, sykkeldata eller innetrening</span>
       <span class="go" aria-hidden="true">›</span>
@@ -1676,7 +1866,7 @@
           {#if rawRide}<p><b>Sykkeldata</b> {rawRide.name} · {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}{ride?.hrSimulated ? ', puls simulert' : ''}</p>{/if}
         </div>
         <div class="sbtns">
-          <button class="btn-primary" onclick={() => nav('#/')}>Ny analyse</button>
+          <button class="btn-primary" onclick={() => nav('#/last-opp')}>Last opp treningsdata</button>
           <button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>
         </div>
       </div>
@@ -1769,19 +1959,26 @@
 
 {#if loading}
   <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
+{:else if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
+  <main class="screen"></main>
 {:else if screen.name === 'home'}
-  <Home onanalyze={handleFiles} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing ? () => nav('#/funnet') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
-{:else if !timing && (screen.name === 'settings' || screen.name === 'profile')}
+  <Home onanalyze={handleFiles} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'insight')}
   <header class="bar">
-    <button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>
-    <button class="brand" onclick={() => nav('#/')} aria-label="Til forsiden"><span class="mk"><Logo /></span></button>
-    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : 'Innstillinger'}</b></div>
+    {#if screen.name !== 'insight'}<button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>{/if}
+    <button class="brand" onclick={() => nav('#/')} aria-label="Til innsikt"><span class="mk"><Logo /></span></button>
+    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : 'Innsikt'}</b></div>
+    {#if screen.name === 'insight'}
+      <button class="icon" onclick={() => { void loadProfile(); nav('#/profil'); }} aria-label="Din profil" title="Din profil: kraftkurve, CP, W′ og sittestilling">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7" /></svg>
+      </button>
+    {/if}
   </header>
-  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else}{@render settingsBody()}{/if}</main>
+  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else}{@render settingsBody()}{/if}</main>
 {:else if timing && view && block && detection}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
-    <button class="brand" onclick={() => nav('#/funnet')} aria-label="Til oversikten"><span class="mk"><Logo /></span></button>
+    <button class="brand" onclick={() => nav('#/')} aria-label="Til innsikt"><span class="mk"><Logo /></span></button>
     <div class="title"><b>{barTitle}</b>{#if barSub}<small>{barSub}</small>{/if}</div>
     <button class="icon burger" class:open={menuOpen} onclick={() => (menuOpen = !menuOpen)} aria-label={menuOpen ? 'Lukk menyen' : 'Meny'} aria-expanded={menuOpen}>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path class="l1" d="M4 7h16" /><path class="l2" d="M4 12h16" /><path class="l3" d="M4 17h16" /></svg>
@@ -1800,8 +1997,8 @@
     <button class="scrim" aria-label="Lukk menyen" onclick={() => (menuOpen = false)} transition:fade={{ duration: dur }}></button>
     <nav class="menu" aria-label="Meny" transition:fly={{ x: 320, duration: reduceMotion ? 0 : 320, easing: backOut }}>
       {#each [
-        { h: '#/innsikt', t: 'Nøkkelfunn', n: ovRows.length, show: hasOverview },
-        { h: '#/funnet', t: 'Oversikt', n: nDrag, show: true },
+        { h: '#/', t: 'Innsikt', n: ovRows.length, show: true },
+        { h: '#/funnet', t: timing.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Dagen', n: nDrag, show: true },
         { h: '#/f200', t: 'F200', n: f200s.length, show: f200s.length > 0 },
         { h: '#/intervaller', t: 'Intervaller', n: intervals?.rows.length ?? 0, show: !!intervals },
         { h: '#/annet', t: 'Annet', n: sprints.length + otherBlocks.length, show: sprints.length + otherBlocks.length > 0 },
@@ -1811,10 +2008,10 @@
       {/each}
       <hr />
       <button class="mi" style:--i={4} onclick={() => { menuOpen = false; nav('#/merk'); }}><span>Merk drag</span></button>
-      <button class="mi" style:--i={4} onclick={() => { menuOpen = false; playBlock(0); }}><span>Spill av hele treningen</span></button>
+      <button class="mi" style:--i={4} onclick={() => { menuOpen = false; playBlock(0); }}><span class="mip"><TrackPlay size={20} />Spill av hele treningen</span></button>
       <button class="mi" style:--i={5} onclick={() => { menuOpen = false; nav('#/innstillinger'); }}><span>Innstillinger</span></button>
       <button class="mi" style:--i={6} onclick={() => { menuOpen = false; nav('#/rapport'); }}><span>Hele rapporten</span></button>
-      <button class="mi" style:--i={7} onclick={() => { menuOpen = false; nav('#/'); }}><span>Ny analyse</span></button>
+      <button class="mi" style:--i={7} onclick={() => { menuOpen = false; nav('#/last-opp'); }}><span>Last opp treningsdata</span></button>
     </nav>
   {/if}
   {#if reportNote}<p class="toast" role="status">{reportNote}</p>{/if}
@@ -1822,61 +2019,7 @@
   {#key screenKey}
     <main class="screen {screen.name}" out:leave in:fly={{ x: slideDir * 70, y: slideDir ? 0 : 12, duration: slideDir ? dur * 1.6 : dur, easing: slideDir ? backOut : undefined }} onintroend={() => (slideDir = 0)}>
       {#if screen.name === 'insight'}
-        <div class="insight">
-          {#if feedRows.length > 1}
-            <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
-              <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
-              <button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>
-            </div>
-          {/if}
-          {#if groupBy === 'type' && feedRows.length > 1}
-            {@const allRows = feedRows.flatMap((d) => d.rows!)}
-            {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
-              {@const rows = allRows.filter((r) => r.kind === k)}
-              {#if rows.length}
-                <h2 class="gh">{title}</h2>
-                <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>
-              {/if}
-            {/each}
-          {:else}
-            {#each feed as d (d.sid)}
-              <h2 class="fday"><span class="fdd">{d.day}</span><small>Asker{d.kicker ? ` · ${d.kicker}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
-              {#if d.rows}
-                {#if d.rows.length}
-                  <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
-                {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
-                {#if d.live}
-                  {#if dragNow}{@render dragNote(dragNow)}{/if}
-                  {#if stancesNow.length}{@render stanceNote(stancesNow, true)}{/if}
-                  {#if sensorGaps.length}
-                    <aside class="cfg" aria-label="Bolker uten sensordata">
-                      <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
-                      <div class="cfgb">
-                        {#each sensorGaps as g, k (k)}
-                          {@const which = g.from === g.to ? `Bolk ${g.from}` : `Bolk ${g.from}–${g.to}`}
-                          <p class="cfgh">{#if g.kind === 'tom'}<b>Ingen sensordata i {which.toLowerCase()} ({clock(g.t0)}–{clock(g.t1)}).</b> Verken watt, kadens eller puls, selv om sykkelcomputeren logget. Var den med på sykkelen, eller mistet den sensorene? Bolkene får bare rundetider.{:else}<b>{which} ({clock(g.t0)}–{clock(g.t1)}) er utenfor sykkelfila.</b> Bare rundetider der.{/if}</p>
-                        {/each}
-                      </div>
-                    </aside>
-                  {/if}
-                  {#if rawRide && !rawRide.lapPresses.length}
-                    <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
-                      <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
-                      <div class="cfgb">
-                        <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{align ? ` (forskyvning ${sign(align.offsetMs)} s, sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
-                        <button class="cfgl" onclick={() => nav('#/innstillinger')}>Sjekk synkroniseringen ›</button>
-                      </div>
-                    </aside>
-                  {/if}
-                {:else if d.stances.length}{@render stanceNote(d.stances, false)}{/if}
-              {:else}
-                <button class="fco fpend" onclick={() => analyzeMissing()}><small>{d.nLaps} runder, {d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">Analyser ›</span></button>
-              {/if}
-            {/each}
-          {/if}
-
-          <p class="ifoot">Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart. For intervaller er tapet tiden som gikk da farten falt mot slutten, mot farten i første del (første runde, akselerasjonen, regnes ikke med). Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
-        </div>
+        {@render insightBody()}
 
       {:else if screen.name === 'profile'}
         {@render profileBody()}
@@ -1916,63 +2059,18 @@
 
       {:else if screen.name === 'found'}
         <div class="hub">
-          {#if nDrag}
-            <h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>
-          {:else}
-            <h1 class="hubh">Analysen fant ingen strukturerte drag</h1>
+          <div class="hubtop">
+            {#if nDrag}<h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>{:else}<h1 class="hubh">Analysen fant ingen strukturerte drag</h1>{/if}
+            <button class="hubbtn" onclick={() => nav('#/merk')} aria-label="Merk drag" title="Merk drag: sett start og slutt selv">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+            <button class="hubbtn play" onclick={() => playBlock(0)} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>
+          </div>
+          {#if !nDrag}
             <p class="lead2">Det ser ut som fri kjøring, for eksempel et ritt. Merk det som var interessant selv, så får du tall og avspilling for det.</p>
           {/if}
           <p class="meta">{detection.summary} · {timing.blocks.length} {timing.blocks.length === 1 ? 'bolk' : 'bolker'}, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</p>
-          <div class="tiles">
-            {#each detection.tts as t (t.id)}
-              <button class="tile" style:--i={0} onclick={() => nav(`#/tempo/${encodeURIComponent(t.id)}`)}>
-                <span class="tn">{t.event}</span><span class="tc play" aria-hidden="true">⏱</span>
-                <span class="ts">{fmtTT(t.time)} s{ttMarks[t.id] === 'yes' ? ' · bekreftet' : ''}</span>
-                <span class="go" aria-hidden="true">›</span>
-              </button>
-            {/each}
-            {#if f200s.length}
-              <button class="tile" style:--i={0} onclick={() => nav('#/f200')}>
-                <span class="tn">F200</span><span class="tc"><Roll value={f200s.length} /></span>
-                <span class="ts">Beste tid {fmtLap(Math.min(...f200s.map((r) => r.lapTime)))} s</span>
-                <span class="go" aria-hidden="true">›</span>
-              </button>
-            {/if}
-            {#if intervals}
-              <button class="tile" style:--i={1} onclick={() => nav('#/intervaller')}>
-                <span class="tn">Intervaller</span><span class="tc"><Roll value={intervals.rows.length} /></span>
-                <span class="ts">{intervals.rows.some((x) => x.avgW !== null) ? `Snitt ${Math.round(intervals.rows.reduce((a, x) => a + (x.avgW ?? 0), 0) / intervals.rows.length)} W` : `${intervals.rows.length} drag`}</span>
-                <span class="go" aria-hidden="true">›</span>
-              </button>
-            {/if}
-            {#if sprints.length || otherBlocks.length}
-              <button class="tile" style:--i={2} onclick={() => nav('#/annet')}>
-                <span class="tn">Annet</span><span class="tc"><Roll value={sprints.length + otherBlocks.length} /></span>
-                <span class="ts">{sprints.length ? `${sprints.length} sprint${sprints.length === 1 ? '' : 'er'}, ` : ''}{otherBlocks.length} rolig{otherBlocks.length === 1 ? '' : 'e'} bolk{otherBlocks.length === 1 ? '' : 'er'}</span>
-                <span class="go" aria-hidden="true">›</span>
-              </button>
-            {/if}
-            {#if ownMarks.length}
-              <button class="tile" style:--i={3} onclick={() => nav('#/egne')}>
-                <span class="tn">Egne drag</span><span class="tc"><Roll value={ownMarks.length} /></span>
-                <span class="ts">Merket av deg</span>
-                <span class="go" aria-hidden="true">›</span>
-              </button>
-            {/if}
-            <button class="tile mark" style:--i={4} onclick={() => nav('#/merk')}>
-              <span class="tn">Merk drag</span><span class="tc add" aria-hidden="true">+</span>
-              <span class="ts">Sett start og slutt selv</span>
-            </button>
-            <button class="tile whole" style:--i={5} onclick={() => playBlock(0)}>
-              <span class="tn">Hele treningen</span><span class="tc play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8.5 5.2v13.6L19 12z" /></svg></span>
-              <span class="ts">Spill av alle bolker på banen</span>
-            </button>
-          </div>
-          <button class="tile next" style:--i={6} onclick={() => nav('#/rapport')}>
-            <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
-            <span class="ts">All tekst og alle grafer, med nedlasting og deling</span>
-            <span class="go" aria-hidden="true">›</span>
-          </button>
+          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} />
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
 
         </div>
@@ -2446,9 +2544,9 @@
   .fcres i { font-style: normal; color: var(--brand-red); }
   .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
   .fcs { flex: none; width: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
-  .fcs .pc { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-red); color: #fff; transition: transform 0.15s ease; }
+  .fcs .pc { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: transparent; border: 1.5px solid var(--grid-strong); color: var(--text-primary); transition: transform 0.15s ease, border-color 0.15s ease; }
   .fcs .pc svg { fill: currentColor; margin-left: 2px; }
-  .fcs:hover .pc { transform: scale(1.08); }
+  .fcs:hover .pc { transform: scale(1.08); border-color: var(--text-secondary); }
   .fcs:active .pc { transform: scale(0.94); }
   .srcp { flex: none; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .srcp.data { background: color-mix(in srgb, var(--brand-cyan) 22%, transparent); color: var(--text-primary); }
@@ -2515,7 +2613,15 @@
   /* Feeden: hver dag skilt av dato, sted og segmenter */
   .fday { display: flex; flex-direction: column; gap: 2px; margin: 26px 0 10px; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 17px; font-weight: 800; }
   .insight > .fday:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
+  .fday .fdd { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px; font: inherit; color: var(--text-primary); }
+  .fday .fdd:hover { color: var(--brand-cyan); }
+  .fday .fdd:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; border-radius: 4px; }
   .fday .fdd::first-letter { text-transform: uppercase; }
+  .fdgo { font-size: 20px; font-weight: 400; color: var(--text-secondary); }
+  .upl { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 4px 0 14px; padding: 12px 16px; border-radius: 12px;
+    border: 1.5px dashed var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-weight: 700; cursor: pointer; }
+  .upl:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }
+  .upl svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .fday small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
   .fpend { width: 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
   .fpgo { flex: none; font-size: 13px; font-weight: 700; color: var(--brand-yellow); }
@@ -2585,6 +2691,13 @@
   .fbtoggle, .fblink { border: 0; background: none; color: var(--brand-yellow); padding: 4px 0; font-size: 13px; font-weight: 700; }
   .fbtoggle:hover, .fblink:hover { background: none; text-decoration: underline; }
   .fblink { display: block; }
+  .mip { display: inline-flex; align-items: center; gap: 8px; }
+  .hubtop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
+    background: transparent; color: var(--text-primary); cursor: pointer; }
+  .hubbtn svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .hubbtn:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }
+  .hubbtn:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hubh { margin: 4px 0 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
   .hubh b { font-style: italic; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-top: 14px; }
@@ -2596,7 +2709,7 @@
   @keyframes tile-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
   .tile .tn { font-size: 15px; font-weight: 700; }
   .tile .tc { grid-row: span 2; font-size: 44px; font-weight: 800; font-style: italic; line-height: 1; font-variant-numeric: tabular-nums; }
-  .tile .tc.play { font-size: 26px; font-style: normal; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-red); color: #fff; }
+  .tile .tc.play { font-size: 26px; font-style: normal; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: transparent; border: 1.5px solid var(--grid-strong); color: var(--text-primary); }
   .tile .tc.play svg { fill: currentColor; margin-left: 3px; }
   .tile .tc.play.doc svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-left: 0; }
   .tile .ts { font-size: 13px; color: var(--text-secondary); }
@@ -2696,6 +2809,7 @@
   .lmenu label:hover { background: rgb(239 229 211 / 0.08); }
   .lmenu input { accent-color: var(--brand-yellow); margin: 0; }
   .lmenu small { font-size: 12px; opacity: 0.65; font-variant-numeric: tabular-nums; }
+  .lctx { margin: 2px 8px 4px; font-size: 12px; color: var(--text-secondary); }
   .lnone { margin: 4px 8px 6px; font-size: 13px; line-height: 1.4; opacity: 0.75; max-width: 240px; }
   .lk { display: inline-block; width: 16px; height: 10px; border-radius: 2px; }
   .lk.ghostk { border: 1.5px dashed var(--brand-cream); background: rgb(239 229 211 / 0.25); }
