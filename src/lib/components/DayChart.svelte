@@ -25,7 +25,13 @@
     dashed?: boolean;
     data: { t: number[]; v: (number | null)[] }[];
   }
-  export interface DaySeg { id: string; block: number; t0: number; t1: number; label: string; kind: DayKind; go: () => void }
+  export interface DaySeg {
+    id: string; block: number; t0: number; t1: number; label: string; kind: DayKind; go: () => void;
+    /** Kort tall nederst i feltet i grafen, for eksempel watt inn → ut. */
+    note?: string;
+  }
+  /** Drag som henger sammen (en serie intervaller): fra første til siste, over rundene. */
+  export interface DayGroup { id: string; label: string; b0: number; t0: number; b1: number; t1: number; go: () => void }
 </script>
 
 <script lang="ts">
@@ -37,7 +43,7 @@
    * hverandre og pausene mellom dem klemt sammen. Linjene slås av og på under grafen. Under grafen en stripe med
    * dragene analysen fant, som i energikartet på F200. Trykk på et drag for å åpne det.
    */
-  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, wholeLabel = 'Vis hele dagen', posAt, track }: {
+  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track }: {
     blocks: DayBlock[]; lines: DayLine[]; segs: DaySeg[];
     /** Lagre utsnittet som segment (vises når du har zoomet inn). */
     onsegment?: (sel: DaySel) => void;
@@ -52,6 +58,8 @@
     /** Slett et eget drag (spør først). */
     ondelete?: (id: string) => void;
     ononly?: (v: boolean) => void;
+    /** Serier som markeres over rundene. */
+    groups?: DayGroup[];
     /** Egne lenker i raden over grafen. */
     links?: Snippet;
     /** Teksten på lenken som zoomer ut igjen. */
@@ -69,7 +77,10 @@
   /** Plass til høyre: fartsaksen, og pulsaksen utenfor den når puls vises. */
   const padR = $derived.by(() => (lines.some((l) => l.axis === 'hr' && !off[l.key]) ? 74 : 40));
   /** Rundene (grå bokser) øverst, så grafen, stripen med dragene, knappene under dem og klokkeslettene. */
-  const r0 = 18, r1 = 34, p0 = 38, p1 = 52, y0 = 66, y1 = 246;
+  /** Raden med serier øverst skyver resten ned når den finnes. */
+  const gt = $derived(groups.length ? 24 : 0);
+  const g0 = 16, g1 = 34;
+  const r0 = $derived(18 + gt), r1 = $derived(34 + gt), p0 = $derived(38 + gt), p1 = $derived(52 + gt), y0 = $derived(66 + gt), y1 = $derived(246 + gt);
   /** Stripen med dragene (og knappene under) bare når det er drag å vise. */
   const hasStripe = $derived(segs.length > 0);
   const s0 = $derived(hasStripe ? 258 : y1);
@@ -237,7 +248,7 @@
   const ysL = $derived(ysOf(axL));
   const ysR = $derived(ysOf(axR));
   const ysH = $derived(ysOf(axH));
-  const gridY = Array.from({ length: N_GRID + 1 }, (_, i) => y1 - (i / N_GRID) * (y1 - y0));
+  const gridY = $derived(Array.from({ length: N_GRID + 1 }, (_, i) => y1 - (i / N_GRID) * (y1 - y0)));
   const tickVal = (ax: { min: number; max: number }, i: number) => ax.min + (i / N_GRID) * (ax.max - ax.min);
   const tickTxt = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1).replace('.', ','));
 
@@ -294,6 +305,7 @@
     }
     return { spans, marks };
   });
+  const groupsP = $derived(groups.map((g) => ({ ...g, x0: xOf(g.b0, g.t0), x1: xOf(g.b1, g.t1) })).filter((g) => Number.isFinite(g.x0) && Number.isFinite(g.x1) && g.x1 - g.x0 > 1));
   /** Alle drag på én linje i stripen; egne drag tegnes sist, så de ligger oppå et drag de overlapper. */
   const placedL = $derived([...placed].sort((a, b) => Number(a.kind === 'own') - Number(b.kind === 'own')).map((s) => ({ ...s, lane: 0 })));
   /** Skjulte drag, til lista under grafen (vis igjen). */
@@ -348,7 +360,7 @@
     hover = a ? { ...a, x: xOf(a.bi, a.t) } : null;
   }
   function ondown(e: PointerEvent) {
-    if ((e.target as Element).closest('.seg, .act') || e.button > 0) return;
+    if ((e.target as Element).closest('.seg, .act, .grp') || e.button > 0) return;
     const px = pxOf(e);
     if (px < padL || px > W - padR) return;
     const py = pyOf(e);
@@ -437,6 +449,12 @@
       {#if axR}<text x={W - padR + 6} y={y0 - 14} class="unit" style:fill={axR.color}>{axR.unit}</text>{/if}
       {#if axH}<text x={W - padR + (axR ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axH.color}>{axH.unit}</text>{/if}
       <g clip-path="url(#{clipId})">
+      {#each groupsP as g (g.id)}
+        <g class="grp" role="button" tabindex="0" aria-label="Åpne {g.label}" onclick={g.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.go(); } }}>
+          <rect x={g.x0} y={g0} width={g.x1 - g.x0} height={g1 - g0} rx="3" />
+          {#if g.x1 - g.x0 > g.label.length * 6.5 + 8}<text x={(g.x0 + g.x1) / 2} y={(g0 + g1) / 2 + 4} text-anchor="middle">{g.label}</text>{/if}
+        </g>
+      {/each}
       {#each laps as l (l.bi + ':' + l.k)}
         <rect x={l.x0 + 0.5} y={r0} width={Math.max(1, l.x1 - l.x0 - 1)} height={r1 - r0} rx="2" class="lapb" class:cur={!!hover && hover.bi === l.bi && hover.t >= l.t0 && hover.t < l.t1} class:sel={!!lapSel && laps.indexOf(l) >= lapSel[0] && laps.indexOf(l) <= lapSel[1]} />
         {#if l.x1 - l.x0 > String(l.n).length * 7 + 6}<text x={(l.x0 + l.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn" text-anchor="middle">{l.n}</text>{/if}
@@ -454,6 +472,7 @@
       {#each gaps as g, i (i)}<rect x={g.x0} y={y0} width={g.x1 - g.x0} height={y1 - y0} class="gap" />{/each}
       {#each placed as s (s.id)}
         <rect x={s.x0} y={y0} width={Math.max(1, s.x1 - s.x0)} height={y1 - y0} class="band {s.kind}" />
+        {#if s.note && s.x1 - s.x0 > s.note.length * 6 + 8}<text x={(s.x0 + s.x1) / 2} y={y1 - 6} class="bnote" text-anchor="middle">{s.note}</text>{/if}
       {/each}
       {#each lines as l, li (l.key)}
         {#if !off[l.key]}
@@ -510,7 +529,7 @@
         </button>
       {/each}
       {#each kinds as k (k)}<span><i class="sw box {k}"></i>{KIND_LABEL[k]}</span>{/each}
-      {#if pauses}<span><i class="sw box gapc"></i>Pause</span>{:else if pieces.length > 1}<span><i class="sw brkc"></i>Pause mellom bolker</span>{/if}
+      {#if pauses}<span><i class="sw box gapc"></i>Pause</span>{:else if pieces.length > 1}<span><i class="sw brkc"></i>{onlyDrag || hidden.length ? 'Tatt ut' : 'Pause mellom bolker'}</span>{/if}
       {#if hiddenSegs.length && onhide}
         <span class="hidl">
         <span>Skjult:</span>
@@ -570,6 +589,12 @@
   .seg:focus { outline: none; }
   .seg text { font-size: 12px; font-weight: 700; fill: #fff; pointer-events: none; }
   .seg.interval text, .seg.own text { fill: #10161c; }
+  .grp { cursor: pointer; }
+  .grp rect { fill: color-mix(in srgb, var(--brand-cyan) 45%, var(--surface-1)); stroke: var(--surface-1); stroke-width: 2; }
+  .grp:hover rect, .grp:focus-visible rect { stroke: var(--text-primary, currentColor); }
+  .grp:focus { outline: none; }
+  .grp text { font-size: 11px; font-weight: 700; fill: #10161c; pointer-events: none; }
+  .bnote { font-size: 11px; font-weight: 600; fill: var(--text-primary, currentColor); opacity: 0.85; pointer-events: none; font-variant-numeric: tabular-nums; }
   .psep { stroke: var(--grid-strong); stroke-width: 1; }
   .pname { font-size: 11px; fill: var(--text-secondary); }
   .pmark { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.7; }

@@ -11,7 +11,7 @@
   import { lapLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
-  import { f200Report, intervalReport, type Cause } from './lib/analysis';
+  import { f200Report, intervalReport, type Cause, type IntervalRow } from './lib/analysis';
   import CauseTag from './lib/components/CauseTag.svelte';
   import { fly, fade } from 'svelte/transition';
   import { backOut } from 'svelte/easing';
@@ -53,7 +53,8 @@
   import SegmentDialog, { type DaySel } from './lib/components/SegmentDialog.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import { rememberName } from './lib/segnames';
-  import DayChart, { type DayBlock, type DayLine, type DaySeg } from './lib/components/DayChart.svelte';
+  import { refineInterval } from './lib/refine';
+  import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
   const track = ASKER;
@@ -81,7 +82,7 @@
   type Cat = 'f200' | 'intervaller' | 'annet' | 'egne';
   type Route =
     | { name: 'home' } | { name: 'insight' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
-    | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
+    | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'series'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
     | { name: 'mark'; id: string };
   function parseHash(h: string): Route {
     const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
@@ -96,6 +97,7 @@
     if (p[0] === 'merket' && p[1]) return { name: 'mark', id: p[1] };
     if (p[0] === 'merk') return p[1] ? { name: 'mark', id: p[1] } : { name: 'found' };
     if (p[0] === 'intervall' && p[1]) return { name: 'interval', id: p[1] };
+    if (p[0] === 'serie' && p[1]) return { name: 'series', id: p[1] };
     if (p[0] === 'tempo' && p[1]) return { name: 'tt', id: p[1] };
     if (p[0] === 'spill') return { name: 'play', block: Number(p[1]) || 0 };
     return { name: 'home' };
@@ -141,7 +143,8 @@
     : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
     : screen.name === 'found' ? '#/'
     : screen.name === 'f200' ? '#/f200'
-    : screen.name === 'interval' ? '#/intervaller'
+    : screen.name === 'interval' ? (curInterval && seriesOf(curInterval.segment.id) ? `#/serie/${encodeURIComponent(seriesOf(curInterval.segment.id)!.id)}` : '#/funnet')
+    : screen.name === 'series' ? '#/funnet'
     : screen.name === 'tt' ? '#/funnet'
     : screen.name === 'mark' ? '#/funnet'
     : '#/funnet',
@@ -277,7 +280,30 @@
     while (i > 0 && secs[i - 1].from - secs[i - 1].to > 0.05) i--;
     return secs.slice(Math.max(i, secs.length - 12));
   });
-  const efforts = $derived(detection?.segments.filter((s) => ['interval', 'tempo', 'f200', 'sprint'].includes(s.type)) ?? []);
+  /**
+   * Dragene fra gjenkjenningen, med start og slutt du har rettet på intervaller og harde drag (lagres per trening).
+   * Rundene i draget (lapFrom–lapTo) regnes på nytt: hele runder som ligger innenfor.
+   */
+  let segFix = $state<Record<string, { t0: number; t1: number }>>({});
+  const segFixKey = $derived(timing ? `tp.segFix.${timing.name}|${timing.blocks[0]?.startMs ?? ''}` : '');
+  $effect(() => { if (!segFixKey) return; try { segFix = JSON.parse(localStorage.getItem(segFixKey) ?? '{}'); } catch { segFix = {}; } });
+  function saveSegFix(next: Record<string, { t0: number; t1: number }>) { segFix = next; try { localStorage.setItem(segFixKey, JSON.stringify(next)); } catch { /* ingen lagring */ } }
+  const segsAll = $derived.by((): Segment[] => {
+    if (!detection || !timing) return [];
+    return detection.segments.map((s) => {
+      // Rettet av deg, ellers start og slutt fra watten (intervaller og harde drag), ellers rundene
+      const f = segFix[s.id] ?? ((s.type === 'interval' || s.type === 'tempo') && views[s.block] ? refineInterval(views[s.block], s) : null);
+      if (!f) return s;
+      const p = timing!.blocks[s.block].passings;
+      let lapFrom = p.findIndex((x) => x >= f.t0 - 0.5);
+      let lapTo = -1;
+      for (let k = 0; k + 1 < p.length; k++) if (p[k + 1] <= f.t1 + 0.5) lapTo = k;
+      if (lapFrom < 0) lapFrom = s.lapFrom;
+      if (lapTo < lapFrom) lapTo = lapFrom;
+      return { ...s, t0: f.t0, t1: f.t1, lapFrom, lapTo };
+    });
+  });
+  const efforts = $derived(segsAll.filter((s) => ['interval', 'tempo', 'f200', 'sprint'].includes(s.type)));
 
   /** Distanse for en runde på svart strek, i samme enhet som view.lapDist: 200 m når farten kommer fra kadens (fysisk utvikling, eller kalibrert mot de raskeste rundene), ellers målt fra hjulsensoren. */
   const refDist = $derived(align ? (align.useCadence ? track.length : align.perLap) : null);
@@ -454,11 +480,66 @@
     if (f.phase) setTimeout(() => { const el = document.getElementById(`fase-${f.phase}`); if (el) { el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 4000); } }, 450);
   }
   const fastestF200 = $derived(f200s.length < 2 ? null : f200s.reduce((a, b) => (b.lapTime < a.lapTime ? b : a)).segment.id);
-  const intervalSegs = $derived(detection?.segments.filter((s) => s.type === 'interval' || s.type === 'tempo') ?? []);
+  const intervalSegs = $derived(segsAll.filter((s) => s.type === 'interval' || s.type === 'tempo'));
   const intervals = $derived(
-    detection && intervalSegs.length ? intervalReport(views, intervalSegs, detection.segments, track.length, !!ride?.hrSimulated) : null,
+    detection && intervalSegs.length ? intervalReport(views, intervalSegs, segsAll, track.length, !!ride?.hrSimulated) : null,
   );
 
+  /**
+   * Serier: intervaller (og harde drag) som henger sammen, det vil si samme type, etter hverandre med under 10 min
+   * mellom slutt og neste start. Minst to i hver. Navnet er antall × typisk varighet, for eksempel «5 × 2:10».
+   */
+  /** Navnet på en serie: typisk lengde rundet av (hele minutter, under 1 min hele 5 s), eller eksakt. Huskes. */
+  let roundSeries = $state((() => { try { return localStorage.getItem('tp.roundSeries') !== '0'; } catch { return true; } })());
+  function setRoundSeries(v: boolean) { roundSeries = v; try { localStorage.setItem('tp.roundSeries', v ? '1' : '0'); } catch { /* ingen lagring */ } }
+  const series = $derived.by(() => {
+    if (!intervals || !timing) return [];
+    const abs = (b: number, t: number) => timing!.blocks[b].startMs / 1000 + t;
+    const rows = [...intervals.rows].sort((a, b) => abs(a.segment.block, a.segment.t0) - abs(b.segment.block, b.segment.t0));
+    const out: { id: string; label: string; rows: IntervalRow[] }[] = [];
+    let cur: IntervalRow[] = [];
+    const flush = () => {
+      if (cur.length >= 2) {
+        const d = [...cur.map((x) => x.duration)].sort((a, b) => a - b)[Math.floor(cur.length / 2)];
+        const r = roundSeries ? (d >= 60 ? Math.round(d / 60) * 60 : Math.round(d / 5) * 5) : Math.round(d);
+        const mmss = r >= 60 ? `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}` : `${r} s`;
+        out.push({ id: cur[0].segment.id, label: `${cur.length} × ${mmss}`, rows: cur });
+      }
+      cur = [];
+    };
+    for (const x of rows) {
+      const prev = cur[cur.length - 1];
+      if (prev && (prev.segment.type !== x.segment.type || abs(x.segment.block, x.segment.t0) - abs(prev.segment.block, prev.segment.t1) > 600)) flush();
+      cur.push(x);
+    }
+    flush();
+    return out;
+  });
+  /** «Vis bare drag» på seriesiden: pausene mellom intervallene tas ut. */
+  let seriesOnly = $state(false);
+  /** Watt inn → ut for et intervall, til grafen. */
+  const inOut = (x: IntervalRow) => (x.wIn !== null && x.wOut !== null ? `${Math.round(x.wIn)} → ${Math.round(x.wOut)} W` : undefined);
+  const seriesOf = (id: string) => series.find((sr) => sr.rows.some((x) => x.segment.id === id)) ?? null;
+  const curSeries = $derived(screen.name === 'series' ? series.find((sr) => sr.id === screen.id) ?? null : null);
+  const seriesReport = $derived(curSeries && detection ? intervalReport(views, curSeries.rows.map((x) => x.segment), segsAll, track.length, !!ride?.hrSimulated) : null);
+  /** Grafen for et utsnitt av dagen (én bolk eller flere): bolkene klippet til fra–til, og linjene for de bolkene. */
+  function partChart(parts: { block: number; a: number; b: number }[]) {
+    return {
+      blocks: parts.map((p) => ({ ...dayBlocks[p.block], a: p.a, b: p.b })),
+      lines: dayLines.map((l) => ({ ...l, data: parts.map((p) => l.data[p.block]) })),
+      posAt: (i: number, t: number) => { const ps = views[parts[i]?.block]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; },
+    };
+  }
+  /** Fra–til per bolk for en liste med drag. */
+  function partsOf(segs: { block: number; t0: number; t1: number }[]) {
+    const m = new Map<number, { block: number; a: number; b: number }>();
+    for (const s of segs) { const p = m.get(s.block); if (p) { p.a = Math.min(p.a, s.t0); p.b = Math.max(p.b, s.t1); } else m.set(s.block, { block: s.block, a: s.t0, b: s.t1 }); }
+    return [...m.values()].sort((x, y) => x.block - y.block);
+  }
+  const dayGroups = $derived(series.map((sr): DayGroup => {
+    const f = sr.rows[0].segment, l = sr.rows[sr.rows.length - 1].segment;
+    return { id: sr.id, label: sr.label, b0: f.block, t0: f.t0, b1: l.block, t1: l.t1, go: () => nav(`#/serie/${encodeURIComponent(sr.id)}`) };
+  }));
   const ovRows = $derived(overviewRows(f200s, intervals, findings));
   const hasOverview = $derived(ovRows.length > 0 || (detection?.tts.length ?? 0) > 0);
   /** Tempoløp: bekreftet ('yes') eller avvist ('no') av brukeren, per trening. Avviste regnes som vanlige drag. */
@@ -1499,8 +1580,22 @@
     if (b - a < 1) return;
     saveMarks(ownMarks.map((x) => (x.id === m.id ? { ...x, a, b } : x)));
   }
-  /** Knappene for å endre lengden på et eget drag vises (segmentsiden). */
+  /** Flytt start eller slutt på et gjenkjent drag (intervall): ett sekund, eller til forrige/neste passering. */
+  function adjSeg(sg: Segment, edge: 'a' | 'b', kind: 'lap' | 'sec', dir: -1 | 1) {
+    const p = timing?.blocks[sg.block]?.passings;
+    if (!p?.length) return;
+    const lo = p[0], hi = p[p.length - 1];
+    let v = edge === 'a' ? sg.t0 : sg.t1;
+    if (kind === 'sec') v += dir;
+    else v = dir < 0 ? [...p].reverse().find((x) => x < v - 0.05) ?? lo : p.find((x) => x > v + 0.05) ?? hi;
+    v = Math.max(lo, Math.min(hi, v));
+    const t0 = edge === 'a' ? v : sg.t0, t1 = edge === 'b' ? v : sg.t1;
+    if (t1 - t0 < 1) return;
+    saveSegFix({ ...segFix, [sg.id]: { t0, t1 } });
+  }
+  /** Knappene for å endre lengden på et drag vises (segmentsiden og intervallsiden). Lukkes når du bytter side. */
   let editLen = $state(false);
+  $effect(() => { void screenKey; editLen = false; });
   /** Eget drag som får nytt navn. */
   let renameMark = $state<Mark | null>(null);
   /** Spill av et eget drag på banen. */
@@ -1547,7 +1642,8 @@
         : s.type === 'sprint' ? () => play(s)
         : () => nav(`#/intervall/${encodeURIComponent(s.id)}`);
       const lab = segmentLabel(s);
-      out.push({ id: s.id, block: s.block, t0: s.t0, t1: s.t1, label: lab, kind, go });
+      const row = kind === 'interval' ? intervals?.rows.find((x) => x.segment.id === s.id) : undefined;
+      out.push({ id: s.id, block: s.block, t0: s.t0, t1: s.t1, label: lab, kind, go, note: row ? inOut(row) : undefined });
     }
     for (const t of detection?.tts ?? []) out.push({ id: t.id, block: t.block, t0: t.ts, t1: t.tf, label: t.event, kind: 'tt', go: () => nav(`#/tempo/${encodeURIComponent(t.id)}`) });
     for (const i of otherBlocks) {
@@ -1566,7 +1662,7 @@
     : screen.name === 'cat' ? CAT_TITLE[screen.cat]
     : screen.name === 'mark' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Drag')
     : screen.name === 'f200' ? (curF200 ? segmentLabel(curF200.segment) : 'F200')
-    : screen.name === 'interval' ? (curInterval ? segmentLabel(curInterval.segment) : 'Intervall')
+    : screen.name === 'interval' || screen.name === 'series' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Intervall')
     : screen.name === 'tt' ? (curTT?.event ?? 'Tempoløp')
     : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
     : screen.name === 'settings' ? 'Innstillinger'
@@ -1576,6 +1672,8 @@
   const curMark = $derived(screen.name === 'mark' ? ownMarks.find((x) => x.id === screen.id) ?? null : null);
   const barSub = $derived(
     screen.name === 'f200' && curF200 ? fmtClock(timing!.blocks[curF200.segment.block].startMs + curF200.segment.t0 * 1000)
+    : screen.name === 'interval' && curInterval && timing ? `${fmtClock(timing.blocks[curInterval.segment.block].startMs + curInterval.segment.t0 * 1000)}–${fmtClock(timing.blocks[curInterval.segment.block].startMs + curInterval.segment.t1 * 1000)}`
+    : screen.name === 'series' && curSeries && timing ? (() => { const f = curSeries.rows[0].segment, l = curSeries.rows[curSeries.rows.length - 1].segment; return `${fmtClock(timing.blocks[f.block].startMs + f.t0 * 1000)}–${fmtClock(timing.blocks[l.block].startMs + l.t1 * 1000)}`; })()
     : screen.name === 'mark' && curMark && timing ? `${fmtClock(timing.blocks[curMark.block].startMs + curMark.a * 1000)}–${fmtClock(timing.blocks[curMark.block].startMs + curMark.b * 1000)}`
     : '',
   );
@@ -2032,7 +2130,6 @@
         { h: '#/', t: 'Innsikt', n: ovRows.length, show: true },
         { h: '#/funnet', t: timing.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Dagen', n: nDrag, show: true },
         { h: '#/f200', t: 'F200', n: f200s.length, show: f200s.length > 0 },
-        { h: '#/intervaller', t: 'Intervaller', n: intervals?.rows.length ?? 0, show: !!intervals },
         { h: '#/annet', t: 'Annet', n: sprints.length + otherBlocks.length, show: sprints.length + otherBlocks.length > 0 },
         { h: '#/egne', t: 'Egne drag', n: ownMarks.length, show: ownMarks.length > 0 },
       ].filter((m) => m.show) as m, i (m.h)}
@@ -2112,7 +2209,7 @@
           {#if !nDrag}
             <p class="lead2">Det ser ut som fri kjøring, for eksempel et ritt. Merk det som var interessant selv, så får du tall og avspilling for det.</p>
           {/if}
-          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track}
+          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={dayGroups}
             posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }}
             hidden={dayHidden} onlyDrag={dayOnly} ononly={(v) => saveHidden(dayHidden, v)}
             onhide={(id, h) => saveHidden(h ? [...new Set([...dayHidden, id])] : dayHidden.filter((x) => x !== id), dayOnly)}
@@ -2283,22 +2380,91 @@
       {:else if screen.name === 'interval'}
         {#if curInterval && intervals}
           {@const x = curInterval}
-          <div class="ihero">
-            <div class="time"><b>{fmtTime(x.duration)}</b></div>
-            <button class="btn-primary playbtn" onclick={() => play(x.segment)}><span aria-hidden="true">▶</span> Spill av på banen</button>
+          {@const sr = seriesOf(x.segment.id)}
+          {@const si = sr ? sr.rows.findIndex((y) => y.segment.id === x.segment.id) : -1}
+          {@const pc = partChart([{ block: x.segment.block, a: x.segment.t0, b: x.segment.t1 }])}
+          <div class="hub own">
+            <div class="hubtop">
+              <h1 class="hubh">{segmentLabel(x.segment)}</h1>
+              <button class="hubbtn" onclick={() => play(x.segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
+            </div>
+            {#if sr}
+              <p class="serie">
+                <button class="lnk" onclick={() => nav(`#/serie/${encodeURIComponent(sr.id)}`)}>{sr.label}</button>
+                <span class="sernav">
+                  <button class="sp" disabled={si <= 0} onclick={() => nav(`#/intervall/${encodeURIComponent(sr.rows[si - 1].segment.id)}`)} aria-label="Forrige">‹</button>
+                  {si + 1} av {sr.rows.length}
+                  <button class="sp" disabled={si >= sr.rows.length - 1} onclick={() => nav(`#/intervall/${encodeURIComponent(sr.rows[si + 1].segment.id)}`)} aria-label="Neste">›</button>
+                </span>
+              </p>
+            {/if}
+            <div class="kpis">
+              <div><span>Tid</span><b>{fmtTime(x.duration)}</b><small>{x.laps} runder</small></div>
+              {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W{x.wIn !== null && x.wOut !== null ? `, inn ${Math.round(x.wIn)} → ut ${Math.round(x.wOut)}` : ''}</small></div>{/if}
+              <div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>
+              <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>% variasjon i rundetid</small></div>
+              <div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>
+              {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{x.hrStart !== null && x.hrEnd !== null ? `, inn ${Math.round(x.hrStart)} → ut ${Math.round(x.hrEnd)}` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
+              {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
+            </div>
+            <div class="segwrap">
+              {#if editLen}
+                <div class="lenb">
+                  <button onclick={() => adjSeg(x.segment, 'a', 'lap', -1)}>Legg til runde</button>
+                  <button onclick={() => adjSeg(x.segment, 'a', 'sec', -1)}>Legg til 1 s</button>
+                  <button onclick={() => adjSeg(x.segment, 'a', 'sec', 1)}>Fjern 1 s</button>
+                  <button onclick={() => adjSeg(x.segment, 'a', 'lap', 1)}>Fjern runde</button>
+                </div>
+              {/if}
+              <div class="segchart">
+                <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} segs={[]} hrMax={hrMaxUse} wholeLabel="Vis hele intervallet">
+                  {#snippet links()}
+                    <button type="button" class="lnk" onclick={() => (editLen = !editLen)}>{editLen ? 'Ferdig' : 'Rediger lengde på intervall'}</button>
+                    {#if segFix[x.segment.id]}<button type="button" class="lnk" onclick={() => { const { [x.segment.id]: _, ...rest } = segFix; saveSegFix(rest); }}>Tilbakestill</button>{/if}
+                  {/snippet}
+                </DayChart>
+              </div>
+              {#if editLen}
+                <div class="lenb">
+                  <button onclick={() => adjSeg(x.segment, 'b', 'lap', 1)}>Legg til runde</button>
+                  <button onclick={() => adjSeg(x.segment, 'b', 'sec', 1)}>Legg til 1 s</button>
+                  <button onclick={() => adjSeg(x.segment, 'b', 'sec', -1)}>Fjern 1 s</button>
+                  <button onclick={() => adjSeg(x.segment, 'b', 'lap', -1)}>Fjern runde</button>
+                </div>
+              {/if}
+            </div>
+            <LapTable row={x} />
           </div>
-          <div class="kpis">
-            {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W</small></div>{/if}
-            <div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>
-            <div><span>Runder</span><b>{x.laps}</b></div>
-            <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>% variasjon i rundetid</small></div>
-            <div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>
-            {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{maxHrSet ? `, ${Math.round((100 * x.avgHr) / maxHrSet)} % av maks` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
-            {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
-          </div>
-          <LapTable row={x} />
         {:else}
           <p class="muted">Fant ikke dette intervallet i treningen.</p>
+        {/if}
+
+      {:else if screen.name === 'series'}
+        {#if curSeries && seriesReport}
+          {@const sr = curSeries}
+          {@const parts = partsOf(sr.rows.map((x) => x.segment))}
+          {@const pc = partChart(parts)}
+          {@const wAvg = sr.rows.some((x) => x.avgW !== null) ? sr.rows.reduce((a, x) => a + (x.avgW ?? 0) * x.duration, 0) / sr.rows.reduce((a, x) => a + (x.avgW !== null ? x.duration : 0), 0) : null}
+          {@const kAvg = sr.rows.reduce((a, x) => a + x.kmh * x.duration, 0) / sr.rows.reduce((a, x) => a + x.duration, 0)}
+          <div class="hub own">
+            <div class="hubtop">
+              <h1 class="hubh">{sr.label}</h1>
+              <button class="hubbtn" onclick={() => play(sr.rows[0].segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
+              <button class="lnk rnd" onclick={() => setRoundSeries(!roundSeries)}>{roundSeries ? 'Avrundet – vis eksakt' : 'Rund av'}</button>
+            </div>
+            <div class="kpis">
+              <div><span>Drag</span><b>{sr.rows.length}</b><small>{fmtTime(sr.rows.reduce((a, x) => a + x.duration, 0))} til sammen</small></div>
+              {#if wAvg !== null}<div><span>Snittwatt</span><b><Roll value={wAvg} /></b><small>W</small></div>{/if}
+              <div><span>Snittfart</span><b><Roll value={kAvg} digits={1} /></b><small>km/t</small></div>
+              {#if seriesReport.dropW !== null}<div><span>Siste mot første</span><b>{seriesReport.dropW >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropW).toFixed(1)}</b><small>% watt</small></div>{/if}
+              <div><span>Fart, siste mot første</span><b>{seriesReport.dropKmh >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropKmh).toFixed(1)}</b><small>%</small></div>
+            </div>
+            <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis hele serien" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
+              segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
+            <IntervalPanel report={seriesReport} onjump={play} />
+          </div>
+        {:else}
+          <p class="muted">Fant ikke denne serien i treningen.</p>
         {/if}
 
       {:else if screen.name === 'play'}
@@ -2509,7 +2675,7 @@
   .toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 20; margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--brand-ink); color: var(--brand-cream); font-size: 13px; }
 
   .screen { max-width: 1400px; margin: 0 auto; padding: 20px 16px calc(32px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
-  .screen.interval, .screen.settings { max-width: 1240px; }
+  .screen.settings { max-width: 1240px; }
   .screen.f200 { max-width: 1680px; }
   .muted { color: var(--text-secondary); font-size: 13px; }
 
@@ -2731,6 +2897,12 @@
   .hubname:hover { text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 6px; }
   .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hub.own .kpis { margin-top: 14px; }
+  .lnk.rnd { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+  .lnk.rnd:hover { color: var(--brand-cyan); }
+  .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
+  .sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+  .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
+  .sp:disabled { opacity: 0.3; cursor: default; }
   .segwrap { display: flex; align-items: center; gap: 12px; }
   .segchart { flex: 1; min-width: 0; }
   .lenb { flex: none; display: flex; flex-direction: column; gap: 6px; }

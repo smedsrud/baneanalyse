@@ -41,7 +41,7 @@
       </tbody>
     </table>
   </div>
-  <p class="muted">Uthevet: raskeste runde og raskeste 100 m. {row.measured100 ? 'Rundetiden og 100 m-tidene er målt av tidtakingen.' : 'Rundetiden er fra tidtakingen; 100 m-tidene er delt opp med distansen fra sykkeldataene, og forutsetter samme høyde hele runden.'}</p>
+  <p class="muted">{row.measured100 ? 'Rundetiden og 100 m-tidene er målt av tidtakingen.' : 'Rundetiden er fra tidtakingen; 100 m-tidene er delt opp med distansen fra sykkeldataene, og forutsetter samme høyde hele runden.'}</p>
 </section>
 
 <style>

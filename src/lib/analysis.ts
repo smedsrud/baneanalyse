@@ -1071,8 +1071,13 @@ export interface IntervalRow {
   fadeKmh: number;
   fadeW: number | null;
   avgHr: number | null;
-  /** Snittpuls de siste 10 s før draget (bpm). */
+  /** Snittpuls de siste 10 s før draget (bpm): pulsen inn. */
   hrStart: number | null;
+  /** Snittpuls de siste 10 s av draget (bpm): pulsen ut. */
+  hrEnd: number | null;
+  /** Watt inn og ut: første hele runde etter akselerasjonen og siste runde. */
+  wIn: number | null;
+  wOut: number | null;
   /** Pausen før dette intervallet. */
   restBefore: number | null;
   /** Tider for hver halve runde (start/mål → 100 m-streken → start/mål), i rekkefølge, og den beste. Fra sykkeldata. */
@@ -1143,6 +1148,9 @@ export function intervalReport(views: BlockView[], segs: Segment[], all: Segment
       fadeW: firstW && lastW ? ((lastW - firstW) / firstW) * 100 : null,
       avgHr: hrSimulated ? null : mean(v.hr[0], s.t0, s.t1),
       hrStart: hrSimulated || !v.hr[0] ? null : mean(v.hr[0], s.t0 - 10, s.t0),
+      hrEnd: hrSimulated || !v.hr[0] ? null : mean(v.hr[0], s.t1 - 10, s.t1),
+      wIn: v.power[0] && p[s.lapFrom + skip + 1] !== undefined ? mean(v.power[0], p[s.lapFrom + skip], p[s.lapFrom + skip + 1]) : null,
+      wOut: v.power[0] ? mean(v.power[0], p[s.lapTo], p[s.lapTo + 1]) : null,
       restBefore: prev && prev.type === 'rest' && prev.block === s.block ? prev.t1 - prev.t0 : null,
       split100: halfLaps(v, s.lapFrom, s.lapTo, trackLength),
       measured100: !!v.block.mids && trackLength === 200,
