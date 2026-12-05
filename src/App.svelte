@@ -25,7 +25,7 @@
   import Drawer from './lib/components/Drawer.svelte';
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
-  import { readFiles, pair, type TimingItem, type RideItem } from './lib/group';
+  import { pair, type TimingItem, type RideItem } from './lib/group';
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
@@ -34,7 +34,7 @@
   import { RHO, ETA, G, CAD_OPT_DEFAULT } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
-  import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, DURATIONS, durLabel, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest } from './lib/profile';
+  import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, DURATIONS, durLabel, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
@@ -49,6 +49,7 @@
   import { keyFindings, reportFindings, type Finding } from './lib/findings';
   import { overviewRows } from './lib/overview';
   import { analyseSession, type SessionAnalysis } from './lib/session';
+  import type { WorkJob, WorkResult, ReadJob, ReadResult } from './lib/analyse.worker';
   import ExportBar from './lib/components/ExportBar.svelte';
   import LapTable from './lib/components/LapTable.svelte';
   import TrackPlay from './lib/components/TrackPlay.svelte';
@@ -1182,7 +1183,6 @@
       const id = await hashOf([r.stored.data]);
       const rec: StoredSession = { id, date: localDate(r.t0), startMs: r.t0, nBlocks: 0, nLaps: 0, timing: { name: NO_TRACK, kind: 'csv', data: '', size: 0 }, ride: r.stored, created: Date.now() };
       await saveSession(rec);
-      try { if (r.stored.data instanceof ArrayBuffer) resolveWhere(id, NO_TRACK, parseRideFit(r.stored.data, r.stored.name)); } catch { /* bare stedet mangler */ }
       return (await getSession(id)) ?? rec;
     } catch { return null; }
   }
@@ -1194,13 +1194,14 @@
   async function ingest(timings: TimingItem[], allRides: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; notes: string[] }> {
     const notes: string[] = [], recs: StoredSession[] = [];
     let dup = 0;
-    const indoor = allRides.filter((r) => r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
+    const isIn = (r: RideItem) => rideInfo.get(r)?.indoor ?? (r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
+    const indoor = allRides.filter(isIn);
     const rides = allRides.filter((r) => !indoor.includes(r));
     for (const r of indoor) {
       try {
-        const ride = parseRideFit(r.stored.data as ArrayBuffer, r.file.name);
+        const sum = rideInfo.get(r)?.summary ?? summarize('indoor', parseRideFit(r.stored.data as ArrayBuffer, r.file.name), r.t0);
         const id = await hashOf([r.stored.data]);
-        await saveIndoor({ id, date: localDate(r.t0), startMs: r.t0, ride: r.stored, summary: summarize('indoor', ride, r.t0), created: Date.now() });
+        await saveIndoor({ id, date: localDate(r.t0), startMs: r.t0, ride: r.stored, summary: sum, created: Date.now() });
       } catch (e) { notes.push(`${r.file.name}: kunne ikke lagres i profilen (${e instanceof Error ? e.message : e})`); }
       const known = (await getSession(await hashOf([r.stored.data]))) !== undefined;
       const rec = await saveNoTrack(r);
@@ -1254,22 +1255,71 @@
   const WAIT = 8000;
   async function enqueue(files: File[]) {
     error = ''; notice = '';
-    const read = await readFiles(files);
+    // Lesingen skjer i workeren, så siden ikke hakker mens store FIT-filer dekodes
+    const read: { timings: TimingItem[]; rides: RideItem[]; notes: string[] } = { timings: [], rides: [], notes: [] };
+    await Promise.all(files.map(async (f) => {
+      const r = await readInWorker(f);
+      if (!r.ok) { read.notes.push(r.error); return; }
+      const lower = f.name.toLowerCase();
+      if (r.kind === 'timing') {
+        const data = lower.endsWith('.csv') ? await f.text() : await f.arrayBuffer();
+        read.timings.push({ file: f, stored: { name: f.name, kind: lower.endsWith('.csv') ? 'csv' : 'fit', data, size: f.size }, t: r.t, t0: r.t0, t1: r.t1 });
+      } else {
+        const item: RideItem = { file: f, stored: { name: f.name, kind: 'fit', data: await f.arrayBuffer(), size: f.size }, t0: r.t0, t1: r.t1 };
+        rideInfo.set(item, { indoor: r.indoor, summary: r.indoorSummary });
+        read.rides.push(item);
+      }
+    }));
     for (const n of read.notes) queue.push({ key: `e${Date.now()}${Math.random()}`, date: '', files: [], status: 'feil', waitUntil: 0, sids: [], msg: n });
     const add = (date: string, f: { name: string; kind: QKind }, put: (d: { timings: TimingItem[]; rides: RideItem[] }) => void) => {
       let it = queue.find((x) => x.date === date && x.status === 'venter');
       if (!it) { queue.push({ key: `${date}-${Date.now()}-${Math.random()}`, date, files: [], status: 'venter', waitUntil: 0, sids: [], msg: '' }); it = queue[queue.length - 1]; qData.set(it.key, { timings: [], rides: [] }); }
       if (!it.files.some((x) => x.name === f.name)) { it.files.push(f); put(qData.get(it.key)!); }
       const d = qData.get(it.key)!;
-      const complete = d.timings.length > 0 ? d.rides.length > 0 : d.rides.every((r) => r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
+      const complete = d.timings.length > 0 ? d.rides.length > 0 : d.rides.every((r) => rideInfo.get(r)?.indoor);
       it.waitUntil = complete ? 0 : Date.now() + WAIT;
     };
     for (const t of read.timings) add(localDate(t.t0), { name: t.file.name, kind: 'Banedata' }, (d) => d.timings.push(t));
     for (const r of read.rides) {
-      const ind = r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data);
+      const ind = rideInfo.get(r)?.indoor ?? false;
       add(localDate(r.t0), { name: r.file.name, kind: ind ? 'Innetrening' : 'Sykkeldata' }, (d) => d.rides.push(r));
     }
     void pump();
+  }
+  /** Analysen i egen tråd (Web Worker), så siden ikke hakker mens køen går. Startes ved første bruk. */
+  let worker: Worker | null = null;
+  let workSeq = 0;
+  const workWait = new Map<number, (r: WorkResult | ReadResult) => void>();
+  function getWorker(): Worker {
+    if (!worker) {
+      worker = new Worker(new URL('./lib/analyse.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<WorkResult | ReadResult>) => { workWait.get(e.data.id)?.(e.data); workWait.delete(e.data.id); };
+    }
+    return worker;
+  }
+  /** Les en fil i workeren (dekoding av FIT er tungt): banedata eller sykkeldata, tidsrom og om det er innetrening. */
+  async function readInWorker(f: File): Promise<ReadResult> {
+    const w = getWorker(), id = ++workSeq;
+    const data = f.name.toLowerCase().endsWith('.csv') ? await f.text() : await f.arrayBuffer();
+    return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage({ type: 'read', id, name: f.name, data } satisfies ReadJob); });
+  }
+  /** Innetrening og sammendraget til profilen, fra lesingen i workeren. */
+  const rideInfo = new WeakMap<RideItem, { indoor: boolean; summary: SessionSummary | null }>();
+  function analyseInWorker(rec: StoredSession): Promise<WorkResult> {
+    const w = getWorker();
+    const id = ++workSeq;
+    // Valg du har gjort på treningen tidligere (tempoløp, rettede drag), med samme nøkkel som når den er åpen
+    const key = `${rec.timing.name}|${rec.startMs}`;
+    const read = <T,>(k: string): T => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {} as T; } };
+    const job: WorkJob = {
+      type: 'analyse', id, sid: rec.id,
+      timing: { name: rec.timing.name, data: rec.timing.data },
+      ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
+      settings: { riderKg, bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
+      profile: { cpFit: cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: profDrag?.test.crr ?? null, profBestCda: stanceGs[0]?.cda ?? null, profMaxHr: profMaxHr?.v ?? null },
+      ttMarks: read(`tp.tt.${key}`), segFix: read(`tp.segFix.${key}`),
+    };
+    return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
   }
   let pumping = false;
   async function pump() {
@@ -1291,12 +1341,14 @@
           const res = await ingest(d.timings, d.rides);
           await refreshSessions();
           for (const rec of [...res.recs].sort((a, b) => a.startMs - b.startMs)) {
-            curSid = rec.id;
-            await openStored(rec.timing, rec.ride, { go: false, quiet: true });
+            const r = await analyseInWorker(rec);
+            if (!r.ok) throw new Error(r.error);
+            await setSummary(rec.id, r.summary as SessionSummary);
+            resolveWhere(rec.id, rec.timing.name, r.ride ? ({ indoor: r.ride.indoor, maker: r.ride.maker, start: r.ride.start } as Ride) : null);
             it.sids.push(rec.id);
-            // Gi nettleseren et pusterom mellom treningene
-            await new Promise((r) => setTimeout(r, 0));
+            void refreshSessions();
           }
+          if (res.recs.length) void loadProfile();
           it.status = res.recs.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
           it.msg = res.notes.join(' ');
           qData.delete(it.key);
@@ -1369,13 +1421,9 @@
   const profMaxHr = $derived.by(() => { let best: { v: number; from: ProfileInput } | null = null; for (const x of profIn) if (x.summary.maxHr && (!best || x.summary.maxHr > best.v)) best = { v: x.summary.maxHr, from: x }; return best; });
   /** Analyser lagrede treninger som mangler sammendrag (eldre økter), så profilen blir komplett. */
   async function fillProfile() {
-    const tr = (await allSessions()).filter((x) => !x.summary && x.ride).sort((a, b) => a.startMs - b.startMs);
-    for (let i = 0; i < tr.length; i++) {
-      curSid = tr[i].id;
-      await openStored(tr[i].timing, tr[i].ride, { go: false, label: `Bygger profilen: trening ${i + 1} av ${tr.length}` });
-    }
+    const tr = (await allSessions()).filter((x) => !x.summary && x.ride);
+    await analyzeMany(tr);
     await loadProfile();
-    nav('#/profil');
   }
   /** Stillingene i treningen som er lastet nå (rolige runder med jevn fart, utenfor F200 og sprinter). */
   const steadyNow = $derived.by(() => {
@@ -1481,7 +1529,7 @@
     try {
       // Funnradene lagres som rene data (ingen proxyer), så feeden kan vise dagen uten ny analyse
       const feed = { kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };
-      const sum = summarize('track', rawRide, Math.min(...timing.blocks.map((b) => b.startMs)), stancesNow,
+      const sum = summarize('track', rawRide, timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0, stancesNow,
         f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
         { crr: crrUse, massKg: riderKg + bikeKg, dragTest: dragHere, feed });
       await setSummary(curSid, sum);
@@ -1542,27 +1590,29 @@
   function setOnlyTrack(v: boolean) { onlyTrack = v; try { localStorage.setItem('tp.onlyTrack', v ? '1' : '0'); } catch { /* ingen lagring */ } }
   const feedShown = $derived(onlyTrack ? feed.filter((d) => !d.noTrack) : feed);
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), og funnene lagres så feeden viser alle. */
+  /** Analyser flere lagrede treninger i workeren (eldste først), uten å røre treningen som er åpen. */
+  let analyzingN = $state(0);
   async function analyzeMany(recs: StoredSession[]) {
     const sorted = [...recs].sort((a, b) => a.startMs - b.startMs);
-    for (let i = 0; i < sorted.length; i++) {
-      const rec = sorted[i];
-      // Satt før analysen, så sammendraget lagres på riktig trening
-      curSid = rec.id;
-      await openStored(rec.timing, rec.ride, { go: false, label: `Analyserer trening ${i + 1} av ${sorted.length}` });
-      if (error) return;
+    analyzingN = sorted.length;
+    for (const rec of sorted) {
+      const r = await analyseInWorker(rec);
+      if (r.ok) {
+        await setSummary(rec.id, r.summary as SessionSummary);
+        resolveWhere(rec.id, rec.timing.name, r.ride ? ({ indoor: r.ride.indoor, maker: r.ride.maker, start: r.ride.start } as Ride) : null);
+      }
+      analyzingN--;
+      void refreshSessions();
     }
     await refreshSessions();
-    nav('#/innsikt');
+    void loadProfile();
   }
   /** Lagrede treninger uten lagrede funn: analyser dem (eldste først), og åpne så den som var åpen. */
   async function analyzeMissing() {
-    const keep = curSid;
     const ids = new Set(feed.filter((d) => !d.rows).map((d) => d.sid));
     const recs = (await allSessions()).filter((x) => ids.has(x.id));
     if (!recs.length) return;
     await analyzeMany(recs);
-    if (keep && keep !== curSid) await inSession(keep, () => {});
-    nav('#/innsikt');
   }
   /** Åpner riktig trening (om den ikke er lastet) og gjør så noe i den. */
   async function inSession(sid: string, then: () => void) {
@@ -2129,7 +2179,7 @@
             {/if}
           {:else if d.stances.length}{@render stanceNote(d.stances, false)}{/if}
         {:else}
-          <button class="fco fpend" onclick={() => analyzeMissing()}><small>{d.noTrack ? 'Sykkeldata uten bane' : `${d.nLaps} runder, ${d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}`}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">Analyser ›</span></button>
+          <button class="fco fpend" disabled={analyzingN > 0} onclick={() => analyzeMissing()}><small>{d.noTrack ? 'Sykkeldata uten bane' : `${d.nLaps} runder, ${d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}`}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">{analyzingN > 0 ? `Analyserer (${analyzingN} igjen)` : 'Analyser ›'}</span></button>
         {/if}
       {/each}
     {/if}
