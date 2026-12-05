@@ -84,6 +84,9 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 ## Begreper (i morgen)
 - [ ] Bestem ett begrep for delen før 200 m: rundebrikken sier «Tilløp 1 av 2», mens fasene heter «Bygge høyde» og «Bygge fart» (og teksten bruker også «opptrapping» og «tilløp»). Velg ord, og bruk dem likt i rundebrikken, fasene, funnene, strekningstabellen og rapporten.
 
+## 2D-banen
+- [ ] Svingene ser smalere ut enn langsidene i 2D. Det er riktig sett ovenfra, fordi doseringen gjør at bredden langs dekket blir kortere (bredde × cos(dosering)). Men det ser rart ut. Brett ut dekket i 2D, så banen er like bred (bredden langs dekket) hele veien rundt, også i svingene. Høyden i banen (blå strek, rød strek, vantet) må da tegnes i samme utbrettede mål, så syklisten og linjene fortsatt står riktig.
+
 ## Profil og sittestilling (bygget 2.12)
 - [x] Sittestilling: CdA per rolig runde på svart, stillinger delt der de skifter, vist i funnene og i profilen. «Raskeste stilling hadde gitt …» på intervaller.
 - [x] Profil (#/profil, ikon i appbaren og på forsiden): kraftkurve 5 s–20 min (bane, inne som referanse), CP og W′ fra ekte maksdrag, stillinger, sprint-CdA, makspuls, vekt og kadens. Kilde på hvert tall (fra data / fra test / satt av deg) med lenke til økta.

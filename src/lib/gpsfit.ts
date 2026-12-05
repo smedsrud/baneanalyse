@@ -34,6 +34,8 @@ export interface GpsFitInput {
   floorAltitude?: number;
   /** Marker som innendørs sykling, så Strava ikke matcher segmenter (sløyfesegmenter gir falske tider). */
   indoor?: boolean;
+  /** Ta med GPS-punkter regnet ut fra banen (standard). Uten: bare watt, kadens, puls, fart, distanse og runder. */
+  gps?: boolean;
   windows: GpsWindow[];
 }
 
@@ -135,7 +137,7 @@ export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
       if (p !== null) { rec.power = Math.round(p); sumP += p; nP++; maxP = Math.max(maxP, p); }
       if (c !== null) { rec.cadence = Math.round(c); sumC += c; nC++; }
       if (h !== null && h > 0) { rec.heartRate = Math.round(h); sumH += h; nH++; }
-      if (w.block !== null) {
+      if (w.block !== null && inp.gps !== false) {
         const g = pointAt(inp, tg, w.block, x);
         rec.altitude = g.alt;
         rec.positionLat = Math.round(g.lat * SEMI);

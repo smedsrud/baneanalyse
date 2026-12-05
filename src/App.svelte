@@ -1373,24 +1373,25 @@
     return winOf(sg.block, p[sg.lapFrom], end);
   }
   const canGps = $derived(!!timing && !!ride && ride.speedSource !== 'none' && (ride.samples?.length ?? 0) > 1);
-  async function saveGps(wins: GpsWindow[], label: string) {
+  /** FIT for opplasting, merket som banesykling: uten GPS (ingen kart, ingen segmenter) eller med GPS-punkter fra banen. Samme data ellers. */
+  async function saveGps(wins: GpsWindow[], label: string, kind: 'nogps' | 'gps') {
     if (!timing || !ride) return;
     const r0 = ride.samples[0].ms, r1 = ride.samples[ride.samples.length - 1].ms;
     const ok = wins.filter((w) => w.startMs >= r0 - 1500 && w.endMs <= r1 + 1500 && w.endMs - w.startMs > 3000);
     if (!ok.length) { reportNote = 'Fant ingen data fra sykkelcomputeren for dette.'; return; }
     const res = buildGpsFit({
-      ride, views, track, windows: ok, followLine: gpsPrefs.follow, indoor: gpsPrefs.indoor,
+      ride, views, track, windows: ok, followLine: gpsPrefs.follow, indoor: false, gps: kind === 'gps',
       blockStartMs: (b) => timing!.blocks[b].startMs + offsetMs,
       lapOffset: (b, lap) => deckAll[b]?.[lap - 1] ?? null,
     });
     const day = timing.blocks[0] ? new Date(timing.blocks[0].startMs).toLocaleDateString('sv-SE', { timeZone: 'Europe/Oslo' }) : 'okt';
     const { deliver, fileName } = await import('./lib/exporter');
-    const name = `${fileName(`${day} ${label}`)}.fit`;
+    const name = `${fileName(`${day} ${label} ${kind === 'gps' ? 'gps' : 'uten-gps'}`)}.fit`;
     reportNote = '';
     const out = await deliver(new Blob([res.bytes as BlobPart], { type: 'application/octet-stream' }), name, false);
     if (out !== 'cancelled') reportNote = `Lagret ${name} (${(res.distance / 1000).toFixed(1).replace('.', ',')} km, ${res.records} punkter${ok.length < wins.length ? `, ${wins.length - ok.length} uten sykkeldata hoppet over` : ''})`;
   }
-  function dlDay() {
+  function dlDay(kind: 'nogps' | 'gps') {
     if (!timing) return;
     const bw = timing.blocks.map((_, i) => blockWin(i)).sort((a, b) => a.startMs - b.startMs);
     const wins: GpsWindow[] = [];
@@ -1398,9 +1399,9 @@
       if (!gpsPrefs.cut && i > 0 && w.startMs - bw[i - 1].endMs <= 20 * 60000) wins.push({ block: null, startMs: bw[i - 1].endMs, endMs: w.startMs });
       wins.push(w);
     });
-    void saveGps(wins, 'hele-dagen');
+    void saveGps(wins, 'hele-dagen', kind);
   }
-  function dlSegs(segs: Segment[], label: string) { void saveGps(segs.map(segWin), label); }
+  function dlSegs(segs: Segment[], label: string, kind: 'nogps' | 'gps') { void saveGps(segs.map(segWin), label, kind); }
   const scrub = () => (playing = false);
   const sign = (ms: number) => `${ms >= 0 ? '+' : '−'}${Math.abs(ms / 1000).toFixed(1)}`;
   const w = (x: number | null | undefined) => (x == null ? '–' : Math.round(x).toString());
@@ -2023,7 +2024,7 @@
               <span class="ts">Spill av alle bolker på banen</span>
             </button>
           </div>
-          {#if canGps}<GpsDownload label="Last ned dagen" sub="Fil med GPS, klar for Strava" showCut onclick={dlDay} />{/if}
+          {#if canGps}<GpsDownload label="Last ned dagen" sub="Én FIT-fil med alle bolkene, klar for Strava" showCut onclick={dlDay} />{/if}
           <button class="tile next" style:--i={6} onclick={() => nav('#/rapport')}>
             <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
             <span class="ts">All tekst og alle grafer, med nedlasting og deling</span>
@@ -2037,7 +2038,7 @@
         {#if screen.cat === 'f200'}
         {#if f200s.length}
           <section class="group">
-            {#if canGps}<GpsDownload label="Last ned alle F200" sub="Én fil, hver F200 fra start til mål" onclick={() => dlSegs(f200s.map((r) => r.segment), 'F200')} />{/if}
+            {#if canGps}<GpsDownload label="Last ned alle F200" sub="Én fil, hver F200 fra start til mål" onclick={(k) => dlSegs(f200s.map((r) => r.segment), 'F200', k)} />{/if}
                         <div class="cards">
               {#each f200s as r (r.segment.id)}
                 <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
@@ -2083,7 +2084,7 @@
         {:else if screen.cat === 'intervaller'}
         {#if intervals}
           <section class="group">
-            {#if canGps}<GpsDownload label="Last ned alle intervaller" sub="Én fil, hvert drag fra start til mål" onclick={() => dlSegs(intervals!.rows.map((x) => x.segment), 'intervaller')} />{/if}
+            {#if canGps}<GpsDownload label="Last ned alle intervaller" sub="Én fil, hvert drag fra start til mål" onclick={(k) => dlSegs(intervals!.rows.map((x) => x.segment), 'intervaller', k)} />{/if}
                         <div class="cards">
               {#each intervals.rows as x (x.segment.id)}
                 <button class="card interval" onclick={() => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`)}>
@@ -2146,7 +2147,7 @@
       {:else if screen.name === 'f200'}
         {#if curF200}
           <F200Detail report={curF200} teeth={teethOf(curF200.segment.block)} {...pager(curF200.segment.id)} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
-          {#if canGps}<GpsDownload label="Last ned denne F200" sub="Fil med GPS, fra start til mål" onclick={() => dlSegs([curF200.segment], segmentLabel(curF200.segment))} />{/if}
+          {#if canGps}<GpsDownload label="Last ned denne F200" sub="Fra start til mål" onclick={(k) => dlSegs([curF200.segment], segmentLabel(curF200.segment), k)} />{/if}
           <button class="tile next tofull" onclick={() => nav('#/rapport')}>
             <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
             <span class="ts">Alle F200 og intervaller, med nedlasting og deling</span>
@@ -2203,7 +2204,7 @@
             <div class="time"><b>{fmtTime(x.duration)}</b></div>
             <button class="btn-primary playbtn" onclick={() => play(x.segment)}><span aria-hidden="true">▶</span> Spill av på banen</button>
           </div>
-          {#if canGps}<GpsDownload label="Last ned dette draget" sub="Fil med GPS, fra start til mål" onclick={() => dlSegs([x.segment], segmentLabel(x.segment))} />{/if}
+          {#if canGps}<GpsDownload label="Last ned dette draget" sub="Fra start til mål" onclick={(k) => dlSegs([x.segment], segmentLabel(x.segment), k)} />{/if}
           <div class="kpis">
             {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W</small></div>{/if}
             <div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>
