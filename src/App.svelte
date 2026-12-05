@@ -25,7 +25,7 @@
   import Drawer from './lib/components/Drawer.svelte';
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
-  import { readFiles, pair } from './lib/group';
+  import { readFiles, pair, type TimingItem, type RideItem } from './lib/group';
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
@@ -60,6 +60,7 @@
   import { loadWhere, saveWhere, placeName, type Where } from './lib/where';
   import { loadFavs, saveFavs, favKey, curvesOf, loadFavSeries, saveFavSeries, favSeriesKey, type FavF200, type FavSeries } from './lib/favorites';
   import FavCompare from './lib/components/FavCompare.svelte';
+  import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
@@ -87,7 +88,7 @@
    */
   type Cat = 'f200' | 'annet' | 'egne';
   type Route =
-    | { name: 'home' } | { name: 'insight' } | { name: 'favs' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
+    | { name: 'home' } | { name: 'insight' } | { name: 'favs' } | { name: 'cal' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
     | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'series'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
     | { name: 'mark'; id: string };
   function parseHash(h: string): Route {
@@ -95,6 +96,7 @@
     if (p[0] === 'funnet') return { name: 'found' };
     if (p[0] === 'innsikt' || p[0] === '') return { name: 'insight' };
     if (p[0] === 'favoritter') return { name: 'favs' };
+    if (p[0] === 'kalender') return { name: 'cal' };
     if (p[0] === 'last-opp') return { name: 'home' };
     if (p[0] === 'rapport') return { name: 'report' };
     if (p[0] === 'profil') return { name: 'profile' };
@@ -116,7 +118,7 @@
   /** Skjermen som vises: innsikten er hovedsiden når det finnes treninger; uten data går resten til skjemaet. */
   const screen = $derived.by<Route>(() =>
     timing || route.name === 'settings' || route.name === 'profile' ? route
-    : (route.name === 'insight' || route.name === 'favs') && sessions.length ? route
+    : (route.name === 'insight' || route.name === 'favs' || route.name === 'cal') && sessions.length ? route
     : { name: 'home' },
   );
   const screenKey = $derived(screen.name + ('id' in screen ? screen.id ?? '' : 'block' in screen ? screen.block : 'cat' in screen ? screen.cat : ''));
@@ -147,6 +149,7 @@
     : screen.name === 'insight' ? '#/'
     : screen.name === 'home' ? '#/'
     : screen.name === 'favs' ? '#/'
+    : screen.name === 'cal' ? '#/'
     : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
     : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
@@ -1068,7 +1071,7 @@
   /** Innlasting og analyse med fremdrift: «Laster inn», så «Analyserer», så oversikten. */
   let loading = $state<{ p: number; label: string; sub: string } | null>(null);
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-  async function progressTo(p: number, ms: number) {
+  async function progressToLd(p: number, ms: number) {
     if (!loading) return;
     const from = loading.p, t0 = performance.now(), d = reduceMotion ? 0 : ms;
     for (;;) {
@@ -1079,12 +1082,15 @@
     }
   }
   interface Input { timing: { data: ArrayBuffer | string; name: string }; ride: { data: ArrayBuffer; name: string } | null; demo?: boolean }
-  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string } = {}) {
+  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string; quiet?: boolean } = {}) {
     error = '';
-    loading = { p: 0, label: opts.label ?? 'Laster inn', sub: 'Leser filene' };
+    // Stille (køen på opplastingssiden): ingen lasteskjerm og ingen kunstige pauser
+    const quiet = !!opts.quiet;
+    const progressTo = (p: number, ms: number) => (quiet ? Promise.resolve() : progressToLd(p, ms));
+    if (!quiet) loading = { p: 0, label: opts.label ?? 'Laster inn', sub: 'Leser filene' };
     try {
       const [inp] = await Promise.all([read(), progressTo(0.3, 450)]);
-      loading.sub = `Tidtaking: ${inp.timing.name}`;
+      if (loading) loading.sub = `Tidtaking: ${inp.timing.name}`;
       await nextFrame();
       // Trening uten bane: ingen tidtaking, bare sykkeldata
       const t: TimingSession = inp.timing.name === NO_TRACK && inp.timing.data === '' ? { name: NO_TRACK, blocks: [], source: 'none' }
@@ -1092,15 +1098,15 @@
       await progressTo(0.42, 250);
       let r: Ride | null = null;
       if (inp.ride) {
-        loading.sub = `Sykkelcomputer: ${inp.ride.name}`;
+        if (loading) loading.sub = `Sykkelcomputer: ${inp.ride.name}`;
         await nextFrame();
         if (isVinkFit(inp.ride.data)) throw new Error('Fila fra sykkelcomputeren ser ut som en tidtakingsfil.');
         r = parseRideFit(inp.ride.data, inp.ride.name);
         if (inp.demo && !r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       }
       await progressTo(0.5, 250);
-      loading.label = opts.label ?? 'Analyserer';
-      loading.sub = r ? 'Synkroniserer med tidtakingen' : 'Rundetider';
+      if (loading) loading.label = opts.label ?? 'Analyserer';
+      if (loading) loading.sub = r ? 'Synkroniserer med tidtakingen' : 'Rundetider';
       await nextFrame();
       timing = t;
       rawRide = r;
@@ -1110,18 +1116,18 @@
       selectBlock(0);
       runAlign();
       await progressTo(0.65, 300);
-      loading.sub = 'Finner intervaller og F200';
+      if (loading) loading.sub = 'Finner intervaller og F200';
       await nextFrame();
       void detection; void intervals;
       await progressTo(0.8, 300);
       if (r) {
-        loading.sub = 'Sammenligner med ideell utførelse';
+        if (loading) loading.sub = 'Sammenligner med ideell utførelse';
         await nextFrame();
         void f200s;
       }
       await progressTo(1, 350);
-      loading.sub = 'Ferdig';
-      await new Promise((res) => setTimeout(res, reduceMotion ? 0 : 250));
+      if (loading) loading.sub = 'Ferdig';
+      if (!quiet) await new Promise((res) => setTimeout(res, reduceMotion ? 0 : 250));
       loading = null;
       await storeSummary();
       void loadProfile();
@@ -1130,6 +1136,7 @@
     } catch (err) {
       loading = null;
       error = String(err instanceof Error ? err.message : err);
+      if (quiet) throw err;
       nav('#/last-opp');
     }
   }
@@ -1179,93 +1186,126 @@
       return (await getSession(id)) ?? rec;
     } catch { return null; }
   }
-  async function handleFiles(files: File[]) {
-    error = ''; notice = '';
-    loading = { p: 0.05, label: 'Sorterer filer', sub: `${files.length} filer` };
-    try {
-      const read = await readFiles(files);
-      loading = { p: 0.1, label: 'Sorterer filer', sub: `${read.timings.length} banedata, ${read.rides.length} sykkeldata` };
-      const { timings, notes } = read;
-      // Innetrening (Zwift, rulle): lagres som referanse i profilen, pares aldri med banedata
-      const indoor = read.rides.filter((r) => r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
-      const rides = read.rides.filter((r) => !indoor.includes(r));
-      let indoorAdded = 0;
-      for (const r of indoor) {
-        try {
-          const ride = parseRideFit(r.stored.data as ArrayBuffer, r.file.name);
-          const id = await hashOf([r.stored.data]);
-          if (await saveIndoor({ id, date: localDate(r.t0), startMs: r.t0, ride: r.stored, summary: summarize('indoor', ride, r.t0), created: Date.now() })) indoorAdded++;
-        } catch (e) { notes.push(`${r.file.name}: kunne ikke lagres (${e instanceof Error ? e.message : e})`); }
-      }
-      if (indoor.length) {
-        await loadProfile();
-        notes.push(indoorAdded ? `${indoorAdded} innetrening${indoorAdded === 1 ? '' : 'er'} lagt til profilen og som trening uten bane` : 'Innetreningen fantes fra før');
-        // Også som trening uten bane, så den vises i Innsikt og kan sammenlignes med banetreninger
-        const made: StoredSession[] = [];
-        for (const r of indoor) { const rec = await saveNoTrack(r); if (rec) made.push(rec); }
-        if (!timings.length && !rides.length) {
-          await refreshSessions();
-          loading = null; notice = notes.join('. ') + '.';
-          if (made.length === 1) { curSid = made[0].id; await openStored(made[0].timing, made[0].ride); } else nav('#/');
-          return;
+  /**
+   * Lagre filene fra én dag (allerede lest): innetrening i profilen og som trening uten bane, banedata paret med
+   * sykkeldata, sykkeldata alene koblet til lagret banetrening fra samme tid (ellers trening uten bane).
+   * Gir treningene som skal analyseres, og hvor mange som fantes fra før. Ingen skjermeffekter.
+   */
+  async function ingest(timings: TimingItem[], allRides: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; notes: string[] }> {
+    const notes: string[] = [], recs: StoredSession[] = [];
+    let dup = 0;
+    const indoor = allRides.filter((r) => r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
+    const rides = allRides.filter((r) => !indoor.includes(r));
+    for (const r of indoor) {
+      try {
+        const ride = parseRideFit(r.stored.data as ArrayBuffer, r.file.name);
+        const id = await hashOf([r.stored.data]);
+        await saveIndoor({ id, date: localDate(r.t0), startMs: r.t0, ride: r.stored, summary: summarize('indoor', ride, r.t0), created: Date.now() });
+      } catch (e) { notes.push(`${r.file.name}: kunne ikke lagres i profilen (${e instanceof Error ? e.message : e})`); }
+      const known = (await getSession(await hashOf([r.stored.data]))) !== undefined;
+      const rec = await saveNoTrack(r);
+      if (rec) { if (known && rec.summary) dup++; else recs.push(rec); }
+    }
+    if (indoor.length) void loadProfile();
+    if (!timings.length) {
+      const waiting = (await allSessions()).filter((x) => !x.ride);
+      for (const r of rides) {
+        let best: StoredSession | null = null, bd = Infinity;
+        for (const x of waiting) {
+          if (x.ride) continue;
+          const inside = x.startMs >= r.t0 - 3600e3 && x.startMs <= r.t1;
+          if (!inside && localDate(x.startMs) !== localDate(r.t0)) continue;
+          const d = Math.abs(x.startMs - r.t0);
+          if (d < bd) { bd = d; best = x; }
+        }
+        if (best) { const rec = await addRide(best, r.stored); best.ride = r.stored; recs.push(rec); }
+        else {
+          const known = (await getSession(await hashOf([r.stored.data]))) !== undefined;
+          const rec = await saveNoTrack(r);
+          if (rec) { if (known && rec.summary) dup++; else recs.push(rec); }
         }
       }
-      // Bare sykkelfiler: koble dem på lagrede treninger fra samme tid som mangler sykkeldata
-      if (!timings.length && rides.length) {
-        const waiting = (await allSessions()).filter((x) => !x.ride);
-        let linked: StoredSession[] = [];
-        const left: string[] = [];
-        for (const r of rides) {
-          let best: StoredSession | null = null, bd = Infinity;
-          for (const x of waiting) {
-            if (x.ride) continue;
-            const inside = x.startMs >= r.t0 - 3600e3 && x.startMs <= r.t1;
-            if (!inside && localDate(x.startMs) !== localDate(r.t0)) continue;
-            const d = Math.abs(x.startMs - r.t0);
-            if (d < bd) { bd = d; best = x; }
-          }
-          if (best) { const rec = await addRide(best, r.stored); best.ride = r.stored; linked.push(rec); }
-          else {
-            // Ingen banetrening å koble til: lagres som trening uten bane
-            const rec = await saveNoTrack(r);
-            if (rec) linked.push(rec);
-            left.push(`${r.file.name}: lagret som trening uten bane`);
-          }
-        }
-        await refreshSessions();
-        loading = null;
-        notice = [linked.length ? `${linked.length} ${linked.length === 1 ? 'sykkelfil koblet til lagret trening' : 'sykkelfiler koblet til lagrede treninger'}` : '', ...left, ...notes]
-          .filter(Boolean).map((b) => b.replace(/\.$/, '')).join('. ') + '.';
-
-        if (linked.length === 1) { curSid = linked[0].id; await openStored(linked[0].timing, linked[0].ride); }
-        return;
-      }
-      if (!timings.length) { loading = null; error = notes.join(' ') || 'Fant ingen tidtakingsfil. Last ned CSV for treningen fra Sporthive (MyLaps).'; return; }
-      const g = pair(timings, rides);
-      if (indoor.length) g.notes.push(...notes.splice(0));
-      let added = 0, dup = 0;
-      const recs: StoredSession[] = [];
-      for (const grp of g.groups) {
-        let rec: StoredSession | null = null;
-        try {
-          rec = await makeSession(grp.timing.t, grp.timing.stored, grp.ride?.stored ?? null);
-          if (await saveSession(rec)) added++; else dup++;
-        } catch (e) { notes.push(`Treningen ble analysert, men ikke lagret: ${e instanceof Error ? e.message : e}`); }
-        // Analysen trenger ikke lagringen: kjør den uansett
-        if (rec) recs.push(rec);
-      }
-      void requestPersist();
-      await refreshSessions();
-      const noRide = g.groups.filter((x) => !x.ride).length;
-      const bits = [added ? `${added} ${added === 1 ? 'trening' : 'treninger'} lagret` : '', dup ? `${dup} fantes fra før` : '', ...g.notes, ...notes,
-        noRide ? `Legg til ${noRide === 1 ? 'sykkelfila' : 'sykkelfilene'} etterpå, så kobles ${noRide === 1 ? 'den' : 'de'} på riktig trening` : ''].filter(Boolean);
-      notice = bits.length ? bits.map((b) => b.replace(/\.$/, '')).join('. ') + '.' : '';
-      loading = null;
-      if (recs.length === 1) { curSid = recs[0].id; await openStored(recs[0].timing, recs[0].ride); }
-      else if (recs.length > 1) await analyzeMany(recs);
-    } catch (e) { loading = null; error = String(e instanceof Error ? e.message : e); }
+      return { recs, dup, notes };
+    }
+    const g = pair(timings, rides);
+    notes.push(...g.notes);
+    for (const grp of g.groups) {
+      try {
+        const rec = await makeSession(grp.timing.t, grp.timing.stored, grp.ride?.stored ?? null);
+        if (await saveSession(rec)) recs.push(rec);
+        else { const old = await getSession(rec.id); if (old?.summary) dup++; else recs.push(rec); }
+      } catch (e) { notes.push(`Kunne ikke lagres: ${e instanceof Error ? e.message : e}`); }
+    }
+    // Sykkelfiler som ikke fant sin tidtaking i denne dagen: som over
+    if (g.looseRides.length) { const more = await ingest([], g.looseRides); recs.push(...more.recs); dup += more.dup; notes.push(...more.notes); }
+    void requestPersist();
+    return { recs, dup, notes };
   }
-  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string } = {}) {
+
+  /**
+   * Opplastingskøen: filene leses og grupperes per dag så snart de slippes, og hver dag analyseres for seg, én om
+   * gangen, mens du slipper flere. En dag med bare banedata eller bare sykkeldata venter 8 s på resten.
+   */
+  type QKind = 'Banedata' | 'Sykkeldata' | 'Innetrening';
+  interface QItem { key: string; date: string; files: { name: string; kind: QKind }[]; status: 'venter' | 'analyserer' | 'ferdig' | 'fantes' | 'feil'; waitUntil: number; sids: string[]; msg: string }
+  let queue = $state<QItem[]>([]);
+  /** Filene per kø-rad (utenfor tilstanden, så de ikke gjøres reaktive). */
+  const qData = new Map<string, { timings: TimingItem[]; rides: RideItem[] }>();
+  const WAIT = 8000;
+  async function enqueue(files: File[]) {
+    error = ''; notice = '';
+    const read = await readFiles(files);
+    for (const n of read.notes) queue.push({ key: `e${Date.now()}${Math.random()}`, date: '', files: [], status: 'feil', waitUntil: 0, sids: [], msg: n });
+    const add = (date: string, f: { name: string; kind: QKind }, put: (d: { timings: TimingItem[]; rides: RideItem[] }) => void) => {
+      let it = queue.find((x) => x.date === date && x.status === 'venter');
+      if (!it) { queue.push({ key: `${date}-${Date.now()}-${Math.random()}`, date, files: [], status: 'venter', waitUntil: 0, sids: [], msg: '' }); it = queue[queue.length - 1]; qData.set(it.key, { timings: [], rides: [] }); }
+      if (!it.files.some((x) => x.name === f.name)) { it.files.push(f); put(qData.get(it.key)!); }
+      const d = qData.get(it.key)!;
+      const complete = d.timings.length > 0 ? d.rides.length > 0 : d.rides.every((r) => r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
+      it.waitUntil = complete ? 0 : Date.now() + WAIT;
+    };
+    for (const t of read.timings) add(localDate(t.t0), { name: t.file.name, kind: 'Banedata' }, (d) => d.timings.push(t));
+    for (const r of read.rides) {
+      const ind = r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data);
+      add(localDate(r.t0), { name: r.file.name, kind: ind ? 'Innetrening' : 'Sykkeldata' }, (d) => d.rides.push(r));
+    }
+    void pump();
+  }
+  let pumping = false;
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      for (;;) {
+        const now = Date.now();
+        const it = queue.find((x) => x.status === 'venter' && x.waitUntil <= now);
+        if (!it) {
+          const w = queue.filter((x) => x.status === 'venter');
+          if (!w.length) break;
+          await new Promise((r) => setTimeout(r, Math.max(100, Math.min(...w.map((x) => x.waitUntil)) - now + 50)));
+          continue;
+        }
+        it.status = 'analyserer';
+        try {
+          const d = qData.get(it.key) ?? { timings: [], rides: [] };
+          const res = await ingest(d.timings, d.rides);
+          await refreshSessions();
+          for (const rec of [...res.recs].sort((a, b) => a.startMs - b.startMs)) {
+            curSid = rec.id;
+            await openStored(rec.timing, rec.ride, { go: false, quiet: true });
+            it.sids.push(rec.id);
+            // Gi nettleseren et pusterom mellom treningene
+            await new Promise((r) => setTimeout(r, 0));
+          }
+          it.status = res.recs.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
+          it.msg = res.notes.join(' ');
+          qData.delete(it.key);
+        } catch (e) { it.status = 'feil'; it.msg = String(e instanceof Error ? e.message : e); }
+        await refreshSessions();
+      }
+    } finally { pumping = false; }
+  }
+  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string; quiet?: boolean } = {}) {
     return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }), opts);
   }
   /** Profilen: sammendrag fra alle lagrede treninger (bane) og innetreninger. */
@@ -1477,6 +1517,26 @@
   /** Økta som er lastet inn nå (id i lagringen). */
   let curSid = $state<string | null>(null);
   let groupBy = $state<'day' | 'type' | 'fav'>('day');
+  /**
+   * Kalenderen: hver trening med sted og et kort sammendrag. Banedager bruker sammendraget fra gjenkjenningen
+   * («3 intervaller · 3 F200»), dager uten bane telles fra funnene (serier, intervaller, spurter).
+   */
+  const calDays = $derived(feed.map((d): CalDay => {
+    const w = whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor' as const, label: NO_TRACK } : { kind: 'track' as const, label: 'Asker' });
+    const rows = d.rows ?? [];
+    const lines: string[] = [];
+    if (!d.rows) lines.push('ikke analysert');
+    else if (!d.noTrack && d.kicker && !/^For få/.test(d.kicker)) lines.push(...d.kicker.split(' · '));
+    else {
+      const f2 = rows.filter((r) => r.kind === 'f200').length;
+      if (f2) lines.push(`${f2} F200`);
+      for (const r of rows.filter((x) => x.type === 'Intervaller')) lines.push(r.label.replace(/^Intervaller /, ''));
+      const one = rows.filter((x) => x.type === 'Intervall').length, sp = rows.filter((x) => x.type === 'Sprint').length;
+      if (one) lines.push(`${one} ${one === 1 ? 'intervall' : 'intervaller'}`);
+      if (sp) lines.push(`${sp} ${sp === 1 ? 'spurt' : 'spurter'}`);
+    }
+    return { sid: d.sid, startMs: d.startMs, kind: w.kind, place: w.label, lines };
+  }));
   /** Bare banetreninger i feeden (huskes). */
   let onlyTrack = $state((() => { try { return localStorage.getItem('tp.onlyTrack') === '1'; } catch { return false; } })());
   function setOnlyTrack(v: boolean) { onlyTrack = v; try { localStorage.setItem('tp.onlyTrack', v ? '1' : '0'); } catch { /* ingen lagring */ } }
@@ -1541,7 +1601,6 @@
       notice = `${r.added} ${r.added === 1 ? 'trening' : 'treninger'} importert${r.skipped ? `, ${r.skipped} fantes fra før` : ''}${r.settings ? ', innstillinger hentet' : ''}. ${r.settings ? 'Last siden på nytt for å bruke innstillingene.' : ''}`;
     } catch (e) { error = String(e instanceof Error ? e.message : e); }
   }
-  function analyzeFiles(tf: File, rf: File | null) { handleFiles(rf ? [tf, rf] : [tf]); }
   function loadTestData() {
     // 29.11: 3 intervaller og 3 F200 (60/15, deretter 60/14 på de to siste), puls og lap-trykk.
     // Tidtaking fra Sporthive (MyLaps) med 100 m-passeringer; bolkene etter treningen (kurs) har ingen sykkeldata.
@@ -1918,6 +1977,7 @@
     : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
     : screen.name === 'settings' ? 'Innstillinger'
     : screen.name === 'favs' ? 'Favoritter'
+    : screen.name === 'cal' ? 'Kalender'
     : screen.name === 'report' ? 'Rapport'
     : screen.name === 'profile' ? 'Din profil' : '',
   );
@@ -2016,6 +2076,9 @@
         {#if favs.length || favSeries.length}<button role="radio" aria-checked={groupBy === 'fav'} class:on={groupBy === 'fav'} onclick={() => (groupBy = 'fav')}>Favoritter</button>{/if}
       </div>
     {/if}
+    <button class="onlyt calb" onclick={() => nav('#/kalender')} title="Kalender">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>Kalender
+    </button>
     {#if feed.some((d) => d.noTrack) && feed.some((d) => !d.noTrack)}
       <button class="onlyt" class:on={onlyTrack} aria-pressed={onlyTrack} onclick={() => setOnlyTrack(!onlyTrack)}>Bare bane</button>
     {/if}
@@ -2106,6 +2169,12 @@
     {/if}
     {w.label}
   </span>
+{/snippet}
+
+{#snippet calPage()}
+  <div class="hub own">
+    <Calendar days={onlyTrack ? calDays.filter((x) => x.kind === 'track') : calDays} onopen={(sid) => inSession(sid, () => nav('#/funnet'))} />
+  </div>
 {/snippet}
 
 {#snippet favSeriesTable()}
@@ -2429,19 +2498,19 @@
 {:else if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
   <main class="screen"></main>
 {:else if screen.name === 'home'}
-  <Home onanalyze={handleFiles} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
-{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'insight' || screen.name === 'favs')}
+  <Home onanalyze={enqueue} {queue} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'insight' || screen.name === 'favs' || screen.name === 'cal')}
   <header class="bar">
     {#if screen.name !== 'insight'}<button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>{/if}
     <button class="brand" onclick={() => nav('#/')} aria-label="Til innsikt"><span class="mk"><Logo /></span></button>
-    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : screen.name === 'favs' ? 'Favoritter' : 'Innsikt'}</b></div>
+    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : screen.name === 'favs' ? 'Favoritter' : screen.name === 'cal' ? 'Kalender' : 'Innsikt'}</b></div>
     {#if screen.name === 'insight'}
       <button class="icon" onclick={() => { void loadProfile(); nav('#/profil'); }} aria-label="Din profil" title="Din profil: kraftkurve, CP, W′ og sittestilling">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7" /></svg>
       </button>
     {/if}
   </header>
-  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}{@render favPage()}{:else}{@render settingsBody()}{/if}</main>
+  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}{@render favPage()}{:else if screen.name === 'cal'}{@render calPage()}{:else}{@render settingsBody()}{/if}</main>
 {:else if timing && detection && ((view && block) || !timing.blocks.length)}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -2503,6 +2572,9 @@
 
       {:else if screen.name === 'favs'}
         {@render favPage()}
+
+      {:else if screen.name === 'cal'}
+        {@render calPage()}
 
       {:else if screen.name === 'profile'}
         {@render profileBody()}
@@ -3264,6 +3336,8 @@
   .wtag svg .in { opacity: 0.45; stroke-width: 1.2; }
   .wtag svg .dot { fill: currentColor; stroke: none; }
   .onlyt { margin: 0 0 10px 8px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+  .calb { display: inline-flex; align-items: center; gap: 6px; }
+  .calb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
   .onlyt.on { border-color: var(--brand-cream); color: var(--text-primary); }
   .fstar { flex: none; margin-left: 6px; fill: var(--brand-yellow); vertical-align: -2px; }
   .favcards { margin-top: 16px; }

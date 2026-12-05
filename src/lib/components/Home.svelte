@@ -3,9 +3,12 @@
   import { isVinkFit } from '../parse/vinksite';
   import type { SessionInfo } from '../store';
 
-  let { onanalyze, ontest, oncontinue = null, onsettings, onprofile, error = '', notice = '', sessions = [], usage = null, onopen, ondelete, onbackup, onrestore }: {
-    /** Analyser alle valgte filer: én trening eller flere (sorteres og pares etter tid). */
+  let { onanalyze, queue = [], onqueueopen, ontest, oncontinue = null, onsettings, onprofile, error = '', notice = '', sessions = [], usage = null, onopen, ondelete, onbackup, onrestore }: {
+    /** Legg filene i køen: de grupperes per dag og analyseres én dag om gangen. */
     onanalyze: (files: File[]) => void;
+    /** Køen: én rad per dag med filene, status og treningene som ble analysert. */
+    queue?: { key: string; date: string; files: { name: string; kind: string }[]; status: string; sids: string[]; msg: string }[];
+    onqueueopen?: (sid: string) => void;
     ontest: () => void;
     /** Data er allerede lastet: vis snarvei tilbake til analysen. */
     oncontinue?: (() => void) | null;
@@ -28,37 +31,16 @@
   /** Introen spilles første gang logoen vises i denne treningen. */
   const intro = (() => { try { if (sessionStorage.getItem('tp.intro')) return false; sessionStorage.setItem('tp.intro', '1'); } catch { /* ingen lagring */ } return true; })();
 
-  let timingFiles = $state<File[]>([]);
-  let rideFiles = $state<File[]>([]);
-  let note = $state('');
   let over = $state(false);
-
-  /** Legger filene i riktig felt: CSV (Sporthive/MyLaps, eller eldre VinkSite) og VinkSite-FIT er banedata, annen FIT er sykkeldata. Samme fil to ganger hoppes over. */
-  async function take(files: FileList | File[] | null | undefined) {
-    note = '';
-    const same = (a: File, b: File) => a.name === b.name && a.size === b.size;
-    for (const f of [...(files ?? [])]) {
-      const n = f.name.toLowerCase();
-      let kind: 'timing' | 'ride' | null = null;
-      if (n.endsWith('.csv')) kind = 'timing';
-      else if (n.endsWith('.fit')) {
-        try { kind = isVinkFit(await f.arrayBuffer()) ? 'timing' : 'ride'; }
-        catch { note = `Kunne ikke lese ${f.name}`; }
-      } else note = `${f.name}: bruk .csv eller .fit`;
-      if (kind === 'timing' && !timingFiles.some((x) => same(x, f))) timingFiles = [...timingFiles, f];
-      if (kind === 'ride' && !rideFiles.some((x) => same(x, f))) rideFiles = [...rideFiles, f];
-    }
-  }
-  /** Sykkelfiler alene kan kobles på lagrede treninger som mangler sykkeldata. */
-  // Sykkeldata alene er nok: uten banedata blir det en trening uten bane (eller den kobles til en lagret banetrening)
-  const canAnalyze = $derived(rideFiles.length > 0);
+  /** Slipp eller velg filer: rett i køen. */
+  function take(files: FileList | File[] | null | undefined) { const fs = [...(files ?? [])]; if (fs.length) onanalyze(fs); }
+  const STATUS: Record<string, string> = { venter: 'Venter', analyserer: 'Analyserer', ferdig: 'Ferdig', fantes: 'Fantes fra før', feil: 'Feil' };
   /** Lange filnavn kortes i midten, så både starten og datoen på slutten synes. */
   const short = (n: string) => (n.length > 30 ? `${n.slice(0, 12)}…${n.slice(-15)}` : n);
   /** «onsdag 2. des 2026» */
   const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.(?= \d{4})/, '');
   const pick = (e: Event) => { take((e.currentTarget as HTMLInputElement).files); (e.currentTarget as HTMLInputElement).value = ''; };
   function drop(e: DragEvent) { e.preventDefault(); over = false; take(e.dataTransfer?.files); }
-  const size = (f: File) => (f.size > 1e6 ? `${(f.size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1e3))} kB`);
 </script>
 
 <div class="home">
@@ -78,32 +60,28 @@
   </div>
 
   <div class="form">
-    <div class="drop" class:over role="group" aria-label="Filer"
+    <label class="zone" class:over
       ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={() => (over = false)} ondrop={drop}>
-      {#snippet slot(n: number, title: string, empty: string, files: File[], accept: string, remove: (f: File) => void)}
-        <div class="slot" class:ok={files.length}>
-          <span class="ico" aria-hidden="true">{files.length ? '✓' : n}</span>
-          <div class="txt">
-            <b>{title}</b>
-            {#if files.length}
-              <ul class="flist">
-                {#each files as f (f.name + f.size)}
-                  <li><span class="fname" title={f.name}>{short(f.name)}</span><span class="fsize">{size(f)}</span><button class="fx" onclick={() => remove(f)} aria-label="Fjern {f.name}">×</button></li>
-                {/each}
-              </ul>
-            {:else}<small>{empty}</small>{/if}
-          </div>
-          <label class="pick">{files.length ? 'Legg til' : 'Velg'}<input type="file" {accept} multiple onchange={pick} /></label>
-        </div>
-      {/snippet}
-      {@render slot(1, 'Banedata', 'CSV fra Sporthive (MyLaps)', timingFiles, '.csv,.fit', (f) => (timingFiles = timingFiles.filter((x) => x !== f)))}
-      <div class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M5 12h14" /></svg></div>
-      {@render slot(2, 'Sykkeldata', 'FIT inkl. watt, kadens, HR', rideFiles, '.fit', (f) => (rideFiles = rideFiles.filter((x) => x !== f)))}
-      <p class="many">Du kan velge eller slippe flere filer, også fra flere dager.</p>
-    </div>
-
-    <button class="btn-primary go" disabled={!canAnalyze} onclick={() => { onanalyze([...timingFiles, ...rideFiles]); timingFiles = []; rideFiles = []; }}>Analyser</button>
-    {#if note}<p class="err">{note}</p>{/if}
+      <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
+      <b>Slipp filene her</b>
+      <small>CSV fra Sporthive og FIT fra sykkelcomputeren, gjerne mange dager på en gang</small>
+      <input type="file" accept=".csv,.fit" multiple onchange={pick} />
+    </label>
+    {#if queue.length}
+      <ul class="queue" aria-live="polite">
+        {#each [...queue].reverse() as q (q.key)}
+          <li class="q {q.status}">
+            <div class="qh">
+              <b>{q.date ? dayLabel(q.date) : 'Fil'}</b>
+              <span class="qs">{#if q.status === 'analyserer' || q.status === 'venter'}<i class="spin" aria-hidden="true"></i>{/if}{STATUS[q.status] ?? q.status}</span>
+              {#if q.sids.length && onqueueopen}<button class="qo" onclick={() => onqueueopen(q.sids[q.sids.length - 1])}>Åpne ›</button>{/if}
+            </div>
+            {#if q.files.length}<div class="qf">{#each q.files as f (f.name)}<span class="chip {f.kind === 'Banedata' ? 'tr' : f.kind === 'Innetrening' ? 'in' : 'ri'}" title={f.name}>{f.kind}</span>{/each}</div>{/if}
+            {#if q.msg}<small class="qm">{q.msg}</small>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
 
     <div class="or"><span>eller</span></div>
@@ -119,7 +97,7 @@
           <li>
             <button class="open" onclick={() => onopen?.(s.id)}>
               <b>{dayLabel(s.date)}</b>
-              <small>{s.nLaps} runder, {s.ride ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}</small>
+              <small>{s.timing.name === 'Ingen bane' ? 'Sykkeldata uten bane' : `${s.nLaps} runder, ${s.ride ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}`}</small>
             </button>
             <button class="del" onclick={() => { if (confirm(`Slette treningen ${dayLabel(s.date)}?`)) ondelete?.(s.id); }} aria-label="Slett treningen {s.date}" title="Slett">×</button>
           </li>
@@ -135,11 +113,35 @@
       </div>
     {/if}
 
-    <p class="priv">Filene leses bare på denne enheten og sendes ikke noe sted. Treningene lagres i nettleseren din.</p>
+    <p class="priv">Filene leses bare på denne enheten, og treningene lagres i nettleseren din. For turer ute sendes bare startpunktet til OpenStreetMap, for å finne stedet.</p>
   </div>
 </div>
 
 <style>
+  .zone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 16px; border: 2px dashed var(--grid-strong); border-radius: 14px; text-align: center; cursor: pointer; color: var(--text-primary); transition: border-color 0.15s, background 0.15s; }
+  .zone:hover, .zone.over { border-color: var(--brand-cyan); background: color-mix(in srgb, var(--brand-cyan) 6%, transparent); }
+  .zone svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }
+  .zone b { font-size: 16px; }
+  .zone small { color: var(--text-secondary); font-size: 13px; }
+  .zone input { display: none; }
+  .queue { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .q { border: 1px solid var(--grid); border-radius: 10px; padding: 8px 12px; }
+  .q.feil { border-color: color-mix(in srgb, var(--brand-red) 60%, var(--grid)); }
+  .qh { display: flex; align-items: center; gap: 10px; }
+  .qh b { font-size: 14px; }
+  .qh b::first-letter { text-transform: uppercase; }
+  .qs { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; color: var(--text-secondary); }
+  .q.ferdig .qs { color: var(--status-good); }
+  .qo { all: unset; cursor: pointer; color: var(--brand-cyan); font-size: 13px; font-weight: 600; }
+  .qf { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--grid-strong); color: var(--text-secondary); }
+  .chip.tr { border-color: var(--brand-red); }
+  .chip.ri { border-color: var(--series-7); }
+  .chip.in { border-color: var(--brand-cyan); }
+  .qm { display: block; margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
+  .spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--grid-strong); border-top-color: var(--brand-cyan); animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .home { min-height: 100svh; display: flex; flex-direction: column; }
   .hero { background: var(--brand-ink); color: var(--brand-cream); padding: max(28px, env(safe-area-inset-top, 0px)) 16px 22px; text-align: center; position: relative; }
   .gear { position: absolute; right: max(10px, env(safe-area-inset-right, 0px)); top: max(10px, env(safe-area-inset-top, 0px)); z-index: 2; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--brand-cream); opacity: 0.8; }
@@ -155,38 +157,15 @@
   @media (prefers-reduced-motion: reduce) { .payoff.late { animation: none; } }
 
   .form { width: min(520px, 100%); box-sizing: border-box; margin: 0 auto; padding: 26px 16px 32px; display: flex; flex-direction: column; gap: 12px; }
-  .drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px dashed var(--grid-strong); border-radius: 14px; transition: border-color 0.15s, background 0.15s; }
-  .drop.over { border-color: var(--brand-cyan); background: var(--highlight); }
-  .slot { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
-  .ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; border: 2px solid var(--grid-strong); color: var(--text-secondary); }
-  .slot.ok .ico { background: var(--status-good); border-color: var(--status-good); color: #fff; }
-  .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .txt b { font-size: 15px; }
-  .txt small { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* «+» mellom feltene, i samme stil som 1 og 2 */
-  .plus { align-self: center; width: 30px; height: 30px; margin: -4px 0; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--grid-strong); display: grid; place-items: center; background: var(--surface-1); }
-  .plus svg { display: block; fill: none; stroke: var(--text-secondary); stroke-width: 3; stroke-linecap: round; }
-  .pick { flex: none; position: relative; overflow: hidden; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--grid-strong); background: var(--surface-1); font-size: 14px; cursor: pointer; }
-  .pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .pick:focus-within { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
-  .many { margin: 0; text-align: center; font-size: 12px; color: var(--text-secondary); padding: 4px; }
-  .go { width: 100%; padding: 14px; font-size: 16px; }
   .or { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12px; margin: 4px 0; }
   .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--grid); }
   .test { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; border-radius: 10px; font-size: 15px; }
   .test small { color: var(--text-secondary); font-size: 12px; }
   .err { color: var(--status-critical); font-size: 13px; margin: 0; }
   .priv { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
-  @media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
   .ok { color: var(--status-good); font-size: 14px; margin: 0; }
   .sess-h { font-size: 15px; margin: 8px 0 0; }
   .sess .open b::first-letter { text-transform: uppercase; }
-  .flist { list-style: none; margin: 3px 0 0; padding: 0; display: grid; gap: 2px; }
-  .flist li { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); min-width: 0; }
-  .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fsize { flex: none; font-variant-numeric: tabular-nums; }
-  .fx { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); font-size: 14px; line-height: 1; }
-  .fx:hover { background: var(--surface-2); color: var(--text-primary); }
   .sess { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .sess li { display: flex; gap: 6px; align-items: stretch; }
   .sess .open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
