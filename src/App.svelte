@@ -29,7 +29,7 @@
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
   import { ttNotes, type TT } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, CAD_OPT_DEFAULT } from './lib/constants';
+  import { RHO, ETA, G, CAD_OPT_DEFAULT } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
   import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, DURATIONS, durLabel, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest } from './lib/profile';
@@ -54,7 +54,8 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import { rememberName } from './lib/segnames';
   import { refineInterval } from './lib/refine';
-  import { loadFavs, saveFavs, favKey, type FavF200 } from './lib/favorites';
+  import { loadFavs, saveFavs, favKey, curvesOf, type FavF200 } from './lib/favorites';
+  import FavCompare from './lib/components/FavCompare.svelte';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
@@ -82,13 +83,14 @@
    */
   type Cat = 'f200' | 'annet' | 'egne';
   type Route =
-    | { name: 'home' } | { name: 'insight' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
+    | { name: 'home' } | { name: 'insight' } | { name: 'favs' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
     | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'series'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
     | { name: 'mark'; id: string };
   function parseHash(h: string): Route {
     const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     if (p[0] === 'funnet') return { name: 'found' };
     if (p[0] === 'innsikt' || p[0] === '') return { name: 'insight' };
+    if (p[0] === 'favoritter') return { name: 'favs' };
     if (p[0] === 'last-opp') return { name: 'home' };
     if (p[0] === 'rapport') return { name: 'report' };
     if (p[0] === 'profil') return { name: 'profile' };
@@ -110,7 +112,7 @@
   /** Skjermen som vises: innsikten er hovedsiden når det finnes treninger; uten data går resten til skjemaet. */
   const screen = $derived.by<Route>(() =>
     timing || route.name === 'settings' || route.name === 'profile' ? route
-    : route.name === 'insight' && sessions.length ? route
+    : (route.name === 'insight' || route.name === 'favs') && sessions.length ? route
     : { name: 'home' },
   );
   const screenKey = $derived(screen.name + ('id' in screen ? screen.id ?? '' : 'block' in screen ? screen.block : 'cat' in screen ? screen.cat : ''));
@@ -140,6 +142,7 @@
     screen.name === 'play' ? playFrom
     : screen.name === 'insight' ? '#/'
     : screen.name === 'home' ? '#/'
+    : screen.name === 'favs' ? '#/'
     : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
     : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
@@ -524,9 +527,24 @@
     if (!curSid || !timing) return;
     const k = favKey({ sid: curSid, segId: r.segment.id });
     const next = favs.some((f) => favKey(f) === k) ? favs.filter((f) => favKey(f) !== k)
-      : [...favs, { sid: curSid, segId: r.segment.id, dayMs: timing.blocks[0]?.startMs ?? 0, label: segmentLabel(r.segment), lapTime: r.lapTime, kmh: r.kmh, score: r.scoreTotal, gearInches: r.gearInches, teeth: teethOf(r.segment.block), peakW: r.peakW, topKmh: r.topKmh }];
+      : [...favs, { sid: curSid, segId: r.segment.id, dayMs: timing.blocks[0]?.startMs ?? 0, label: segmentLabel(r.segment), lapTime: r.lapTime, kmh: r.kmh, score: r.scoreTotal, gearInches: r.gearInches, teeth: teethOf(r.segment.block), peakW: r.peakW, topKmh: r.topKmh, ...curvesOf(r) }];
     favs = next; saveFavs(next);
   }
+  // Favoritter lagret før kurvene fantes: fyll dem inn når treningen er åpen
+  $effect(() => {
+    if (!curSid || !f200s.length) return;
+    let changed = false;
+    const next = favs.map((f) => {
+      if (f.sid !== curSid || (f.wattAlong && f.kmhAlong)) return f;
+      const r = f200s.find((x) => x.segment.id === f.segId);
+      if (!r || !r.wattCurve) return f;
+      changed = true;
+      return { ...f, ...curvesOf(r) };
+    });
+    if (changed) { favs = next; saveFavs(next); }
+  });
+  /** Favoritt som venter på bekreftet fjerning (fra tabellen). */
+  let favDel = $state<FavF200 | null>(null);
   /** Grupperaden for F200 på dagssiden: fra første til siste F200, til siden for dagens F200. */
   const f200Group = $derived.by((): DayGroup[] => {
     if (f200s.length < 2) return [];
@@ -1262,6 +1280,18 @@
   const lapsCda = $derived(detection?.ftp ? cdaLaps(steadyNow, riderKg + bikeKg, detection.ftp, crrUse) : []);
   const stancesNow = $derived(stances(lapsCda));
   /**
+   * CdA i et intervall: median av de jevne rundene etter akselerasjonen (første runde regnes ikke med), med farten du
+   * faktisk kjørte (distanse fra sykkelen, ikke svart strek) og watt til fartsendring trukket fra. Minst to runder.
+   */
+  function intervalCda(sg: Segment): { cda: number; n: number } | null {
+    const m = riderKg + bikeKg;
+    const xs = steadyNow.filter((l) => l.block === sg.block && l.lap - 1 >= sg.lapFrom + 1 && l.lap - 1 <= sg.lapTo)
+      .map((l) => { const v = l.kmh / 3.6; return (ETA * l.w - l.acc - crrUse * m * G * v) / (0.5 * RHO * v ** 3); })
+      .filter((c) => c > 0.12 && c < 0.6).sort((a, b) => a - b);
+    return xs.length >= 2 ? { cda: xs[Math.floor(xs.length / 2)], n: xs.length } : null;
+  }
+  const cdaBySeg = $derived(Object.fromEntries((intervals?.rows ?? []).map((x) => [x.segment.id, intervalCda(x.segment)?.cda ?? null])));
+  /**
    * Bolker uten sensordata: inne i opptaket uten watt, kadens og puls (Karoo var ikke med, eller mistet sensorene),
    * eller utenfor opptaket (før start eller etter stopp på Karoo). Samlet i sammenhengende strekk med klokkeslett.
    */
@@ -1356,7 +1386,7 @@
   });
   /** Økta som er lastet inn nå (id i lagringen). */
   let curSid = $state<string | null>(null);
-  let groupBy = $state<'day' | 'type'>('day');
+  let groupBy = $state<'day' | 'type' | 'fav'>('day');
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), og funnene lagres så feeden viser alle. */
   async function analyzeMany(recs: StoredSession[]) {
     const sorted = [...recs].sort((a, b) => a.startMs - b.startMs);
@@ -1687,6 +1717,7 @@
     : screen.name === 'tt' ? (curTT?.event ?? 'Tempoløp')
     : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
     : screen.name === 'settings' ? 'Innstillinger'
+    : screen.name === 'favs' ? 'Favoritter'
     : screen.name === 'report' ? 'Rapport'
     : screen.name === 'profile' ? 'Din profil' : '',
   );
@@ -1778,13 +1809,19 @@
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
       <span>Last opp treningsdata</span>
     </button>
-    {#if feedRows.length > 1}
+    {#if feedRows.length > 1 || favs.length}
       <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
         <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
-        <button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>
+        {#if feedRows.length > 1}<button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>{/if}
+        {#if favs.length}<button role="radio" aria-checked={groupBy === 'fav'} class:on={groupBy === 'fav'} onclick={() => (groupBy = 'fav')}>Favoritter</button>{/if}
       </div>
     {/if}
-    {#if groupBy === 'type' && feedRows.length > 1}
+    {#if groupBy === 'fav' && favs.length}
+      <p class="favlnk"><button class="lnk" onclick={() => nav('#/favoritter')}>Sammenlign favoritter</button></p>
+      {@const favRows = feedRows.flatMap((d) => d.rows!).filter((r) => r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id))}
+      {@render favTable()}
+      {#if favRows.length}<ul class="fcards favcards">{#each favRows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>{/if}
+    {:else if groupBy === 'type' && feedRows.length > 1}
       {@const allRows = feedRows.flatMap((d) => d.rows!)}
       {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
         {@const rows = allRows.filter((r) => r.kind === k)}
@@ -1834,6 +1871,39 @@
   </div>
 {/snippet}
 
+{#snippet favPage()}
+  <div class="hub own">
+    <div class="hubtop"><h1 class="hubh">Favoritter</h1></div>
+    {#if favs.length}
+      <div class="kpis">
+        <div><span>F200</span><b>{favs.length}</b><small>{new Set(favs.map((f) => f.sid)).size} {new Set(favs.map((f) => f.sid)).size === 1 ? 'dag' : 'dager'}</small></div>
+        <div><span>Beste tid</span><b>{fmtLap(Math.min(...favs.map((f) => f.lapTime)))}</b><small>s</small></div>
+        {#if favs.some((f) => f.score !== null)}<div><span>Beste utførelse</span><b>{Math.max(...favs.map((f) => f.score ?? 0))}</b><small>% av ideell innsats</small></div>{/if}
+      </div>
+      <FavCompare {favs} dayLabel={dayName} />
+      {@render favTable()}
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet favTable()}
+<div class="tw">
+  <table>
+    <thead><tr><th>Dag</th><th>F200</th><th>Tid</th><th>km/t</th><th>Utførelse</th><th>Toppfart</th><th>Toppwatt</th><th>Gir</th><th></th></tr></thead>
+    <tbody>
+      {#each [...favs].sort((a, b) => a.lapTime - b.lapTime) as f (favKey(f))}
+        <tr class:cur={f.sid === curSid} onclick={() => inSession(f.sid, () => nav(`#/f200/${encodeURIComponent(f.segId)}`))}>
+          <td>{dayName(f.dayMs)}</td><td>{f.label}</td><td>{fmtLap(f.lapTime)}</td><td>{f.kmh.toFixed(1)}</td>
+          <td>{f.score ?? '–'}{f.score !== null ? ' %' : ''}</td><td>{f.topKmh?.toFixed(1) ?? '–'}</td><td>{f.peakW !== null ? Math.round(f.peakW) : '–'}</td>
+          <td>{f.teeth ?? (f.gearInches ? `${f.gearInches.toFixed(1)} in` : '–')}</td>
+          <td class="favc"><button class="favb on" onclick={(e) => { e.stopPropagation(); favDel = f; }} aria-label="Fjern som favoritt" title="Fjern som favoritt"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
+{/snippet}
+
 {#snippet fcard(r: MultiRow, sub: string)}
   {#if r.group}
   <li class="fcard">
@@ -1870,7 +1940,7 @@
   {:else}
   <li class="fcard">
     <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
-      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
+      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
       {#if r.cause}
         {@const alts = (r.causeAlt ?? []).filter((c) => c !== r.cause && (c === 'krefter') !== (r.cause === 'krefter'))}
@@ -2114,18 +2184,18 @@
   <main class="screen"></main>
 {:else if screen.name === 'home'}
   <Home onanalyze={handleFiles} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
-{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'insight')}
+{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'insight' || screen.name === 'favs')}
   <header class="bar">
     {#if screen.name !== 'insight'}<button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>{/if}
     <button class="brand" onclick={() => nav('#/')} aria-label="Til innsikt"><span class="mk"><Logo /></span></button>
-    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : 'Innsikt'}</b></div>
+    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : screen.name === 'favs' ? 'Favoritter' : 'Innsikt'}</b></div>
     {#if screen.name === 'insight'}
       <button class="icon" onclick={() => { void loadProfile(); nav('#/profil'); }} aria-label="Din profil" title="Din profil: kraftkurve, CP, W′ og sittestilling">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7" /></svg>
       </button>
     {/if}
   </header>
-  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else}{@render settingsBody()}{/if}</main>
+  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}{@render favPage()}{:else}{@render settingsBody()}{/if}</main>
 {:else if timing && view && block && detection}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -2184,6 +2254,9 @@
     <main class="screen {screen.name}" out:leave in:fly={{ x: slideDir * 70, y: slideDir ? 0 : 12, duration: slideDir ? dur * 1.6 : dur, easing: slideDir ? backOut : undefined }} onintroend={() => (slideDir = 0)}>
       {#if screen.name === 'insight'}
         {@render insightBody()}
+
+      {:else if screen.name === 'favs'}
+        {@render favPage()}
 
       {:else if screen.name === 'profile'}
         {@render profileBody()}
@@ -2280,22 +2353,8 @@
                   </table>
             </div>
             {#if favs.length}
-              <h2 class="favh">Favoritter</h2>
-              <div class="tw">
-                <table>
-                  <thead><tr><th>Dag</th><th>F200</th><th>Tid</th><th>km/t</th><th>Utførelse</th><th>Toppfart</th><th>Toppwatt</th><th>Gir</th><th></th></tr></thead>
-                  <tbody>
-                    {#each [...favs].sort((a, b) => a.lapTime - b.lapTime) as f (favKey(f))}
-                      <tr class:cur={f.sid === curSid} onclick={() => inSession(f.sid, () => nav(`#/f200/${encodeURIComponent(f.segId)}`))}>
-                        <td>{dayName(f.dayMs)}</td><td>{f.label}</td><td>{fmtLap(f.lapTime)}</td><td>{f.kmh.toFixed(1)}</td>
-                        <td>{f.score ?? '–'}{f.score !== null ? ' %' : ''}</td><td>{f.topKmh?.toFixed(1) ?? '–'}</td><td>{f.peakW !== null ? Math.round(f.peakW) : '–'}</td>
-                        <td>{f.teeth ?? (f.gearInches ? `${f.gearInches.toFixed(1)} in` : '–')}</td>
-                        <td class="favc"><button class="favb on" onclick={(e) => { e.stopPropagation(); favs = favs.filter((x) => favKey(x) !== favKey(f)); saveFavs(favs); }} aria-label="Fjern som favoritt" title="Fjern som favoritt"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
+              <h2 class="favh"><button class="lnk favhl" onclick={() => nav('#/favoritter')}>Favoritter</button></h2>
+              {@render favTable()}
             {/if}
           </div>
         {/if}
@@ -2445,6 +2504,7 @@
               <div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>
               {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{x.hrStart !== null && x.hrEnd !== null ? `, inn ${Math.round(x.hrStart)} → ut ${Math.round(x.hrEnd)}` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
               {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
+              {#if intervalCda(x.segment)}{@const c = intervalCda(x.segment)!}<div><span>CdA</span><b>{nb2(c.cda, 3)}</b><small>median av {c.n} jevne runder</small></div>{/if}
             </div>
             <div class="segwrap">
               {#if editLen}
@@ -2500,7 +2560,7 @@
             </div>
             <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis hele serien" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
               segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
-            <IntervalPanel report={seriesReport} onjump={play} />
+            <IntervalPanel report={seriesReport} onjump={play} cda={cdaBySeg} />
           </div>
         {:else}
           <p class="muted">Fant ikke denne serien i treningen.</p>
@@ -2694,6 +2754,12 @@
       {/if}
     </main>
   {/key}
+{/if}
+
+{#if favDel}
+  {@const f = favDel}
+  <ConfirmDialog title="Fjerne {f.label} {dayName(f.dayMs)} fra favoritter?" ok="Fjern"
+    onok={() => { favs = favs.filter((x) => favKey(x) !== favKey(f)); saveFavs(favs); favDel = null; }} oncancel={() => (favDel = null)} />
 {/if}
 
 <style>
@@ -2943,6 +3009,10 @@
   .favc { width: 28px; padding-right: 0; }
   .favb { padding: 2px; border: 0; background: none; color: var(--text-secondary); line-height: 0; cursor: pointer; }
   .favb:hover { color: var(--text-primary); background: none; }
+  .fstar { flex: none; margin-left: 6px; fill: var(--brand-yellow); vertical-align: -2px; }
+  .favcards { margin-top: 16px; }
+  .favlnk { margin: 0 0 8px; }
+  .favhl { color: var(--text-primary); font-weight: 800; }
   .favh { margin: 18px 0 4px; font-size: 16px; font-weight: 800; }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }

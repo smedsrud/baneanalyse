@@ -276,6 +276,13 @@
       .filter((l) => l.t1 > pc.a + 0.2 && l.t0 < pc.b - 0.2)
       .map((l) => ({ ...l, x0: x(Math.max(pc.a, l.t0)), x1: x(Math.min(pc.b, l.t1)) }));
   }));
+  /** Rullestarten før første passering i en bolk (ingen rundetid ennå): egen boks i runderaden. */
+  const rollouts = $derived(pieces.flatMap((pc, pi) => {
+    const first = blocks[pc.bi].passings[0];
+    if (first === undefined || pc.a >= first - 0.5) return [];
+    const x = (t: number) => left[pi] + (t - pc.a) * pxPerS;
+    return [{ pi, x0: x(pc.a), x1: x(Math.min(pc.b, first)) }];
+  }));
   const placed = $derived(segs.filter((s) => s.block < blocks.length && !hid.has(s.id) && !(onlyDrag && s.kind === 'other'))
     .map((s) => ({ ...s, x0: xOf(s.block, s.t0), x1: xOf(s.block, s.t1) })).filter((s) => Number.isFinite(s.x0) && s.x1 - s.x0 > 0.5));
   /**
@@ -457,6 +464,10 @@
           {#if g.x1 - g.x0 > g.label.length * 6.5 + 8}<text x={(g.x0 + g.x1) / 2} y={(g0 + g1) / 2 + 4} text-anchor="middle">{g.label}</text>{/if}
         </g>
       {/each}
+      {#each rollouts as ro (ro.pi)}
+        <rect x={ro.x0 + 0.5} y={r0} width={Math.max(1, ro.x1 - ro.x0 - 1)} height={r1 - r0} rx="2" class="lapb roll" />
+        {#if ro.x1 - ro.x0 > 50}<text x={(ro.x0 + ro.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn roll" text-anchor="middle">rollout</text>{/if}
+      {/each}
       {#each laps as l (l.bi + ':' + l.k)}
         <rect x={l.x0 + 0.5} y={r0} width={Math.max(1, l.x1 - l.x0 - 1)} height={r1 - r0} rx="2" class="lapb" class:cur={!!hover && hover.bi === l.bi && hover.t >= l.t0 && hover.t < l.t1} class:sel={!!lapSel && laps.indexOf(l) >= lapSel[0] && laps.indexOf(l) <= lapSel[1]} />
         {#if l.x1 - l.x0 > String(l.n).length * 7 + 6}<text x={(l.x0 + l.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn" text-anchor="middle">{l.n}</text>{/if}
@@ -563,6 +574,8 @@
   .brush { fill: color-mix(in srgb, var(--brand-cyan) 18%, transparent); stroke: var(--brand-cyan); stroke-width: 1; pointer-events: none; }
   .lapb { fill: var(--grid-strong); opacity: 0.55; }
   .lapb.cur { opacity: 1; }
+  .lapb.roll { opacity: 0.3; }
+  .lapn.roll { fill: var(--text-secondary); font-style: italic; }
   .lapb.sel { fill: var(--brand-cyan); opacity: 0.7; }
   .lapn { font-size: 10px; fill: var(--text-primary); pointer-events: none; font-variant-numeric: tabular-nums; }
   .lnk { all: unset; cursor: pointer; color: var(--brand-cyan); font-weight: 600; }

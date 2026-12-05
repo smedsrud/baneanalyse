@@ -4,7 +4,8 @@
   import { fmtTime } from '../model';
   import Checks from './Checks.svelte';
 
-  let { report, onjump }: { report: IntervalReport; onjump?: (s: Segment) => void } = $props();
+  let { report, onjump, cda = {} }: { report: IntervalReport; onjump?: (s: Segment) => void; cda?: Record<string, number | null> } = $props();
+  const hasCda = $derived(report.rows.some((x) => cda[x.segment.id] != null));
   const r = $derived(report);
   const first = $derived(r.rows[0]);
   const pct = (x: number | null) => (x === null ? '–' : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)} %`);
@@ -40,6 +41,7 @@
           <th>km/t</th>{#if has100}<th title="Beste halve runde (start/mål til 100 m-streken, eller tilbake), regnet fra sykkeldata. Hold over for alle.">Beste 100 m</th>{/if}<th title="Variasjon i rundetid">Jevnhet</th><th class="sparkcol" aria-label="Rundetidene"></th><th title="Fart, siste mot første tredjedel">Fall i draget</th>
           {#if hasW}<th title="Snittwatt i forhold til første drag">Mot første</th>{/if}
           {#if hasHr}<th>Puls</th><th title="Snitt 10 s før start → siste 10 s">Puls inn → ut</th>{/if}
+          {#if hasCda}<th title="Luftmotstand × frontareal, median av de jevne rundene etter akselerasjonen">CdA</th>{/if}
           <th>Pause før</th><th></th>
         </tr>
       </thead>
@@ -61,6 +63,7 @@
             <td>{pct(x.fadeKmh)}</td>
             {#if hasW}<td>{first.avgW && x.avgW ? pct(((x.avgW - first.avgW) / first.avgW) * 100) : '–'}</td>{/if}
             {#if hasHr}<td>{x.avgHr === null ? '–' : Math.round(x.avgHr)}</td><td>{x.hrStart === null ? '–' : Math.round(x.hrStart)} → {x.hrEnd === null ? '–' : Math.round(x.hrEnd)}</td>{/if}
+            {#if hasCda}<td>{cda[x.segment.id] != null ? cda[x.segment.id]!.toFixed(3).replace('.', ',') : '–'}</td>{/if}
             <td>{x.restBefore === null ? '–' : fmtTime(x.restBefore)}</td>
             <td>{#if onjump}<button onclick={() => onjump(x.segment)}>Vis</button>{/if}</td>
           </tr>

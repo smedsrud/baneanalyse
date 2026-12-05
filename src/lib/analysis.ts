@@ -220,6 +220,8 @@ export interface F200Report {
   usedCurve: { x: number; you: number; ideal: number; youTot: number; idealTot: number }[] | null;
   /** Watt langs banen, deg mot ideell innsats. */
   wattCurve: { x: number; you: number; ideal: number | null }[] | null;
+  /** Fart langs banen (km/t), samme x som wattCurve (meter før start/mål, minus inne i 200m). */
+  kmhCurve: { x: number; kmh: number }[] | null;
   /** Hva watt-fallet etter beste 10 s koster, mot å holde snittwatten fra beste 10 s inn til mål. */
   /** Hva som mangler når vurderingen mot ideell innsats ikke kan lages (vises til brukeren). */
   missing: string[];
@@ -591,6 +593,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let valueMap: ValueSeg[] | null = null;
   let usedCurve: F200Report['usedCurve'] = null;
   let wattCurve: { x: number; you: number; ideal: number | null }[] | null = null;
+  let kmhCurve: F200Report['kmhCurve'] = null;
   let fade: F200Report['fade'] = null;
   let hill: F200Report['hill'] = null;
   let hillUse: F200Report['hillUse'] = null;
@@ -599,9 +602,13 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     const x0 = where(a0).meters;
     const bins = Math.ceil((x0 + L) / 0.5) + 2;
     const sum: number[] = new Array(bins).fill(0), cnt: number[] = new Array(bins).fill(0);
+    const sumV: number[] = new Array(bins).fill(0), cntV: number[] = new Array(bins).fill(0);
     for (let t = a0; t <= e200; t += 0.1) {
       const k = Math.round((x0 - where(t).meters) / 0.5);
-      if (k >= 0 && k < bins) { sum[k] += valueAt(pw, t) ?? 0; cnt[k]++; }
+      if (k >= 0 && k < bins) {
+        sum[k] += valueAt(pw, t) ?? 0; cnt[k]++;
+        const v = kmhAt(t); if (v !== null) { sumV[k] += v * 3.6; cntV[k]++; } // kmhAt gir m/s
+      }
     }
     let prevW = ftp;
     const pX = sum.map((sv, k) => { if (cnt[k]) prevW = sv / cnt[k]; return prevW; });
@@ -611,6 +618,12 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     const sm = (x: number) => { let s = 0; for (let d = -5; d <= 5; d++) s += pAt(x + d * 0.5); return s / 11; };
     wattCurve = [];
     for (let x = x0; x >= -L; x -= 2) wattCurve.push({ x, you: sm(x), ideal: x > xm0 ? null : idealWattAt(ideal, x) });
+    kmhCurve = [];
+    for (let x = x0; x >= -L; x -= 2) {
+      let sv = 0, n = 0;
+      for (let d = -4; d <= 4; d++) { const k = Math.round((x0 - (x + d * 0.5)) / 0.5); if (k >= 0 && k < bins && cntV[k]) { sv += sumV[k] / cntV[k]; n++; } }
+      if (n) kmhCurve.push({ x, kmh: sv / n });
+    }
     const b10 = bestWin(10);
     if (b10) {
       const fx = where(b10.t1).meters;
@@ -660,7 +673,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     rollPeakW: rollStart !== null ? max(pw, rollStart, 0)?.v ?? null : null,
     approachExtra: lapExtra ? lapExtra.slice(seg.lapFrom, j) : null,
     checks: [],
-    valueMap, usedCurve, wattCurve, fade, hill, hillUse, dive, missing, placeAt, headline: [], phases: [],
+    valueMap, usedCurve, wattCurve, kmhCurve, fade, hill, hillUse, dive, missing, placeAt, headline: [], phases: [],
     cond3, idealPlan: null,
     losses: ideal ? (() => {
       // Alle tider relativt til modellens tid for din utførelse, så modellfeil i selve 200m-tiden går ut
