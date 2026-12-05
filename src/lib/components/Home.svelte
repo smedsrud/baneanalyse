@@ -34,7 +34,7 @@
   let over = $state(false);
   /** Slipp eller velg filer: rett i køen. */
   function take(files: FileList | File[] | null | undefined) { const fs = [...(files ?? [])]; if (fs.length) onanalyze(fs); }
-  const STATUS: Record<string, string> = { venter: 'Venter', analyserer: 'Analyserer', ferdig: 'Ferdig', fantes: 'Fantes fra før', feil: 'Feil' };
+  const STATUS: Record<string, string> = { venter: 'Venter', analyserer: 'Analyserer', ferdig: 'Ferdig', fantes: 'Duplikat', feil: 'Feil' };
   /** Lange filnavn kortes i midten, så både starten og datoen på slutten synes. */
   const short = (n: string) => (n.length > 30 ? `${n.slice(0, 12)}…${n.slice(-15)}` : n);
   /** «onsdag 2. des 2026» */
@@ -64,7 +64,7 @@
       ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={() => (over = false)} ondrop={drop}>
       <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
       <b>Slipp filene her</b>
-      <small>CSV fra Sporthive og FIT fra sykkelcomputeren, gjerne mange dager på en gang</small>
+      <small>FIT, CSV</small>
       <input type="file" accept=".csv,.fit" multiple onchange={pick} />
     </label>
     {#if queue.length}
@@ -76,7 +76,11 @@
               <span class="qs">{#if q.status === 'analyserer' || q.status === 'venter'}<i class="spin" aria-hidden="true"></i>{/if}{STATUS[q.status] ?? q.status}</span>
               {#if q.sids.length && onqueueopen}<button class="qo" onclick={() => onqueueopen(q.sids[q.sids.length - 1])}>Åpne ›</button>{/if}
             </div>
-            {#if q.files.length}<div class="qf">{#each q.files as f (f.name)}<span class="chip {f.kind === 'Banedata' ? 'tr' : f.kind === 'Innetrening' ? 'in' : 'ri'}" title={f.name}>{f.kind}</span>{/each}</div>{/if}
+            {#if q.files.length}
+              <ul class="qf">
+                {#each q.files as f (f.name)}<li><span class="chip {f.kind === 'Banedata' ? 'tr' : f.kind === 'Innetrening' ? 'in' : 'ri'}">{f.kind}</span><span class="fn" title={f.name}>{short(f.name)}</span></li>{/each}
+              </ul>
+            {/if}
             {#if q.msg}<small class="qm">{q.msg}</small>{/if}
           </li>
         {/each}
@@ -133,7 +137,10 @@
   .qs { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; color: var(--text-secondary); }
   .q.ferdig .qs { color: var(--status-good); }
   .qo { all: unset; cursor: pointer; color: var(--brand-cyan); font-size: 13px; font-weight: 600; }
-  .qf { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .qf { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  .qf li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .fn { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .chip { flex: none; }
   .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--grid-strong); color: var(--text-secondary); }
   .chip.tr { border-color: var(--brand-red); }
   .chip.ri { border-color: var(--series-7); }

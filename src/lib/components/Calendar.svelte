@@ -30,6 +30,8 @@
     return out;
   });
   const today = ymd(Date.now());
+  /** Typen drag i en linje i sammendraget, til prikken i samme farge som dragene i dagsgrafen. */
+  const typeOf = (l: string) => (/F200/.test(l) ? 'f200' : /spurt|sprint/i.test(l) ? 'sprint' : /intervall|×|hardt drag/i.test(l) ? 'interval' : '');
   const isToday = (d: number) => today.y === cur.y && today.m === cur.m && today.d === d;
   const step = (k: number) => { const m = cur.m + k; cur = { y: cur.y + Math.floor(m / 12), m: ((m % 12) + 12) % 12 }; };
   const count = $derived(cells.reduce((a, c) => a + (c?.items.length ?? 0), 0));
@@ -69,7 +71,7 @@
                 {/if}
                 {it.place}
               </span>
-              {#each it.lines.slice(0, 3) as l (l)}<span class="ln">{l}</span>{/each}
+              {#each it.lines.slice(0, 3) as l (l)}<span class="ln">{#if typeOf(l)}<i class="dot {typeOf(l)}" aria-hidden="true"></i>{/if}{l}</span>{/each}
             </button>
           {/each}
         </div>
@@ -97,16 +99,17 @@
   .day.today .dn { background: var(--brand-cream); color: var(--brand-ink); border-radius: 999px; padding: 0 6px; }
   .dn { align-self: flex-start; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .day.has .dn { color: var(--text-primary); font-weight: 700; }
-  .tr { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; border-radius: 6px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); min-width: 0; }
-  .tr:hover { background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
-  .tr:focus-visible { outline: 2px solid var(--brand-cyan); }
-  .tr.track { border-left: 3px solid var(--brand-red); }
-  .tr.outdoor { border-left: 3px solid var(--status-good); }
-  .tr.indoor { border-left: 3px solid var(--brand-cyan); }
+  .tr { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 2px 0; min-width: 0; }
+  .tr:hover .pl { text-decoration: underline; text-underline-offset: 3px; }
+  .tr:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; border-radius: 3px; }
   .pl { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pl svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .pl svg .in { opacity: 0.45; stroke-width: 1.2; }
   .pl svg .dot { fill: currentColor; stroke: none; }
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .dot.f200 { background: var(--brand-red); }
+  .dot.interval { background: var(--brand-cyan); }
+  .dot.sprint { background: var(--series-7); }
   .ln { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 640px) { .day { min-height: 64px; } .ln { display: none; } }
 </style>

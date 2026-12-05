@@ -35,6 +35,8 @@
     note?: string;
     /** Kort tall øverst i feltet, for eksempel puls inn → ut. */
     noteTop?: string;
+    /** Tallet nederst til høyre i feltet i stedet for midt på (der linjene ofte ligger lavt midt i draget). */
+    noteRight?: boolean;
   }
   /** Drag som henger sammen (en serie intervaller): fra første til siste, over rundene. */
   export interface DayGroup { id: string; label: string; b0: number; t0: number; b1: number; t1: number; go: () => void; kind?: 'interval' | 'f200' }
@@ -510,7 +512,7 @@
       {#each gaps as g, i (i)}<rect x={g.x0} y={y0} width={g.x1 - g.x0} height={y1 - y0} class="gap" />{/each}
       {#each placed as s (s.id)}
         <rect x={s.x0} y={y0} width={Math.max(1, s.x1 - s.x0)} height={y1 - y0} class="band {s.kind}" />
-        {#if s.note && s.x1 - s.x0 > s.note.length * 6 + 8}<text x={(s.x0 + s.x1) / 2} y={y1 - 6} class="bnote" text-anchor="middle">{s.note}</text>{/if}
+        {#if s.note && s.x1 - s.x0 > s.note.length * 6 + 8}<text x={s.noteRight ? s.x1 - 6 : (s.x0 + s.x1) / 2} y={y1 - 6} class="bnote" text-anchor={s.noteRight ? 'end' : 'middle'}>{s.note}</text>{/if}
         {#if s.noteTop && s.x1 - s.x0 > s.noteTop.length * 6 + 8}<text x={(s.x0 + s.x1) / 2} y={y0 + 14} class="bnote" text-anchor="middle">{s.noteTop}</text>{/if}
       {/each}
       {#each lines as l, li (l.key)}

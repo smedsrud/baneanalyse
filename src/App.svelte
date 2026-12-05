@@ -1198,16 +1198,18 @@
    * sykkeldata, sykkeldata alene koblet til lagret banetrening fra samme tid (ellers trening uten bane).
    * Gir treningene som skal analyseres, og hvor mange som fantes fra før. Ingen skjermeffekter.
    */
-  async function ingest(timingsIn: TimingItem[], allRidesIn: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; notes: string[] }> {
+  async function ingest(timingsIn: TimingItem[], allRidesIn: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; dupSids: string[]; notes: string[] }> {
     const notes: string[] = [], recs: StoredSession[] = [];
     let dup = 0;
     // Filer som allerede ligger i en lagret trening (alene eller sammen med en annen fil) hoppes over. En kjent
     // banefil sammen med ny sykkelfil går videre som sykkeldata alene, og kobles da på treningen den hører til.
     const known = await fileHashes();
-    const isKnown = async (d: string | ArrayBuffer) => known.has(await hashOf([d]));
+    /** Treningene filene fantes i fra før, til lenken i køen. */
+    const dupSids: string[] = [];
+    const knownSid = async (d: string | ArrayBuffer) => known.get(await hashOf([d])) ?? null;
     const timings: TimingItem[] = [], allRides: RideItem[] = [];
-    for (const t of timingsIn) if (await isKnown(t.stored.data)) dup++; else timings.push(t);
-    for (const r of allRidesIn) if (await isKnown(r.stored.data)) dup++; else allRides.push(r);
+    for (const t of timingsIn) { const k = await knownSid(t.stored.data); if (k) { dup++; if (!dupSids.includes(k)) dupSids.push(k); } else timings.push(t); }
+    for (const r of allRidesIn) { const k = await knownSid(r.stored.data); if (k) { dup++; if (!dupSids.includes(k)) dupSids.push(k); } else allRides.push(r); }
     const isIn = (r: RideItem) => rideInfo.get(r)?.indoor ?? (r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
     const indoor = allRides.filter(isIn);
     const rides = allRides.filter((r) => !indoor.includes(r));
@@ -1240,7 +1242,7 @@
           if (rec) { if (known && rec.summary) dup++; else recs.push(rec); }
         }
       }
-      return { recs, dup, notes };
+      return { recs, dup, dupSids, notes };
     }
     const g = pair(timings, rides);
     notes.push(...g.notes);
@@ -1252,21 +1254,21 @@
       } catch (e) { notes.push(`Kunne ikke lagres: ${e instanceof Error ? e.message : e}`); }
     }
     // Sykkelfiler som ikke fant sin tidtaking i denne dagen: som over
-    if (g.looseRides.length) { const more = await ingest([], g.looseRides); recs.push(...more.recs); dup += more.dup; notes.push(...more.notes); }
+    if (g.looseRides.length) { const more = await ingest([], g.looseRides); recs.push(...more.recs); dup += more.dup; dupSids.push(...more.dupSids.filter((x) => !dupSids.includes(x))); notes.push(...more.notes); }
     void requestPersist();
-    return { recs, dup, notes };
+    return { recs, dup, dupSids, notes };
   }
 
   /**
    * Opplastingskøen: filene leses og grupperes per dag så snart de slippes, og hver dag analyseres for seg, én om
-   * gangen, mens du slipper flere. En dag med bare banedata eller bare sykkeldata venter 8 s på resten.
+   * gangen, mens du slipper flere. En dag med bare banedata eller bare sykkeldata venter 5 s på resten, med mindre resten allerede er lagret.
    */
   type QKind = 'Banedata' | 'Sykkeldata' | 'Innetrening';
   interface QItem { key: string; date: string; files: { name: string; kind: QKind }[]; status: 'venter' | 'analyserer' | 'ferdig' | 'fantes' | 'feil'; waitUntil: number; sids: string[]; msg: string }
   let queue = $state<QItem[]>([]);
   /** Filene per kø-rad (utenfor tilstanden, så de ikke gjøres reaktive). */
   const qData = new Map<string, { timings: TimingItem[]; rides: RideItem[] }>();
-  const WAIT = 8000;
+  const WAIT = 5000;
   async function enqueue(files: File[]) {
     error = ''; notice = '';
     // Lesingen skjer i workeren, så siden ikke hakker mens store FIT-filer dekodes
@@ -1285,12 +1287,34 @@
       }
     }));
     for (const n of read.notes) queue.push({ key: `e${Date.now()}${Math.random()}`, date: '', files: [], status: 'feil', waitUntil: 0, sids: [], msg: n });
+    // Duplikater med en gang: filer som allerede ligger i en trening får sin egen rad med lenke, og går ikke i køen
+    const known = await fileHashes().catch(() => new Map<string, string>());
+    const mine = new Set<string>();
+    const dupRow = (date: string, name: string, kind: QKind, sid: string) => {
+      const it = queue.find((x) => mine.has(x.key) && x.date === date && x.sids.includes(sid));
+      if (it) { if (!it.files.some((f) => f.name === name)) it.files.push({ name, kind }); return; }
+      const key = `d${Date.now()}${Math.random()}`;
+      mine.add(key);
+      queue.push({ key, date, files: [{ name, kind }], status: 'fantes', waitUntil: 0, sids: [sid], msg: '' });
+    };
+    for (const t of [...read.timings]) {
+      const sid = known.get(await hashOf([t.stored.data]));
+      if (sid) { dupRow(localDate(t.t0), t.file.name, 'Banedata', sid); read.timings.splice(read.timings.indexOf(t), 1); }
+    }
+    for (const r of [...read.rides]) {
+      const sid = known.get(await hashOf([r.stored.data]));
+      if (sid) { dupRow(localDate(r.t0), r.file.name, rideInfo.get(r)?.indoor ? 'Innetrening' : 'Sykkeldata', sid); read.rides.splice(read.rides.indexOf(r), 1); }
+    }
     const add = (date: string, f: { name: string; kind: QKind }, put: (d: { timings: TimingItem[]; rides: RideItem[] }) => void) => {
       let it = queue.find((x) => x.date === date && x.status === 'venter');
       if (!it) { queue.push({ key: `${date}-${Date.now()}-${Math.random()}`, date, files: [], status: 'venter', waitUntil: 0, sids: [], msg: '' }); it = queue[queue.length - 1]; qData.set(it.key, { timings: [], rides: [] }); }
       if (!it.files.some((x) => x.name === f.name)) { it.files.push(f); put(qData.get(it.key)!); }
       const d = qData.get(it.key)!;
-      const complete = d.timings.length > 0 ? d.rides.length > 0 : d.rides.every((r) => rideInfo.get(r)?.indoor);
+      // Komplett når dagen har både bane og sykkel, bare innetrening, eller når makkeren allerede ligger lagret
+      // (banetrening uten sykkeldata, eller sykkeldata uten bane, samme dag): da trengs ingen venting
+      const storedTrackNoRide = sessions.some((x) => x.date === date && x.timing.name !== NO_TRACK && !x.ride);
+      const storedLooseRide = sessions.some((x) => x.date === date && x.timing.name === NO_TRACK && whereMap[x.id]?.kind !== 'indoor');
+      const complete = d.timings.length > 0 ? d.rides.length > 0 || storedLooseRide : d.rides.every((r) => rideInfo.get(r)?.indoor) || storedTrackNoRide;
       it.waitUntil = complete ? 0 : Date.now() + WAIT;
     };
     for (const t of read.timings) add(localDate(t.t0), { name: t.file.name, kind: 'Banedata' }, (d) => d.timings.push(t));
@@ -1392,6 +1416,8 @@
             if (r.ok) { await setSummary(rec.id, r.summary as SessionSummary); resolveWhere(rec.id, rec.timing.name, null); }
             it.sids.push(rec.id);
           }
+          // Duplikat: lenke til treningen fila allerede ligger i (finnes den fortsatt)
+          if (!res.recs.length && !merged.length) for (const id of res.dupSids) if (sessions.some((x) => x.id === id)) it.sids.push(id);
           it.status = res.recs.length || merged.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
           it.msg = [merged.length ? `Koblet sammen med ${merged.length === 1 ? 'sykkeldata' : 'sykkeldata og banedata'} lastet opp tidligere.` : '', ...res.notes.filter((n) => !(merged.length && /ingen sykkelcomputer-fil/.test(n)))].filter(Boolean).join(' ');
           qData.delete(it.key);
@@ -2736,7 +2762,7 @@
               <div><span>Snitt</span><b>{fmtLap(f200s.reduce((a, r) => a + r.lapTime, 0) / f200s.length)}</b><small>s</small></div>
             </div>
             <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis alle F200" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
-              segs={f200s.map((r): DaySeg => ({ id: r.segment.id, block: parts.findIndex((p) => p.block === r.segment.block), t0: r.segment.t0, t1: r.segment.t1, label: segmentLabel(r.segment), kind: 'f200', note: `${fmtLap(r.lapTime)} s`, noteTop: r.peakW !== null ? `${Math.round(r.peakW)} W` : undefined, go: () => nav(`#/f200/${encodeURIComponent(r.segment.id)}`) }))} />
+              segs={f200s.map((r): DaySeg => ({ id: r.segment.id, block: parts.findIndex((p) => p.block === r.segment.block), t0: r.segment.t0, t1: r.segment.t1, label: segmentLabel(r.segment), kind: 'f200', note: `${fmtLap(r.lapTime)} s`, noteRight: true, noteTop: r.peakW !== null ? `Peak ${Math.round(r.peakW)} W` : undefined, go: () => nav(`#/f200/${encodeURIComponent(r.segment.id)}`) }))} />
             <div class="tw">
                   <table>
                     <thead><tr><th aria-label="Favoritt"></th><th>F200</th><th>Tid</th><th title="Tenner foran/bak">Gir (T/T)</th><th title="Gear inches: meter per tråkk / π / 0,0254">Gear inches</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
