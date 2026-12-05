@@ -37,8 +37,8 @@ export interface GpsFitInput {
 
 export interface GpsFitResult { bytes: Uint8Array; records: number; distance: number; seconds: number }
 
-/** Antatt høyde for gulvet i Asker-velodromen (m o.h.). Ikke målt; juster etter behov. */
-export const FLOOR_ALTITUDE = 30;
+/** Høyde for gulvet i Asker-velodromen (m o.h.), 68 m slik Strava har den for Vinksite-sporet. */
+export const FLOOR_ALTITUDE = 68;
 const SEMI = 2 ** 31 / 180;
 const POINT_M = 0.5;
 const N = ASKER_GPS_LAT.length;
