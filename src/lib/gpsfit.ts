@@ -84,7 +84,7 @@ export function pointAt(inp: Pick<GpsFitInput, 'views' | 'blockStartMs' | 'track
   const off = inp.followLine && pos.lap !== null ? inp.lapOffset(block, pos.lap) : null;
   const out = off ? off * Math.cos(tg.bank(u)) : 0;
   const g = gpsAt(u, out);
-  return { lat: g.lat, lon: g.lon, alt: (inp.floorAltitude ?? FLOOR_ALTITUDE) + tg.point(u, Math.max(0, off ?? 0)).y };
+  return { lat: g.lat, lon: g.lon, alt: inp.floorAltitude ?? FLOOR_ALTITUDE };  // flat høyde: sideforskyvning opp i banken ga falske høydemeter
 }
 
 const dateOf = (ms: number) => new Date(Math.round(ms / 1000) * 1000);
