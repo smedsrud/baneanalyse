@@ -10,6 +10,7 @@
   </button>
   <div class="gopts">
     <label>Filtype <select bind:value={gpsPrefs.format}><option value="fit">FIT</option><option value="gpx">GPX (glatt spor)</option></select></label>
+    {#if gpsPrefs.format === 'gpx'}<label>Watt, kadens, puls <select bind:value={gpsPrefs.sensors}><option value="first">første punkt i sekundet</option><option value="all">alle punkter</option><option value="split">watt delt på punktene</option></select></label>{/if}
     <label><input type="checkbox" bind:checked={gpsPrefs.follow} /> Følg linja du lå på</label>
     {#if showCut}<label><input type="checkbox" bind:checked={gpsPrefs.cut} /> Klipp bort pauser</label>{/if}
   </div>

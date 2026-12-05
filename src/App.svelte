@@ -1405,7 +1405,7 @@
         detection?.ftp ? `FTP: ${Math.round(detection.ftp)} W` : '',
         'Analysert med Track Performance',
       ].filter(Boolean);
-      const res = buildGpsGpx(inp, { name: `Asker velodrom ${label}`, description: lines.join('\n') });
+      const res = buildGpsGpx(inp, { name: `Asker velodrom ${label}`, description: lines.join('\n'), sensors: gpsPrefs.sensors });
       blob = new Blob([res.text], { type: 'application/gpx+xml' });
       info = `${res.points} punkter`;
     }
