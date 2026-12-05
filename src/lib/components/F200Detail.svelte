@@ -11,7 +11,7 @@
   import CauseTag from './CauseTag.svelte';
   import ExportBar from './ExportBar.svelte';
 
-  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '', full = false, title = '', teeth = null }: {
+  let { report, onplay, best = false, fastest = false, potential = false, lane = null, onprev, onnext, pos = '', full = false, title = '', teeth = null, bare = false }: {
     report: F200Report; onplay?: () => void; best?: boolean; fastest?: boolean; potential?: boolean; lane?: { x0: number; x1: number; m: number }[] | null;
     /** Bla til forrige/neste F200 (sveip sidelengs på toppen, eller pilene). pos = «2 av 3». */
     onprev?: (() => void) | null; onnext?: (() => void) | null; pos?: string;
@@ -19,6 +19,8 @@
     full?: boolean; title?: string;
     /** Tenner foran/bak, f.eks. «60/15». */
     teeth?: string | null;
+    /** Uten toppen (tid, merker og avspilling): siden har sin egen topp. */
+    bare?: boolean;
   } = $props();
   const figs: Record<string, HTMLElement> = {};
   // Sveip sidelengs på toppen av siden for å bytte F200
@@ -67,6 +69,7 @@
 {#snippet spiderSlide()}<ScoreSpider scores={r.scores} />{/snippet}
 
 <div class="f200">
+  {#if !bare}
   <div class="hero" role="group" aria-label="Tid og handlinger, sveip sidelengs for å bytte F200" onpointerdown={sdown} onpointerup={sup} onpointercancel={() => (swiping = false)}>
     {#if onprev || onnext}
       <div class="pager">
@@ -85,6 +88,7 @@
     </div>
     {#if onplay}<button class="btn-primary play" onclick={onplay}><span aria-hidden="true">▶</span> Spill av på banen</button>{/if}
   </div>
+  {/if}
 
   {#if full}
     <div class="figs">

@@ -54,6 +54,7 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import { rememberName } from './lib/segnames';
   import { refineInterval } from './lib/refine';
+  import { loadFavs, saveFavs, favKey, type FavF200 } from './lib/favorites';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
@@ -79,7 +80,7 @@
    * Skjermer, speilet i adressefeltet så tilbakeknappen og lenker virker:
    * #/ innsikt (hovedsiden, alle dager) · #/last-opp (skjema og lagrede treninger) · #/funnet (dagen) · #/f200, #/intervaller, #/annet (lister) · #/f200/<id> · #/intervall/<id> · #/spill/<bolk> · #/innstillinger
    */
-  type Cat = 'f200' | 'intervaller' | 'annet' | 'egne';
+  type Cat = 'f200' | 'annet' | 'egne';
   type Route =
     | { name: 'home' } | { name: 'insight' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
     | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'series'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
@@ -93,7 +94,8 @@
     if (p[0] === 'profil') return { name: 'profile' };
     if (p[0] === 'innstillinger') return { name: 'settings' };
     if (p[0] === 'f200' && p[1]) return { name: 'f200', id: p[1] };
-    if (p[0] === 'f200' || p[0] === 'intervaller' || p[0] === 'annet' || p[0] === 'egne') return { name: 'cat', cat: p[0] };
+    if (p[0] === 'intervaller') return { name: 'found' };
+    if (p[0] === 'f200' || p[0] === 'annet' || p[0] === 'egne') return { name: 'cat', cat: p[0] };
     if (p[0] === 'merket' && p[1]) return { name: 'mark', id: p[1] };
     if (p[0] === 'merk') return p[1] ? { name: 'mark', id: p[1] } : { name: 'found' };
     if (p[0] === 'intervall' && p[1]) return { name: 'interval', id: p[1] };
@@ -149,7 +151,7 @@
     : screen.name === 'mark' ? '#/funnet'
     : '#/funnet',
   );
-  const CAT_TITLE: Record<Cat, string> = { f200: 'F200', intervaller: 'Intervaller', annet: 'Annet', egne: 'Egne drag' };
+  const CAT_TITLE: Record<Cat, string> = { f200: 'F200', annet: 'Annet', egne: 'Egne drag' };
   let menuOpen = $state(false);
   // Lukk menyen når skjermen byttes
   $effect(() => { void screenKey; menuOpen = false; });
@@ -515,10 +517,28 @@
     flush();
     return out;
   });
+  /** Favoritt-F200 på tvers av dager. */
+  let favs = $state<FavF200[]>(loadFavs());
+  const isFav = (segId: string) => !!curSid && favs.some((f) => f.sid === curSid && f.segId === segId);
+  function toggleFav(r: (typeof f200s)[number]) {
+    if (!curSid || !timing) return;
+    const k = favKey({ sid: curSid, segId: r.segment.id });
+    const next = favs.some((f) => favKey(f) === k) ? favs.filter((f) => favKey(f) !== k)
+      : [...favs, { sid: curSid, segId: r.segment.id, dayMs: timing.blocks[0]?.startMs ?? 0, label: segmentLabel(r.segment), lapTime: r.lapTime, kmh: r.kmh, score: r.scoreTotal, gearInches: r.gearInches, teeth: teethOf(r.segment.block), peakW: r.peakW, topKmh: r.topKmh }];
+    favs = next; saveFavs(next);
+  }
+  /** Grupperaden for F200 på dagssiden: fra første til siste F200, til siden for dagens F200. */
+  const f200Group = $derived.by((): DayGroup[] => {
+    if (f200s.length < 2) return [];
+    const f = f200s[0].segment, l = f200s[f200s.length - 1].segment;
+    return [{ id: 'f200-dag', label: `${f200s.length} × F200`, b0: f.block, t0: f.t0, b1: l.block, t1: l.t1, kind: 'f200', go: () => nav('#/f200') }];
+  });
   /** «Vis bare drag» på seriesiden: pausene mellom intervallene tas ut. */
   let seriesOnly = $state(false);
   /** Watt inn → ut for et intervall, til grafen. */
   const inOut = (x: IntervalRow) => (x.wIn !== null && x.wOut !== null ? `${Math.round(x.wIn)} → ${Math.round(x.wOut)} W` : undefined);
+  /** Puls inn → ut for et intervall, til grafen. */
+  const hrInOut = (x: IntervalRow) => (x.hrStart !== null && x.hrEnd !== null ? `${Math.round(x.hrStart)} → ${Math.round(x.hrEnd)} bpm` : undefined);
   const seriesOf = (id: string) => series.find((sr) => sr.rows.some((x) => x.segment.id === id)) ?? null;
   const curSeries = $derived(screen.name === 'series' ? series.find((sr) => sr.id === screen.id) ?? null : null);
   const seriesReport = $derived(curSeries && detection ? intervalReport(views, curSeries.rows.map((x) => x.segment), segsAll, track.length, !!ride?.hrSimulated) : null);
@@ -583,7 +603,7 @@
     return {
       id: x.id, kind: 'interval' as const, type: 'Intervaller', label: `Intervaller ${x.title}`,
       now: x.avgW !== null ? `snitt ${Math.round(x.avgW)} W` : '', potential: null, gainText: null,
-      finding: verdict, href: '#/intervaller', focusId: null, best: false, sid: curSid ?? '', reps: x.rows.map((r) => r.segment.id), sub,
+      finding: verdict, href: (() => { const sr = seriesOf(x.rows[0].segment.id); return sr ? `#/serie/${encodeURIComponent(sr.id)}` : '#/funnet'; })(), focusId: null, best: false, sid: curSid ?? '', reps: x.rows.map((r) => r.segment.id), sub,
     };
   }));
   /** F200 samlet: tider, faser som tapte tid og felles mønster, som et samlekort rett under F200-ene. */
@@ -1643,7 +1663,7 @@
         : () => nav(`#/intervall/${encodeURIComponent(s.id)}`);
       const lab = segmentLabel(s);
       const row = kind === 'interval' ? intervals?.rows.find((x) => x.segment.id === s.id) : undefined;
-      out.push({ id: s.id, block: s.block, t0: s.t0, t1: s.t1, label: lab, kind, go, note: row ? inOut(row) : undefined });
+      out.push({ id: s.id, block: s.block, t0: s.t0, t1: s.t1, label: lab, kind, go, note: row ? inOut(row) : undefined, noteTop: row ? hrInOut(row) : undefined });
     }
     for (const t of detection?.tts ?? []) out.push({ id: t.id, block: t.block, t0: t.ts, t1: t.tf, label: t.event, kind: 'tt', go: () => nav(`#/tempo/${encodeURIComponent(t.id)}`) });
     for (const i of otherBlocks) {
@@ -1659,9 +1679,10 @@
   const curInterval = $derived(screen.name === 'interval' ? intervals?.rows.find((x) => x.segment.id === screen.id) ?? null : null);
   const barTitle = $derived(
     screen.name === 'found' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : '')
+    : screen.name === 'cat' && screen.cat === 'f200' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'F200')
     : screen.name === 'cat' ? CAT_TITLE[screen.cat]
     : screen.name === 'mark' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Drag')
-    : screen.name === 'f200' ? (curF200 ? segmentLabel(curF200.segment) : 'F200')
+    : screen.name === 'f200' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'F200')
     : screen.name === 'interval' || screen.name === 'series' ? (timing?.blocks[0] ? dayName(timing.blocks[0].startMs) : 'Intervall')
     : screen.name === 'tt' ? (curTT?.event ?? 'Tempoløp')
     : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
@@ -2209,7 +2230,7 @@
           {#if !nDrag}
             <p class="lead2">Det ser ut som fri kjøring, for eksempel et ritt. Merk det som var interessant selv, så får du tall og avspilling for det.</p>
           {/if}
-          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={dayGroups}
+          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={[...dayGroups, ...f200Group]}
             posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }}
             hidden={dayHidden} onlyDrag={dayOnly} ononly={(v) => saveHidden(dayHidden, v)}
             onhide={(id, h) => saveHidden(h ? [...new Set([...dayHidden, id])] : dayHidden.filter((x) => x !== id), dayOnly)}
@@ -2221,28 +2242,28 @@
       {:else if screen.name === 'cat'}
         {#if screen.cat === 'f200'}
         {#if f200s.length}
-          <section class="group">
-                        <div class="cards">
-              {#each f200s as r (r.segment.id)}
-                <button class="card f200" class:best={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
-                  <span class="ct">{segmentLabel(r.segment)}{#if r.segment.id === bestF200}<em class="star">★ Best utført</em>{/if}{#if r.segment.id === potF200}<em class="pot">Mest potensial</em>{/if}</span>
-                  <span class="big" in:receive|global={{ key: `t-${r.segment.id}` }} out:send|global={{ key: `t-${r.segment.id}` }}><Roll value={r.lapTime} digits={3} ms={1300} /><small> s</small></span>
-                  <span class="sub">{r.scoreTotal !== null ? `${r.scoreTotal} % av ideell innsats` : ''}{r.gearInches ? ` · ${r.gearInches.toFixed(0)} in` : ''}{r.segment.id === fastestF200 ? ' · raskest' : ''}</span>
-                  {#if r.headline[0] ?? r.missing[0]}<small class="desc">{r.headline[0] ?? r.missing[0]}</small>{/if}
-                  <span class="go" aria-hidden="true">›</span>
-                </button>
-              {/each}
+          {@const parts = partsOf(f200s.map((r) => r.segment))}
+          {@const pc = partChart(parts)}
+          <div class="hub own">
+            <div class="hubtop">
+              <h1 class="hubh">{f200s.length} × F200</h1>
+              <button class="hubbtn" onclick={() => play(f200s[0].segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
             </div>
-            {#if f200s.length > 1}
-              <details class="cmp">
-                <summary>Sammenlign F200</summary>
-                <div class="tw">
+            <div class="kpis">
+              <div><span>Beste tid</span><b>{fmtLap(Math.min(...f200s.map((r) => r.lapTime)))}</b><small>s</small></div>
+              {#if f200s.some((r) => r.scoreTotal !== null)}<div><span>Beste utførelse</span><b>{Math.max(...f200s.map((r) => r.scoreTotal ?? 0))}</b><small>% av ideell innsats</small></div>{/if}
+              <div><span>Snitt</span><b>{fmtLap(f200s.reduce((a, r) => a + r.lapTime, 0) / f200s.length)}</b><small>s</small></div>
+            </div>
+            <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis alle F200" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
+              segs={f200s.map((r): DaySeg => ({ id: r.segment.id, block: parts.findIndex((p) => p.block === r.segment.block), t0: r.segment.t0, t1: r.segment.t1, label: segmentLabel(r.segment), kind: 'f200', note: `${fmtLap(r.lapTime)} s`, noteTop: r.peakW !== null ? `${Math.round(r.peakW)} W` : undefined, go: () => nav(`#/f200/${encodeURIComponent(r.segment.id)}`) }))} />
+            <div class="tw">
                   <table>
-                    <thead><tr><th>F200</th><th>Tid</th><th title="Tenner foran/bak">Gir (T/T)</th><th title="Gear inches: meter per tråkk / π / 0,0254">Gear inches</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
+                    <thead><tr><th aria-label="Favoritt"></th><th>F200</th><th>Tid</th><th title="Tenner foran/bak">Gir (T/T)</th><th title="Gear inches: meter per tråkk / π / 0,0254">Gear inches</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
                     <tbody>
                       {#each f200s as r (r.segment.id)}
                         <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
-                          <td>{r.segment.id === bestF200 ? '★ ' : ''}{segmentLabel(r.segment)}{r.segment.id === potF200 ? ' (mest potensial)' : ''}</td>
+                          <td class="favc"><button class="favb" class:on={isFav(r.segment.id)} onclick={(e) => { e.stopPropagation(); toggleFav(r); }} aria-pressed={isFav(r.segment.id)} aria-label="Favoritt" title={isFav(r.segment.id) ? 'Fjern som favoritt' : 'Marker som favoritt'}><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
+                          <td>{segmentLabel(r.segment)}{r.segment.id === bestF200 ? ' (best utført)' : ''}{r.segment.id === potF200 ? ' (mest potensial)' : ''}</td>
                           <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
                           <td>{teethOf(r.segment.block) ?? '–'}</td>
                           <td>{#if r.gearInches && gearOf(r.segment.block)}{@const gi = gearOf(r.segment.block)!}<GearCell front={gi.front} rear={gi.rear} mpr={r.mpr ?? gi.mpr} phys={gi.phys} estimated={gi.estimated} />{:else if r.gearInches}{r.gearInches.toFixed(1).replace('.', ',')} in{:else}–{/if}</td>
@@ -2257,33 +2278,26 @@
                       {/each}
                     </tbody>
                   </table>
-                </div>
-                <p class="muted">★ = best utført (høyest poeng mot ideell utførelse). Mest potensial = mest tid å hente. Raskeste tid er i fet skrift.</p>
-              </details>
-            {/if}
-          </section>
-        {/if}
-
-        {:else if screen.cat === 'intervaller'}
-        {#if intervals}
-          <section class="group">
-                        <div class="cards">
-              {#each intervals.rows as x (x.segment.id)}
-                <button class="card interval" onclick={() => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`)}>
-                  <span class="ct">{segmentLabel(x.segment)}</span>
-                  <span class="big">{fmtTime(x.duration)}</span>
-                  <span class="sub">{x.avgW !== null ? `${Math.round(x.avgW)} W · ` : ''}{x.kmh.toFixed(1)} km/t · {x.laps} runder</span>
-                  <span class="go" aria-hidden="true">›</span>
-                </button>
-              {/each}
             </div>
-            {#if intervals.rows.length > 1}
-              <details class="cmp">
-                <summary>Sammenlign intervaller</summary>
-                <IntervalPanel report={intervals} onjump={play} />
-              </details>
+            {#if favs.length}
+              <h2 class="favh">Favoritter</h2>
+              <div class="tw">
+                <table>
+                  <thead><tr><th>Dag</th><th>F200</th><th>Tid</th><th>km/t</th><th>Utførelse</th><th>Toppfart</th><th>Toppwatt</th><th>Gir</th><th></th></tr></thead>
+                  <tbody>
+                    {#each [...favs].sort((a, b) => a.lapTime - b.lapTime) as f (favKey(f))}
+                      <tr class:cur={f.sid === curSid} onclick={() => inSession(f.sid, () => nav(`#/f200/${encodeURIComponent(f.segId)}`))}>
+                        <td>{dayName(f.dayMs)}</td><td>{f.label}</td><td>{fmtLap(f.lapTime)}</td><td>{f.kmh.toFixed(1)}</td>
+                        <td>{f.score ?? '–'}{f.score !== null ? ' %' : ''}</td><td>{f.topKmh?.toFixed(1) ?? '–'}</td><td>{f.peakW !== null ? Math.round(f.peakW) : '–'}</td>
+                        <td>{f.teeth ?? (f.gearInches ? `${f.gearInches.toFixed(1)} in` : '–')}</td>
+                        <td class="favc"><button class="favb on" onclick={(e) => { e.stopPropagation(); favs = favs.filter((x) => favKey(x) !== favKey(f)); saveFavs(favs); }} aria-label="Fjern som favoritt" title="Fjern som favoritt"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
             {/if}
-          </section>
+          </div>
         {/if}
 
         {:else if screen.cat === 'egne'}
@@ -2327,12 +2341,37 @@
         {/if}
       {:else if screen.name === 'f200'}
         {#if curF200}
-          <F200Detail report={curF200} teeth={teethOf(curF200.segment.block)} {...pager(curF200.segment.id)} potential={curF200.segment.id === potF200} lane={lanes.get(curF200.segment.id) ?? null} best={curF200.segment.id === bestF200} fastest={curF200.segment.id === fastestF200} onplay={() => play(curF200.segment)} />
-          <button class="tile next tofull" onclick={() => nav('#/rapport')}>
-            <span class="tn">Hele rapporten</span><span class="tc play doc" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg></span>
-            <span class="ts">Alle F200 og intervaller, med nedlasting og deling</span>
-            <span class="go" aria-hidden="true">›</span>
-          </button>
+          {@const r = curF200}
+          {@const fi = f200s.indexOf(r)}
+          {@const pc = partChart([{ block: r.segment.block, a: r.segment.t0, b: r.segment.t1 }])}
+          <div class="hub own">
+            <div class="hubtop">
+              <h1 class="hubh">{segmentLabel(r.segment)}</h1>
+              <button class="hubbtn" onclick={() => play(r.segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
+              <button class="hubbtn fav" class:on={isFav(r.segment.id)} onclick={() => toggleFav(r)} aria-pressed={isFav(r.segment.id)} aria-label="Favoritt" title={isFav(r.segment.id) ? 'Fjern som favoritt' : 'Marker som favoritt'}>
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>
+              </button>
+            </div>
+            {#if f200s.length > 1}
+              <p class="serie">
+                <button class="lnk" onclick={() => nav('#/f200')}>{f200s.length} × F200</button>
+                <span class="sernav">
+                  <button class="sp" disabled={fi <= 0} onclick={() => nav(`#/f200/${encodeURIComponent(f200s[fi - 1].segment.id)}`)} aria-label="Forrige">‹</button>
+                  {fi + 1} av {f200s.length}
+                  <button class="sp" disabled={fi >= f200s.length - 1} onclick={() => nav(`#/f200/${encodeURIComponent(f200s[fi + 1].segment.id)}`)} aria-label="Neste">›</button>
+                </span>
+              </p>
+            {/if}
+            <div class="kpis">
+              <div><span>Tid</span><b>{fmtLap(r.lapTime)}</b><small>s, {r.kmh.toFixed(1)} km/t{r.segment.id === fastestF200 && f200s.length > 1 ? ', raskest i dag' : ''}</small></div>
+              {#if r.scoreTotal !== null}<div><span>Utførelse</span><b>{r.scoreTotal}</b><small>% av ideell innsats{r.ideal && r.ideal.gainS > 0.02 ? `, ca ${fmtLap(r.lapTime - r.ideal.gainS)} s mulig` : ''}{r.segment.id === bestF200 && f200s.length > 1 ? ', best i dag' : ''}</small></div>{/if}
+              {#if r.topKmh !== null}<div><span>Toppfart</span><b>{r.topKmh.toFixed(1)}</b><small>km/t</small></div>{/if}
+              {#if r.peakW !== null}<div><span>Toppwatt</span><b>{Math.round(r.peakW)}</b><small>W</small></div>{/if}
+              {#if teethOf(r.segment.block) || r.gearInches}<div><span>Gir</span><b>{teethOf(r.segment.block) ?? `${r.gearInches?.toFixed(1)} in`}</b>{#if teethOf(r.segment.block) && r.gearInches}<small>{r.gearInches.toFixed(1)} in</small>{/if}</div>{/if}
+            </div>
+            <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} segs={[]} hrMax={hrMaxUse} wholeLabel="Vis hele F200" />
+            <F200Detail report={r} bare teeth={teethOf(r.segment.block)} potential={r.segment.id === potF200} lane={lanes.get(r.segment.id) ?? null} best={r.segment.id === bestF200} fastest={r.segment.id === fastestF200} />
+          </div>
         {:else}
           <p class="muted">Fant ikke denne F200 i treningen.</p>
         {/if}
@@ -2460,7 +2499,7 @@
               <div><span>Fart, siste mot første</span><b>{seriesReport.dropKmh >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropKmh).toFixed(1)}</b><small>%</small></div>
             </div>
             <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis hele serien" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
-              segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
+              segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
             <IntervalPanel report={seriesReport} onjump={play} />
           </div>
         {:else}
@@ -2676,7 +2715,6 @@
 
   .screen { max-width: 1400px; margin: 0 auto; padding: 20px 16px calc(32px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
   .screen.settings { max-width: 1240px; }
-  .screen.f200 { max-width: 1680px; }
   .muted { color: var(--text-secondary); font-size: 13px; }
 
 
@@ -2899,6 +2937,13 @@
   .hub.own .kpis { margin-top: 14px; }
   .lnk.rnd { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
   .lnk.rnd:hover { color: var(--brand-cyan); }
+  .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .hubbtn.fav.on, .favb.on { color: var(--brand-yellow); }
+  .hubbtn.fav.on svg, .favb.on svg { fill: currentColor; }
+  .favc { width: 28px; padding-right: 0; }
+  .favb { padding: 2px; border: 0; background: none; color: var(--text-secondary); line-height: 0; cursor: pointer; }
+  .favb:hover { color: var(--text-primary); background: none; }
+  .favh { margin: 18px 0 4px; font-size: 16px; font-weight: 800; }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }

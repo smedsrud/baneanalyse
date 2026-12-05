@@ -29,9 +29,11 @@
     id: string; block: number; t0: number; t1: number; label: string; kind: DayKind; go: () => void;
     /** Kort tall nederst i feltet i grafen, for eksempel watt inn → ut. */
     note?: string;
+    /** Kort tall øverst i feltet, for eksempel puls inn → ut. */
+    noteTop?: string;
   }
   /** Drag som henger sammen (en serie intervaller): fra første til siste, over rundene. */
-  export interface DayGroup { id: string; label: string; b0: number; t0: number; b1: number; t1: number; go: () => void }
+  export interface DayGroup { id: string; label: string; b0: number; t0: number; b1: number; t1: number; go: () => void; kind?: 'interval' | 'f200' }
 </script>
 
 <script lang="ts">
@@ -450,7 +452,7 @@
       {#if axH}<text x={W - padR + (axR ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axH.color}>{axH.unit}</text>{/if}
       <g clip-path="url(#{clipId})">
       {#each groupsP as g (g.id)}
-        <g class="grp" role="button" tabindex="0" aria-label="Åpne {g.label}" onclick={g.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.go(); } }}>
+        <g class="grp {g.kind ?? 'interval'}" role="button" tabindex="0" aria-label="Åpne {g.label}" onclick={g.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.go(); } }}>
           <rect x={g.x0} y={g0} width={g.x1 - g.x0} height={g1 - g0} rx="3" />
           {#if g.x1 - g.x0 > g.label.length * 6.5 + 8}<text x={(g.x0 + g.x1) / 2} y={(g0 + g1) / 2 + 4} text-anchor="middle">{g.label}</text>{/if}
         </g>
@@ -473,6 +475,7 @@
       {#each placed as s (s.id)}
         <rect x={s.x0} y={y0} width={Math.max(1, s.x1 - s.x0)} height={y1 - y0} class="band {s.kind}" />
         {#if s.note && s.x1 - s.x0 > s.note.length * 6 + 8}<text x={(s.x0 + s.x1) / 2} y={y1 - 6} class="bnote" text-anchor="middle">{s.note}</text>{/if}
+        {#if s.noteTop && s.x1 - s.x0 > s.noteTop.length * 6 + 8}<text x={(s.x0 + s.x1) / 2} y={y0 + 14} class="bnote" text-anchor="middle">{s.noteTop}</text>{/if}
       {/each}
       {#each lines as l, li (l.key)}
         {#if !off[l.key]}
@@ -591,6 +594,8 @@
   .seg.interval text, .seg.own text { fill: #10161c; }
   .grp { cursor: pointer; }
   .grp rect { fill: color-mix(in srgb, var(--brand-cyan) 45%, var(--surface-1)); stroke: var(--surface-1); stroke-width: 2; }
+  .grp.f200 rect { fill: color-mix(in srgb, var(--brand-red) 45%, var(--surface-1)); }
+  .grp.f200 text { fill: #fff; }
   .grp:hover rect, .grp:focus-visible rect { stroke: var(--text-primary, currentColor); }
   .grp:focus { outline: none; }
   .grp text { font-size: 11px; font-weight: 700; fill: #10161c; pointer-events: none; }
