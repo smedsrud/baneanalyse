@@ -74,6 +74,19 @@ function lerp(ts: number[], vs: Num[], x: number): Num {
   return a + ((x - ts[lo]) / (ts[hi] - ts[lo])) * (b - a);
 }
 
+
+/** Posisjon (grader) og høyde (m) for en bolk på et klokkeslett (epoch ms). */
+export function pointAt(inp: Pick<GpsFitInput, 'views' | 'blockStartMs' | 'track' | 'lapOffset' | 'followLine' | 'floorAltitude'>, tg: TrackGeometry, block: number, x: number) {
+  const t = (x - inp.blockStartMs(block)) / 1000;
+  const pos = inp.views[block].positionAt(t);
+  const L = inp.track.length;
+  const u = (((inp.track.finishAt + pos.meters) % L) + L) % L;
+  const off = inp.followLine && pos.lap !== null ? inp.lapOffset(block, pos.lap) : null;
+  const out = off ? off * Math.cos(tg.bank(u)) : 0;
+  const g = gpsAt(u, out);
+  return { lat: g.lat, lon: g.lon, alt: (inp.floorAltitude ?? FLOOR_ALTITUDE) + tg.point(u, Math.max(0, off ?? 0)).y };
+}
+
 const dateOf = (ms: number) => new Date(Math.round(ms / 1000) * 1000);
 
 export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
@@ -89,7 +102,7 @@ export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
   // SDK-typene er strengere enn feltene vi trenger; meldingene sjekkes ved innlesing (se test).
   const put = (n: number, m: Record<string, unknown>) => (enc as any).onMesg(n, m);
   const now = new Date();
-  put(Profile.MesgNum.FILE_ID, { type: 'activity', manufacturer: 'development', product: 0, serialNumber: 1, timeCreated: now });
+  put(Profile.MesgNum.FILE_ID, { type: 'activity', manufacturer: 'development', product: 0, productName: 'Track Performance', serialNumber: 1, timeCreated: now });
 
   let dist = 0, nRec = 0, timerMs = 0, firstTs = 0, lastTs = 0;
   let sumP = 0, nP = 0, maxP = 0, sumC = 0, nC = 0, sumH = 0, nH = 0;
@@ -121,13 +134,8 @@ export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
       if (c !== null) { rec.cadence = Math.round(c); sumC += c; nC++; }
       if (h !== null && h > 0) { rec.heartRate = Math.round(h); sumH += h; nH++; }
       if (w.block !== null) {
-        const t = (x - inp.blockStartMs(w.block)) / 1000;
-        const pos = views[w.block].positionAt(t);
-        const u = (((track.finishAt + pos.meters) % track.length) + track.length) % track.length;
-        const off = inp.followLine && pos.lap !== null ? inp.lapOffset(w.block, pos.lap) : null;
-        const out = off ? off * Math.cos(tg.bank(u)) : 0;
-        const g = gpsAt(u, out);
-        rec.altitude = (inp.floorAltitude ?? FLOOR_ALTITUDE) + tg.point(u, Math.max(0, off ?? 0)).y;
+        const g = pointAt(inp, tg, w.block, x);
+        rec.altitude = g.alt;
         rec.positionLat = Math.round(g.lat * SEMI);
         rec.positionLong = Math.round(g.lon * SEMI);
       }

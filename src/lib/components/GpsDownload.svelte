@@ -1,14 +1,15 @@
 <script lang="ts">
   import { gpsPrefs } from '../gpsprefs.svelte';
-  let { label, sub = '', onclick, showCut = false }: { label: string; sub?: string; onclick: () => void; showCut?: boolean } = $props();
+  let { label, sub = '', onclick, showCut = false }: { label: string; sub?: string; onclick: (fmt: 'fit' | 'gpx') => void; showCut?: boolean } = $props();
 </script>
 
 <div class="gps">
-  <button class="gbtn" {onclick}>
+  <button class="gbtn" onclick={() => onclick(gpsPrefs.format)}>
     <span class="gi" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg></span>
     <span class="gt"><b>{label}</b>{#if sub}<small>{sub}</small>{/if}</span>
   </button>
   <div class="gopts">
+    <label>Filtype <select bind:value={gpsPrefs.format}><option value="fit">FIT</option><option value="gpx">GPX (glatt spor)</option></select></label>
     <label><input type="checkbox" bind:checked={gpsPrefs.follow} /> Følg linja du lå på</label>
     {#if showCut}<label><input type="checkbox" bind:checked={gpsPrefs.cut} /> Klipp bort pauser</label>{/if}
   </div>
