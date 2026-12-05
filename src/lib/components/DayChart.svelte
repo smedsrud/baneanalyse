@@ -10,15 +10,19 @@
     passings: number[];
     /** Nummeret til bolkens første runde i dagen (1-basert). */
     lap0: number;
+    /** Sykkeldata uten bane: ingen runder, ingen fart fra banen, ingen steder i banen. */
+    noTrack?: boolean;
   }
   /** Én linje i grafen: verdier per bolk, langs tiden (s relativt til bolkens første passering). */
   export interface DayLine {
     key: string;
     label: string;
     /** Venstre akse (watt) eller høyre akse (fart). */
-    /** Venstre akse (watt), høyre (fart) eller pulsaksen ytterst til høyre. */
-    axis: 'left' | 'right' | 'hr';
-    unit: 'W' | 'km/t' | 'bpm';
+    /** Venstre akse (watt), høyre (fart), pulsaksen ytterst til høyre, eller W′bal (kJ) ytterst til venstre. */
+    axis: 'left' | 'right' | 'hr' | 'kj';
+    unit: 'W' | 'km/t' | 'bpm' | 'kJ';
+    /** Av når grafen åpnes (slås på under grafen). */
+    startOff?: boolean;
     color: string;
     /** Trapp: én verdi per intervall (t[i] til t[i+1]), som snittfart per runde. */
     step?: boolean;
@@ -75,9 +79,13 @@
   /** Bredden i piksler: SVG-en tegnes 1:1, så teksten har samme størrelse på mobil og desktop. */
   let cw = $state(680);
   const W = $derived(Math.max(300, Math.round(cw)));
-  const padL = 40, GAP = 12;
+  const GAP = 12;
+  /** Plass til venstre: wattaksen, og W′bal-aksen utenfor den når W′bal vises. */
+  /** Venstre side: watt innerst, fart utenfor. Høyre side: puls innerst, W′bal utenfor. To akser på en side gir mer plass. */
+  const shownAxis = (a: DayLine['axis']) => lines.some((l) => l.axis === a && !off[l.key]);
+  const padL = $derived.by(() => (shownAxis('left') && shownAxis('right') ? 74 : 40));
   /** Plass til høyre: fartsaksen, og pulsaksen utenfor den når puls vises. */
-  const padR = $derived.by(() => (lines.some((l) => l.axis === 'hr' && !off[l.key]) ? 74 : 40));
+  const padR = $derived.by(() => (shownAxis('hr') && shownAxis('kj') ? 74 : 40));
   /** Rundene (grå bokser) øverst, så grafen, stripen med dragene, knappene under dem og klokkeslettene. */
   /** Raden med serier øverst skyver resten ned når den finnes. */
   const gt = $derived(groups.length ? 24 : 0);
@@ -85,7 +93,7 @@
   const r0 = $derived(18 + gt), r1 = $derived(34 + gt), p0 = $derived(38 + gt), p1 = $derived(52 + gt), y0 = $derived(66 + gt), y1 = $derived(246 + gt);
   /** Stripen med dragene (og knappene under) bare når det er drag å vise. */
   const hasStripe = $derived(segs.length > 0);
-  const s0 = $derived(hasStripe ? 258 : y1);
+  const s0 = $derived(hasStripe ? y1 + 12 : y1);
   /** Overlappende drag (for eksempel et eget segment inne i et intervall) får hver sin rad i stripen, med knappene i samme rad. */
   const laneN = 1;
   const laneH = $derived(laneN > 1 ? 22 : 28);
@@ -126,7 +134,8 @@
       }
       for (const [x, y] of iv) if (y - x >= 1) out.push({ bi, a: x, b: y });
     });
-    return out;
+    // I tidsrekkefølge (perioder uten bane ligger sist i blokklista)
+    return out.sort((p, q) => abs(p, p.a) - abs(q, q.a));
   });
   // Skjuler du noe eller bytter til bare drag, gjelder ikke zoomen lenger (men den står når du lagrer et segment)
   const pieceKey = $derived(`${[...hidden].sort().join(',')}|${onlyDrag}`);
@@ -171,7 +180,8 @@
   }
 
   /** Linjer som er slått av (trykk i forklaringen). */
-  let off = $state<Record<string, boolean>>({});
+  // svelte-ignore state_referenced_locally
+  let off = $state<Record<string, boolean>>(Object.fromEntries(lines.filter((l) => l.startOff).map((l) => [l.key, true])));
   const shown = $derived(lines.filter((l) => !off[l.key]));
 
   type Pt = { x: number; v: number | null };
@@ -221,12 +231,17 @@
   /** Fem like rutenett-linjer, og tallene på hver akse på samme høyde. */
   const N_GRID = 4;
   /** Aksene: watt fra 0, fart fra 20 km/t (eller lavere hvis du kjørte saktere), toppen rundet opp. */
-  function range(side: 'left' | 'right' | 'hr') {
+  function range(side: 'left' | 'right' | 'hr' | 'kj') {
     // Skalaen regnes fra alle linjene på aksen, også de som er slått av, så den ikke hopper når du slår linjer av og på
     const ls = lines.filter((l) => l.axis === side);
     if (!ls.length || !shown.some((l) => l.axis === side)) return null;
     let hi = -Infinity, lo = Infinity;
     for (const l of ls) for (const bl of pts[lines.indexOf(l)]) for (const p of bl) if (p.v !== null) { hi = Math.max(hi, p.v); lo = Math.min(lo, p.v); }
+    // W′bal: fra 0 til toppen (batteriets størrelse), 5 kJ om gangen
+    if (side === 'kj') {
+      const g = Math.max(1, Math.ceil((Number.isFinite(hi) ? Math.max(hi, 1) : 20) / N_GRID));
+      return { min: Math.min(0, Math.floor(Number.isFinite(lo) ? lo : 0)), max: Math.max(g * N_GRID, 0), unit: ls[0].unit, color: ls[0].color };
+    }
     // Puls: bare spennet du faktisk hadde (typisk 60–180), med runde tall på rutenettet
     if (side === 'hr') {
       if (!Number.isFinite(hi)) return { min: 60, max: 180, unit: ls[0].unit, color: ls[0].color };
@@ -246,16 +261,18 @@
   const axL = $derived(range('left'));
   const axR = $derived(range('right'));
   const axH = $derived(range('hr'));
+  const axK = $derived(range('kj'));
   const ysOf = (ax: { min: number; max: number } | null) => (v: number) => (ax ? y1 - ((v - ax.min) / (ax.max - ax.min)) * (y1 - y0) : y1);
   const ysL = $derived(ysOf(axL));
   const ysR = $derived(ysOf(axR));
   const ysH = $derived(ysOf(axH));
+  const ysK = $derived(ysOf(axK));
   const gridY = $derived(Array.from({ length: N_GRID + 1 }, (_, i) => y1 - (i / N_GRID) * (y1 - y0)));
   const tickVal = (ax: { min: number; max: number }, i: number) => ax.min + (i / N_GRID) * (ax.max - ax.min);
   const tickTxt = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1).replace('.', ','));
 
   const paths = $derived(lines.map((l, li) => {
-    const ys = l.axis === 'left' ? ysL : l.axis === 'hr' ? ysH : ysR;
+    const ys = l.axis === 'left' ? ysL : l.axis === 'hr' ? ysH : l.axis === 'kj' ? ysK : ysR;
     return pts[li].map((bl) => {
       let d = '', pen = false;
       for (const p of bl) {
@@ -276,10 +293,12 @@
       .filter((l) => l.t1 > pc.a + 0.2 && l.t0 < pc.b - 0.2)
       .map((l) => ({ ...l, x0: x(Math.max(pc.a, l.t0)), x1: x(Math.min(pc.b, l.t1)) }));
   }));
+  /** Perioder uten bane: én boks i runderaden. */
+  const noTracks = $derived(pieces.flatMap((pc, pi) => (blocks[pc.bi].noTrack ? [{ pi, x0: left[pi], x1: left[pi] + widthOf(pi) }] : [])));
   /** Rullestarten før første passering i en bolk (ingen rundetid ennå): egen boks i runderaden. */
   const rollouts = $derived(pieces.flatMap((pc, pi) => {
     const first = blocks[pc.bi].passings[0];
-    if (first === undefined || pc.a >= first - 0.5) return [];
+    if (first === undefined || blocks[pc.bi].noTrack || pc.a >= first - 0.5) return [];
     const x = (t: number) => left[pi] + (t - pc.a) * pxPerS;
     return [{ pi, x0: x(pc.a), x1: x(Math.min(pc.b, first)) }];
   }));
@@ -416,7 +435,7 @@
       dur: parts.reduce((s, p) => s + p.t1 - p.t0, 0), lapFrom: inside[0]?.n ?? null, lapTo: inside[inside.length - 1]?.n ?? null,
     };
   });
-  const fmt = (v: number, unit: 'W' | 'km/t' | 'bpm') => unit === 'W' ? `${Math.round(v)} W`
+  const fmt = (v: number, unit: 'W' | 'km/t' | 'bpm' | 'kJ') => unit === 'kJ' ? `${v.toFixed(1).replace('.', ',')} kJ` : unit === 'W' ? `${Math.round(v)} W`
     : unit === 'bpm' ? `${Math.round(v)} bpm${hrMax ? ` (${Math.round((100 * v) / hrMax)} %)` : ''}`
     : `${v.toFixed(1).replace('.', ',')} km/t`;
   /** Verdien til en linje der markøren står. */
@@ -444,25 +463,31 @@
 
 {#if blocks.length && lines.length}
   <figure class="day" bind:clientWidth={cw}>
-    {#if blocks.length > 1 || ononly || zoom || links}<p class="cap">{@render links?.()}{#if blocks.length > 1}<button type="button" class="lnk" onclick={() => { pauses = !pauses; zoom = null; }}>{pauses ? 'Klem sammen pauser' : 'Vis pauser'}</button>{/if}{#if ononly}<button type="button" class="lnk" onclick={() => ononly?.(!onlyDrag)} >{onlyDrag ? 'Vis alt' : 'Vis bare drag'}</button>{/if}{#if zoom}<button type="button" class="lnk" onclick={() => (zoom = null)}>{wholeLabel}</button>{#if onsegment && sel}<button type="button" class="lnk" onclick={() => sel && onsegment?.(sel)}>Lagre utsnitt som segment</button>{/if}{/if}</p>{/if}
+    {#if blocks.length > 1 || (ononly && segs.some((x) => x.kind !== 'other')) || zoom || links}<p class="cap">{@render links?.()}{#if blocks.length > 1}<button type="button" class="lnk" onclick={() => { pauses = !pauses; zoom = null; }}>{pauses ? 'Klem sammen pauser' : 'Vis pauser'}</button>{/if}{#if ononly && segs.some((x) => x.kind !== 'other')}<button type="button" class="lnk" onclick={() => ononly?.(!onlyDrag)} >{onlyDrag ? 'Vis alt' : 'Vis bare drag'}</button>{/if}{#if zoom}<button type="button" class="lnk" onclick={() => (zoom = null)}>{wholeLabel}</button>{#if onsegment && sel}<button type="button" class="lnk" onclick={() => sel && onsegment?.(sel)}>Lagre utsnitt som segment</button>{/if}{/if}</p>{/if}
     <svg viewBox="0 0 {W} {H}" width={W} height={H} role="img" aria-label="Hele dagen: {lines.map((l) => l.label.toLowerCase()).join(', ')}, med dragene analysen fant" onpointermove={onmove} onpointerleave={() => (hover = null)} onpointerdown={ondown} onpointerup={onup} onpointercancel={() => (drag = null)} class:zoomed={!!zoom}>
       <defs><clipPath id={clipId}><rect x={padL} y="0" width={iw} height={H} /></clipPath></defs>
       {#each gridY as gy, i (i)}
         <line x1={padL} x2={W - padR} y1={gy} y2={gy} class="grid" />
         {#if axL}<text x={padL - 6} y={gy + 3} class="tick" text-anchor="end" style:fill={axL.color}>{tickTxt(tickVal(axL, i))}</text>{/if}
-        {#if axR}<text x={W - padR + 6} y={gy + 3} class="tick" style:fill={axR.color}>{tickTxt(tickVal(axR, i))}</text>{/if}
-        {#if axH}<text x={W - padR + (axR ? 38 : 6)} y={gy + 3} class="tick" style:fill={axH.color}>{tickTxt(tickVal(axH, i))}</text>{/if}
+        {#if axR}<text x={padL - (axL ? 40 : 6)} y={gy + 3} class="tick" text-anchor="end" style:fill={axR.color}>{tickTxt(tickVal(axR, i))}</text>{/if}
+        {#if axH}<text x={W - padR + 6} y={gy + 3} class="tick" style:fill={axH.color}>{tickTxt(tickVal(axH, i))}</text>{/if}
+        {#if axK}<text x={W - padR + (axH ? 38 : 6)} y={gy + 3} class="tick" style:fill={axK.color}>{tickTxt(tickVal(axK, i))}</text>{/if}
       {/each}
       <text x={padL - 6} y={(r0 + r1) / 2 + 4} class="tick" text-anchor="end">Runde</text>
       {#if axL}<text x={padL - 6} y={y0 - 14} class="unit" text-anchor="end" style:fill={axL.color}>{axL.unit}</text>{/if}
-      {#if axR}<text x={W - padR + 6} y={y0 - 14} class="unit" style:fill={axR.color}>{axR.unit}</text>{/if}
-      {#if axH}<text x={W - padR + (axR ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axH.color}>{axH.unit}</text>{/if}
+      {#if axR}<text x={padL - (axL ? 40 : 6)} y={y0 - 14} class="unit" text-anchor="end" style:fill={axR.color}>{axR.unit}</text>{/if}
+      {#if axH}<text x={W - padR + 6} y={y0 - 14} class="unit" style:fill={axH.color}>{axH.unit}</text>{/if}
+      {#if axK}<text x={W - padR + (axH ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axK.color}>W′ kJ</text>{/if}
       <g clip-path="url(#{clipId})">
       {#each groupsP as g (g.id)}
         <g class="grp {g.kind ?? 'interval'}" role="button" tabindex="0" aria-label="Åpne {g.label}" onclick={g.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.go(); } }}>
           <rect x={g.x0} y={g0} width={g.x1 - g.x0} height={g1 - g0} rx="3" />
           {#if g.x1 - g.x0 > g.label.length * 6.5 + 8}<text x={(g.x0 + g.x1) / 2} y={(g0 + g1) / 2 + 4} text-anchor="middle">{g.label}</text>{/if}
         </g>
+      {/each}
+      {#each noTracks as nt (nt.pi)}
+        <rect x={nt.x0 + 0.5} y={r0} width={Math.max(1, nt.x1 - nt.x0 - 1)} height={r1 - r0} rx="2" class="lapb nt" />
+        {#if nt.x1 - nt.x0 > 60}<text x={(nt.x0 + nt.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn roll" text-anchor="middle">uten bane</text>{/if}
       {/each}
       {#each rollouts as ro (ro.pi)}
         <rect x={ro.x0 + 0.5} y={r0} width={Math.max(1, ro.x1 - ro.x0 - 1)} height={r1 - r0} rx="2" class="lapb roll" />
@@ -575,6 +600,7 @@
   .lapb { fill: var(--grid-strong); opacity: 0.55; }
   .lapb.cur { opacity: 1; }
   .lapb.roll { opacity: 0.3; }
+  .lapb.nt { opacity: 0.18; }
   .lapn.roll { fill: var(--text-secondary); font-style: italic; }
   .lapb.sel { fill: var(--brand-cyan); opacity: 0.7; }
   .lapn { font-size: 10px; fill: var(--text-primary); pointer-events: none; font-variant-numeric: tabular-nums; }

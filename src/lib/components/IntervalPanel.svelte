@@ -4,7 +4,9 @@
   import { fmtTime } from '../model';
   import Checks from './Checks.svelte';
 
-  let { report, onjump, cda = {} }: { report: IntervalReport; onjump?: (s: Segment) => void; cda?: Record<string, number | null> } = $props();
+  let { report, onjump, cda = {}, wbal = {} }: { report: IntervalReport; onjump?: (s: Segment) => void; cda?: Record<string, number | null>; wbal?: Record<string, [number | null, number | null]> } = $props();
+  const hasWbal = $derived(report.rows.some((x) => wbal[x.segment.id]?.[0] != null));
+  const kj = (x: number | null | undefined) => (x == null ? '–' : x.toFixed(1).replace('.', ','));
   const hasCda = $derived(report.rows.some((x) => cda[x.segment.id] != null));
   const r = $derived(report);
   const first = $derived(r.rows[0]);
@@ -41,6 +43,7 @@
           <th>km/t</th>{#if has100}<th title="Beste halve runde (start/mål til 100 m-streken, eller tilbake), regnet fra sykkeldata. Hold over for alle.">Beste 100 m</th>{/if}<th title="Variasjon i rundetid">Jevnhet</th><th class="sparkcol" aria-label="Rundetidene"></th><th title="Fart, siste mot første tredjedel">Fall i draget</th>
           {#if hasW}<th title="Snittwatt i forhold til første drag">Mot første</th>{/if}
           {#if hasHr}<th>Puls</th><th title="Snitt 10 s før start → siste 10 s">Puls inn → ut</th>{/if}
+          {#if hasWbal}<th title="Anaerob reserve ved start → ved slutt av draget (kJ)">W′bal inn → ut</th>{/if}
           {#if hasCda}<th title="Luftmotstand × frontareal, median av de jevne rundene etter akselerasjonen">CdA</th>{/if}
           <th>Pause før</th><th></th>
         </tr>
@@ -50,7 +53,7 @@
           <tr>
             <td>{segmentLabel(x.segment)}</td>
             <td>{fmtTime(x.duration)}</td>
-            <td>{x.laps}</td>
+            <td>{x.laps || '–'}</td>
             {#if hasW}
               <td>{x.avgW === null ? '–' : Math.round(x.avgW)}</td>
               <td class="barcol"><span class="bar" style:width="{((x.avgW ?? 0) / maxW) * 100}%"></span></td>
@@ -60,20 +63,23 @@
             {#if has100}<td title={x.split100 ? `Alle 100 m: ${x.split100.map(s2).join(' · ')}` : ''}>{x.best100 === null ? '–' : s2(x.best100)}</td>{/if}
             <td>{x.lapCv.toFixed(1)} %</td>
             <td class="sparkcol">{@render spark(x)}</td>
-            <td>{pct(x.fadeKmh)}</td>
+            <td title={x.laps ? 'Fart, siste mot første tredjedel' : 'Watt, siste mot første tredjedel (uten bane)'}>{x.laps ? pct(x.fadeKmh) : pct(x.fadeW)}</td>
             {#if hasW}<td>{first.avgW && x.avgW ? pct(((x.avgW - first.avgW) / first.avgW) * 100) : '–'}</td>{/if}
             {#if hasHr}<td>{x.avgHr === null ? '–' : Math.round(x.avgHr)}</td><td>{x.hrStart === null ? '–' : Math.round(x.hrStart)} → {x.hrEnd === null ? '–' : Math.round(x.hrEnd)}</td>{/if}
+            {#if hasWbal}<td>{kj(wbal[x.segment.id]?.[0])} → {kj(wbal[x.segment.id]?.[1])}</td>{/if}
             {#if hasCda}<td>{cda[x.segment.id] != null ? cda[x.segment.id]!.toFixed(3).replace('.', ',') : '–'}</td>{/if}
             <td>{x.restBefore === null ? '–' : fmtTime(x.restBefore)}</td>
-            <td>{#if onjump}<button onclick={() => onjump(x.segment)}>Vis</button>{/if}</td>
+            <td>{#if onjump && x.laps}<button onclick={() => onjump(x.segment)}>Vis</button>{/if}</td>
           </tr>
         {/each}
       </tbody>
     </table>
   </div>
-  <h4>Vurdering</h4>
-  <p class="muted">Jevn fordeling innen hvert drag og lite fall fra første til siste drag er som regel tegn på god disponering. Tersklene er tommelfingerregler.</p>
-  <Checks checks={r.checks} />
+  {#if r.checks.length}
+    <h4>Vurdering</h4>
+    <p class="muted">Jevn fordeling innen hvert drag og lite fall fra første til siste drag er som regel tegn på god disponering. Tersklene er tommelfingerregler.</p>
+    <Checks checks={r.checks} />
+  {/if}
 </section>
 
 <style>

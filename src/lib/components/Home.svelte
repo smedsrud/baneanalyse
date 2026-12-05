@@ -50,7 +50,8 @@
     }
   }
   /** Sykkelfiler alene kan kobles på lagrede treninger som mangler sykkeldata. */
-  const canAnalyze = $derived(timingFiles.length > 0 ? rideFiles.length > 0 : rideFiles.length > 0 && sessions.some((x) => !x.ride));
+  // Sykkeldata alene er nok: uten banedata blir det en trening uten bane (eller den kobles til en lagret banetrening)
+  const canAnalyze = $derived(rideFiles.length > 0);
   /** Lange filnavn kortes i midten, så både starten og datoen på slutten synes. */
   const short = (n: string) => (n.length > 30 ? `${n.slice(0, 12)}…${n.slice(-15)}` : n);
   /** «onsdag 2. des 2026» */

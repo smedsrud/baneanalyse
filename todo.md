@@ -65,6 +65,10 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [ ] Samle F200-visningen i færre faner.
 - [ ] Gjennomgå resten av den utfyllende teksten, fortsatt teknisk.
 
+## Intervallsett: aktiv eller passiv pause
+- [ ] Et intervallsett (serie) får metadata om pausen mellom dragene: **aktiv pause** (tråkker videre, rolig) eller **passiv pause** (står/ruller uten å tråkke). Kan gjettes fra watten i pausen (for eksempel snitt over/under ca 30 % av FTP) og rettes av deg på seriesiden.
+- [ ] Sammenlign intervallsett med aktiv og passiv pause mot hverandre (på tvers av dager): fall fra første til siste drag, watt inn/ut, puls inn (restitusjon) og jevnhet. Svarer på om aktiv eller passiv pause «lønner seg».
+
 ## Feilhåndtering (neste runde)
 - [ ] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (F200-panelet har «dette mangler» nå, intervall og resten mangler).
 - [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.

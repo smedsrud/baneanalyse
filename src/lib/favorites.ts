@@ -38,3 +38,25 @@ export function curvesOf(r: { wattCurve: { x: number; you: number }[] | null; km
     kmhAlong: r.kmhCurve?.filter((_, i) => i % 2 === 0).map((q): [number, number] => [Math.round(q.x * 10) / 10, Math.round(q.kmh * 10) / 10]),
   };
 }
+
+/** Favoritt-intervallserie: et øyeblikksbilde av serien og hvert drag, til sammenligning på tvers av dager. */
+export interface FavSeries {
+  sid: string;
+  seriesId: string;
+  dayMs: number;
+  label: string;
+  /** Uten bane (rulle, ute): bare watt og puls er sammenlignbare. */
+  noTrack: boolean;
+  avgW: number | null;
+  /** Watt, siste mot første drag (%). */
+  dropW: number | null;
+  rows: { dur: number; avgW: number | null; wIn: number | null; wOut: number | null; hrIn: number | null; hrOut: number | null }[];
+}
+const KEY_S = 'tp.favSeries';
+export function loadFavSeries(): FavSeries[] {
+  try { const v = JSON.parse(localStorage.getItem(KEY_S) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+export function saveFavSeries(list: FavSeries[]) {
+  try { localStorage.setItem(KEY_S, JSON.stringify(list)); } catch { /* ingen lagring */ }
+}
+export const favSeriesKey = (f: { sid: string; seriesId: string }) => `${f.sid}|${f.seriesId}`;

@@ -20,7 +20,7 @@ export interface TimingSession {
   name: string;
   blocks: Block[];
   /** Hvor fila kommer fra. */
-  source?: 'vinksite' | 'mylaps';
+  source?: 'vinksite' | 'mylaps' | 'none';
   /** Transponder (MyLaps). */
   transponder?: string;
 }
@@ -47,6 +47,11 @@ export interface Ride {
   hrSimulated?: boolean;
   /** Terskelwatt (FTP) fra FIT-fila, hvis satt. */
   ftp?: number;
+  /** Første GPS-punkt (grader), når fila har GPS. Virtuell GPS (Zwift) tas ikke med. */
+  start?: { lat: number; lon: number } | null;
+  /** Innetrening (rulle, Zwift), og hvem som laget fila (for eksempel «zwift»). */
+  indoor?: boolean;
+  maker?: string;
 }
 
 export interface Series {

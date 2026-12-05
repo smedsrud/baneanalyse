@@ -32,7 +32,13 @@ export function parseRideFit(buf: ArrayBuffer, name: string): Ride {
   if (!samples.some((s) => (s.hr ?? 0) > 0)) for (const s of samples) s.hr = null;
 
   const ftp = num(messages.sessionMesgs?.[0]?.thresholdPower) ?? undefined;
-  return { name, samples, lapPresses, speedSource: hasWheel ? 'wheel' : hasCadence ? 'cadence' : 'none', ftp };
+  const indoor = indoorOf(messages);
+  const maker = String((messages as any).fileIdMesgs?.[0]?.manufacturer ?? '').toLowerCase() || undefined;
+  // Første GPS-punkt (semisirkler → grader); ikke for innetrening, der GPS-en er virtuell
+  const SC = 180 / 2 ** 31;
+  const pos = indoor ? null : records.find((r) => typeof r.positionLat === 'number' && typeof r.positionLong === 'number' && (r.positionLat !== 0 || r.positionLong !== 0));
+  const start = pos ? { lat: pos.positionLat * SC, lon: pos.positionLong * SC } : null;
+  return { name, samples, lapPresses, speedSource: hasWheel ? 'wheel' : hasCadence ? 'cadence' : 'none', ftp, start, indoor, maker };
 }
 
 /**
@@ -40,8 +46,10 @@ export function parseRideFit(buf: ArrayBuffer, name: string): Ride {
  * Filnavnet brukes ikke, det kan endres.
  */
 export function isIndoorFit(buf: ArrayBuffer): boolean {
+  try { return indoorOf(new Decoder(Stream.fromArrayBuffer(buf)).read().messages); } catch { return false; }
+}
+function indoorOf(messages: unknown): boolean {
   try {
-    const { messages } = new Decoder(Stream.fromArrayBuffer(buf)).read();
     const ses = (messages as any).sessionMesgs?.[0] ?? {};
     const fid = (messages as any).fileIdMesgs?.[0] ?? {};
     const sub = String(ses.subSport ?? '').toLowerCase(), sport = String(ses.sport ?? '').toLowerCase();
