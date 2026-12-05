@@ -32,6 +32,8 @@ export interface GpsFitInput {
   followLine: boolean;
   /** Antatt høyde over havet for gulvet i velodromen (m). Høyden i punktene = gulv + høyden på dekket fra 3D-modellen. */
   floorAltitude?: number;
+  /** Marker som innendørs sykling, så Strava ikke matcher segmenter (sløyfesegmenter gir falske tider). */
+  indoor?: boolean;
   windows: GpsWindow[];
 }
 
@@ -161,7 +163,7 @@ export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
       laps.push({ start: a, end: b, d0, d1 });
       put(Profile.MesgNum.LAP, {
         timestamp: dateOf(b), startTime: dateOf(a), totalElapsedTime: (b - a) / 1000, totalTimerTime: (b - a) / 1000,
-        totalDistance: d1 - d0, sport: 'cycling', subSport: 'track', messageIndex: laps.length - 1,
+        totalDistance: d1 - d0, sport: 'cycling', subSport: inp.indoor ? 'indoorCycling' : 'track', messageIndex: laps.length - 1,
         event: 'lap', eventType: 'stop',
       });
     }
@@ -172,7 +174,7 @@ export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
   const elapsed = (lastTs - firstTs) / 1000, timer = timerMs / 1000;
   put(Profile.MesgNum.SESSION, {
     timestamp: new Date(lastTs), startTime: new Date(firstTs), totalElapsedTime: elapsed, totalTimerTime: timer,
-    totalDistance: dist, sport: 'cycling', subSport: 'track', firstLapIndex: 0, numLaps: laps.length,
+    totalDistance: dist, sport: 'cycling', subSport: inp.indoor ? 'indoorCycling' : 'track', firstLapIndex: 0, numLaps: laps.length,
     ...(nP ? { avgPower: Math.round(sumP / nP), maxPower: Math.round(maxP) } : {}),
     ...(nC ? { avgCadence: Math.round(sumC / nC) } : {}),
     ...(nH ? { avgHeartRate: Math.round(sumH / nH) } : {}),

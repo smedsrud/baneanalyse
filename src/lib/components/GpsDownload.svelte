@@ -10,6 +10,7 @@
   </button>
   <div class="gopts">
     <label><input type="checkbox" bind:checked={gpsPrefs.follow} /> Følg linja du lå på</label>
+    <label><input type="checkbox" bind:checked={gpsPrefs.indoor} /> Marker som innendørs (ingen segmenter)</label>
     {#if showCut}<label><input type="checkbox" bind:checked={gpsPrefs.cut} /> Klipp bort pauser</label>{/if}
   </div>
 </div>

@@ -1379,7 +1379,7 @@
     const ok = wins.filter((w) => w.startMs >= r0 - 1500 && w.endMs <= r1 + 1500 && w.endMs - w.startMs > 3000);
     if (!ok.length) { reportNote = 'Fant ingen data fra sykkelcomputeren for dette.'; return; }
     const res = buildGpsFit({
-      ride, views, track, windows: ok, followLine: gpsPrefs.follow,
+      ride, views, track, windows: ok, followLine: gpsPrefs.follow, indoor: gpsPrefs.indoor,
       blockStartMs: (b) => timing!.blocks[b].startMs + offsetMs,
       lapOffset: (b, lap) => deckAll[b]?.[lap - 1] ?? null,
     });
