@@ -20,6 +20,12 @@ export interface StoredSession {
   created: number;
   /** Sammendrag til profilen (kraftkurve, stillinger, F200), lagret når økta analyseres. */
   summary?: SessionSummary;
+  /**
+   * Hash av hver fil for seg (banedata og sykkeldata), så en fil som allerede ligger i en trening kjennes igjen også
+   * når den lastes opp alene eller sammen med en annen fil. Mangler i eldre treninger: fylles inn av fileHashes().
+   */
+  timingHash?: string;
+  rideHash?: string;
 }
 /** Innetrening (Zwift eller rulle): bare fila fra sykkelcomputeren, brukes som referanse i profilen. */
 export interface IndoorSession { id: string; date: string; startMs: number; ride: StoredFile; summary: SessionSummary; created: number }
@@ -96,6 +102,7 @@ export async function makeSession(t: TimingSession, timing: StoredFile, ride: St
     date: localDate(startMs), startMs,
     nBlocks: t.blocks.length, nLaps: t.blocks.reduce((a, b) => a + b.lapTimes.length, 0),
     timing, ride, created: Date.now(),
+    timingHash: await hashOf([timing.data]), rideHash: ride ? await hashOf([ride.data]) : undefined,
   };
 }
 
@@ -126,12 +133,31 @@ export const deleteIndoor = (id: string) => run('readwrite', (st) => st.delete(i
 export const allSessions = () => run<StoredSession[]>('readonly', (st) => st.getAll());
 /** Legger sykkelfila til en lagret økt uten sykkeldata. Økta får ny id (innholdshash), den gamle fjernes. */
 export async function addRide(s: StoredSession, ride: StoredFile): Promise<StoredSession> {
-  const rec: StoredSession = { ...s, ride, id: await hashOf([s.timing.data, ride.data]) };
+  const rec: StoredSession = { ...s, ride, id: await hashOf([s.timing.data, ride.data]), rideHash: await hashOf([ride.data]), timingHash: s.timingHash ?? (s.timing.data === '' ? undefined : await hashOf([s.timing.data])) };
   await run('readwrite', (st) => st.put(rec));
   if (rec.id !== s.id) await run('readwrite', (st) => st.delete(s.id));
   return rec;
 }
 export const deleteSession = (id: string) => run('readwrite', (st) => st.delete(id));
+
+/**
+ * Hashene av alle filer som allerede ligger i lagrede treninger (banedata og sykkeldata hver for seg), og treningen
+ * hver fil ligger i. Eldre treninger uten lagrede hasher får dem regnet ut og lagret her (én gang).
+ */
+export async function fileHashes(): Promise<Map<string, string>> {
+  const all = await run<StoredSession[]>('readonly', (st) => st.getAll());
+  const out = new Map<string, string>();
+  for (const s of all) {
+    let th = s.timingHash, rh = s.rideHash;
+    const missing = (!th && s.timing.data !== '') || (!rh && s.ride);
+    if (!th && s.timing.data !== '') th = await hashOf([s.timing.data]);
+    if (!rh && s.ride) rh = await hashOf([s.ride.data]);
+    if (missing) await run('readwrite', (st) => st.put({ ...s, timingHash: th, rideHash: rh }));
+    if (th) out.set(th, s.id);
+    if (rh) out.set(rh, s.id);
+  }
+  return out;
+}
 
 /** Alle økter uten rådata i resultatet, nyeste først. */
 export async function listSessions(): Promise<SessionInfo[]> {

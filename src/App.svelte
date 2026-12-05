@@ -26,7 +26,7 @@
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
   import { pair, type TimingItem, type RideItem } from './lib/group';
-  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
+  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
   import { ttNotes, type TT } from './lib/tt';
@@ -1168,6 +1168,8 @@
     // Treninger som ble lastet opp hver for seg (bane og sykkel): slå dem sammen og analyser på nytt i workeren
     const merged = await mergeOrphans().catch(() => [] as StoredSession[]);
     if (merged.length) void analyzeMany(merged);
+    // Hasher for hver fil i eldre treninger (én gang), så duplikatsjekken ved opplasting er klar
+    void fileHashes().catch(() => {});
     await restoreOnStart();
   });
   /** Filer fra opplasting: sorter etter dato, lagre hver økt, og åpne den hvis det er én. */
@@ -1186,7 +1188,7 @@
   async function saveNoTrack(r: { stored: StoredFile; t0: number }): Promise<StoredSession | null> {
     try {
       const id = await hashOf([r.stored.data]);
-      const rec: StoredSession = { id, date: localDate(r.t0), startMs: r.t0, nBlocks: 0, nLaps: 0, timing: { name: NO_TRACK, kind: 'csv', data: '', size: 0 }, ride: r.stored, created: Date.now() };
+      const rec: StoredSession = { id, date: localDate(r.t0), startMs: r.t0, nBlocks: 0, nLaps: 0, timing: { name: NO_TRACK, kind: 'csv', data: '', size: 0 }, ride: r.stored, created: Date.now(), rideHash: id };
       await saveSession(rec);
       return (await getSession(id)) ?? rec;
     } catch { return null; }
@@ -1196,9 +1198,16 @@
    * sykkeldata, sykkeldata alene koblet til lagret banetrening fra samme tid (ellers trening uten bane).
    * Gir treningene som skal analyseres, og hvor mange som fantes fra før. Ingen skjermeffekter.
    */
-  async function ingest(timings: TimingItem[], allRides: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; notes: string[] }> {
+  async function ingest(timingsIn: TimingItem[], allRidesIn: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; notes: string[] }> {
     const notes: string[] = [], recs: StoredSession[] = [];
     let dup = 0;
+    // Filer som allerede ligger i en lagret trening (alene eller sammen med en annen fil) hoppes over. En kjent
+    // banefil sammen med ny sykkelfil går videre som sykkeldata alene, og kobles da på treningen den hører til.
+    const known = await fileHashes();
+    const isKnown = async (d: string | ArrayBuffer) => known.has(await hashOf([d]));
+    const timings: TimingItem[] = [], allRides: RideItem[] = [];
+    for (const t of timingsIn) if (await isKnown(t.stored.data)) dup++; else timings.push(t);
+    for (const r of allRidesIn) if (await isKnown(r.stored.data)) dup++; else allRides.push(r);
     const isIn = (r: RideItem) => rideInfo.get(r)?.indoor ?? (r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
     const indoor = allRides.filter(isIn);
     const rides = allRides.filter((r) => !indoor.includes(r));
