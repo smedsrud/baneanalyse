@@ -30,11 +30,15 @@ export interface GpsFitInput {
   /** Sideforskyvning (m langs dekket fra svart linje) for en runde (1-basert), eller null. */
   lapOffset: (block: number, lap: number) => number | null;
   followLine: boolean;
+  /** Antatt høyde over havet for gulvet i velodromen (m). Høyden i punktene = gulv + høyden på dekket fra 3D-modellen. */
+  floorAltitude?: number;
   windows: GpsWindow[];
 }
 
 export interface GpsFitResult { bytes: Uint8Array; records: number; distance: number; seconds: number }
 
+/** Antatt høyde for gulvet i Asker-velodromen (m o.h.). Ikke målt; juster etter behov. */
+export const FLOOR_ALTITUDE = 30;
 const SEMI = 2 ** 31 / 180;
 const POINT_M = 0.5;
 const N = ASKER_GPS_LAT.length;
@@ -123,6 +127,7 @@ export function buildGpsFit(inp: GpsFitInput): GpsFitResult {
         const off = inp.followLine && pos.lap !== null ? inp.lapOffset(w.block, pos.lap) : null;
         const out = off ? off * Math.cos(tg.bank(u)) : 0;
         const g = gpsAt(u, out);
+        rec.altitude = (inp.floorAltitude ?? FLOOR_ALTITUDE) + tg.point(u, Math.max(0, off ?? 0)).y;
         rec.positionLat = Math.round(g.lat * SEMI);
         rec.positionLong = Math.round(g.lon * SEMI);
       }

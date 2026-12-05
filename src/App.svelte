@@ -1365,8 +1365,12 @@
   }
   /** Et segment: fra start/mål ved første runde til mål ved siste runde. */
   function segWin(sg: Segment): GpsWindow {
-    const p = timing!.blocks[sg.block].passings;
-    return winOf(sg.block, p[sg.lapFrom], p[Math.min(sg.lapTo + 1, p.length - 1)]);
+    const bl = timing!.blocks[sg.block], p = bl.passings;
+    const fin = p[Math.min(sg.lapTo + 1, p.length - 1)];
+    // slutter på siste mål, eller på 100 m-passeringen rett etter hvis den finnes
+    const m = bl.mids?.[sg.lapTo + 1];
+    const end = m != null && m > fin && (p[sg.lapTo + 2] === undefined || m < p[sg.lapTo + 2]) ? m : fin;
+    return winOf(sg.block, p[sg.lapFrom], end);
   }
   const canGps = $derived(!!timing && !!ride && ride.speedSource !== 'none' && (ride.samples?.length ?? 0) > 1);
   async function saveGps(wins: GpsWindow[], label: string) {
