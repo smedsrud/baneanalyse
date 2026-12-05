@@ -1,5 +1,26 @@
 # TODO
 
+## Testdag 6.12: synk, kadens, trappetest (LT1/LT2, CdA/Crr) og 500 m
+Fra lett til hardt. Samme gir og samme stilling hele dagen. Noter dekktrykk, gir, temperatur i hallen og vekt.
+Lap-trykk bare ved start, ved hvert stopp og ved hvert trinnskifte i trappetesten.
+
+| # | Test | Tid | Hva appen får |
+|---|---|---|---|
+| 0 | Start Polar-opptak (H10, hele økta som én økt) og Karoo. Trykk lap ved start/mål. | – | Felles tidsanker for RR, FIT og MyLaps |
+| 1 | Oppvarming på svart, jevnt | 10 min | Pulsbaseline og HRV i ro |
+| 2 | Synk-test: lap på start, stopp helt med forhjulet på 190-linja, stå 10 s, full start, én runde | 5 min | Forsinkelse per strøm (watt, kadens, fart) mot Sporthive |
+| 3 | Kadens og omkrets: rolig 190 → 90, stopp, tilbake til 190, to–tre ganger, samme veivstilling | 5 min | Kadensfaktor og hjulsensor mot kjente 100 m |
+| 4 | Trappetest på svart: 4 min per trinn på 150, 180, 210, 240, 270, 300, 330 W (til det blir tungt). Lap ved trinnskifte. Ikke reis deg. | 25–30 min | LT1/LT2 (DFA-α1 fra RR, og puls per watt), CdA og Crr fra jevne drag i ulik fart, stillingen bekreftet |
+| 5 | Hvile, rolig | 15 min | Restitusjon i HRV |
+| 6 | 500 m fra stående start på start/mål | 1 min | Tempoløp, start, akselerasjon, beste 5/10/20 s |
+| 7 | Eventuelt 1000 m, bare hvis frisk etter 500 | 1,5 min | Nytt punkt for W′ og CP |
+
+- [ ] Polar: få økta inn i Polar Flow (Beat synket ikke korte økter; prøv Flow-appen) og finn RR-eksport på flow.polar.com. Legg eksempelfila i roten.
+- [ ] Appen: innlesing av RR-fil (Polar Flow), koblet på klokkeslett til FIT og MyLaps.
+- [ ] Appen: DFA-α1 i glidende vinduer (ca 2 min), LT1 ved α1 ≈ 0,75 og LT2 ved ≈ 0,5, i watt og puls. Vis i profilen.
+- [ ] Appen: kjenne igjen trappetest (trinn med jevn watt), og anslag på LT1/LT2 fra puls per watt også uten RR.
+- [ ] Appen: LT2 fra CP og pulsen i lange drag rundt CP (uten egen test).
+
 ## Testdag: strategi på F200 (samme gir hele dagen)
 
 Gir: 60/14 hele økten. Ikke bytt underveis. Noter dekktrykk i dagens notat.
