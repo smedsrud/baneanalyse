@@ -4,7 +4,7 @@
   import { parseRideFit, isIndoorFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
-  import { COLORS, buildBlockView, fmtClock, fmtLap, fmtTime, valueAt } from './lib/model';
+  import { COLORS, buildBlockView, fmtClock, fmtLap, fmtTime, valueAt, type BlockView } from './lib/model';
   import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
   import { calibrateGears, withBlockCadenceSpeed, gearInches } from './lib/gear';
   import { withSimulatedHr } from './lib/fake';
@@ -59,7 +59,7 @@
   import { refineInterval } from './lib/refine';
   import { powerEfforts, type PowerEffort } from './lib/powerEfforts';
   import { loadWhere, saveWhere, placeName, type Where } from './lib/where';
-  import { loadFavs, saveFavs, favKey, curvesOf, loadFavSeries, saveFavSeries, favSeriesKey, type FavF200, type FavSeries } from './lib/favorites';
+  import { loadFavs, saveFavs, favKey, curvesOf, loadFavSeries, saveFavSeries, favSeriesKey, loadFavAny, saveFavAny, type FavF200, type FavSeries, type FavAny } from './lib/favorites';
   import FavCompare from './lib/components/FavCompare.svelte';
   import CdaChart from './lib/components/CdaChart.svelte';
   import CdaScale from './lib/components/CdaScale.svelte';
@@ -555,6 +555,14 @@
   });
   /** Favoritt-F200 på tvers av dager. */
   let favs = $state<FavF200[]>(loadFavs());
+  /** Favoritter av alle andre typer (tempoløp, drag, egne drag, ritt). */
+  let favAny = $state<FavAny[]>(loadFavAny());
+  const isFavAny = (id: string, sid = curSid) => !!sid && favAny.some((f) => f.sid === sid && f.id === id);
+  function toggleFavAny(f: Omit<FavAny, 'sid' | 'dayMs'>) {
+    if (!curSid) return;
+    const next = isFavAny(f.id) ? favAny.filter((x) => !(x.sid === curSid && x.id === f.id)) : [...favAny, { ...f, sid: curSid, dayMs: dayStartMs ?? 0 }];
+    favAny = next; saveFavAny(next);
+  }
   const isFav = (segId: string) => !!curSid && favs.some((f) => f.sid === curSid && f.segId === segId);
   function toggleFav(r: (typeof f200s)[number]) {
     if (!curSid || !timing) return;
@@ -661,7 +669,7 @@
       }
       lines.push({ key: 'nm', label: 'Kraft (Nm, snitt per omdreining)', axis: 'right', unit: 'Nm', color: 'var(--series-2)', data: [{ t: tt, v: vv }] });
     }
-    if (t.avgW !== null) lines.push({ key: 'tavg', label: `Snitt ${Math.round(t.avgW)} W`, axis: 'left', unit: 'W', color: COLORS.power, step: true, dashed: true, data: bar(t.ts, t.time, t.avgW) });
+    if (t.avgW !== null) lines.push({ key: 'tavg', label: 'Snittwatt', axis: 'left', unit: 'W', color: COLORS.power, step: true, dashed: true, data: bar(t.ts, t.time, t.avgW) });
     const marks: DayMark[] = [];
     if (t.w.best10 !== null && t.w.best10At !== null) marks.push({ block: 0, t0: t.w.best10At, t1: t.w.best10At + 10, label: `Beste 10 s · ${t.w.best10} W`, color: COLORS.power, strength: 0.12 });
     if (t.w.best5 !== null && t.w.best5At !== null) marks.push({ block: 0, t0: t.w.best5At, t1: t.w.best5At + 5, label: `Beste 5 s · ${t.w.best5} W`, color: COLORS.power, strength: 0.3 });
@@ -706,6 +714,13 @@
     }
     return out;
   });
+  /** Er tempoløpet bekreftet? For den åpne treningen fra tilstanden, ellers fra lagringen (samme nøkkel som ttKey). */
+  function ttYes(sid: string | undefined, id: string): boolean {
+    if (!sid || sid === curSid) return ttMarks[id] === 'yes';
+    const x = sessions.find((y) => y.id === sid);
+    if (!x) return false;
+    try { return JSON.parse(localStorage.getItem(`tp.tt.${x.timing.name}|${x.startMs}`) ?? '{}')[id] === 'yes'; } catch { return false; }
+  }
   /** Angre «Det var ikke et tempoløp»: tilbake til slik analysen fant det. */
   function unrejectTT(id: string) { markTT(id, null); nav(`#/tempo/${encodeURIComponent(id)}`); }
   /** «3:34,876» eller «1:05,123» eller «34,210» */
@@ -1087,6 +1102,16 @@
     }
     return null;
   });
+  /** Meter fra start i et tempoløp ved tid t (fra passeringene og 100 m-sløyfa, ikke sykkelens fart). */
+  function ttCovered(tt: TT, p: number[], v: BlockView, L: number, t: number): number {
+    const firstT = tt.ts + tt.firstPassS;
+    const iFirst = p.findIndex((x) => Math.abs(x - firstT) < 0.01);
+    const m = v.positionAt(t).meters;
+    if (t < firstT || iFirst < 0) return Math.min(tt.firstPassM, (((m - tt.startAt) % L) + L) % L);
+    let i = iFirst;
+    while (i + 1 < p.length && p[i + 1] <= t) i++;
+    return tt.firstPassM + (i - iFirst) * L + m;
+  }
   /** Tempoløp i avspillingen: klokke fra start og meter igjen til mål (regnet fra passeringene, ikke sykkelens fart). */
   const floorTT = $derived.by((): { timer: number; done: boolean; remain: number } | null => {
     if (!block || !view) return null;
@@ -1094,12 +1119,7 @@
       if (tt.block !== blockIdx || cursor < tt.ts || cursor > tt.tf + 25) continue;
       const p = block.passings, L = track.length;
       if (cursor >= tt.tf) return { timer: tt.time, done: true, remain: 0 };
-      const firstT = tt.ts + tt.firstPassS;
-      const iFirst = p.findIndex((x) => Math.abs(x - firstT) < 0.01);
-      const m = view.positionAt(cursor).meters;
-      let covered: number;
-      if (cursor < firstT || iFirst < 0) covered = Math.min(tt.firstPassM, (((m - tt.startAt) % L) + L) % L);
-      else { let i = iFirst; while (i + 1 < p.length && p[i + 1] <= cursor) i++; covered = tt.firstPassM + (i - iFirst) * L + m; }
+      const covered = ttCovered(tt, p, view, L, cursor);
       return { timer: cursor - tt.ts, done: false, remain: Math.max(0, Math.round(tt.dist - covered)) };
     }
     return null;
@@ -2521,11 +2541,11 @@
     {#if testsDue.length}
       <p class="tdue">{testsDue.map((x) => x.state === 'ute' ? `${x.t.name.split(' (')[0]} gikk ut ${new Date(x.until!).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' })}` : `${x.t.name.split(' (')[0]} går ut om ${x.left} ${x.left === 1 ? 'dag' : 'dager'}`).join(' · ')} · <button class="lnk" onclick={() => { void loadProfile(); nav('#/profil'); }}>Tester ›</button></p>
     {/if}
-    {#if feedRows.length > 1 || favs.length || favSeries.length}
+    {#if feedRows.length > 1 || favs.length || favSeries.length || favAny.length}
       <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
         <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
         {#if feedRows.length > 1}<button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>{/if}
-        {#if favs.length || favSeries.length}<button role="radio" aria-checked={groupBy === 'fav'} class:on={groupBy === 'fav'} onclick={() => (groupBy = 'fav')}>Favoritter</button>{/if}
+        {#if favs.length || favSeries.length || favAny.length}<button role="radio" aria-checked={groupBy === 'fav'} class:on={groupBy === 'fav'} onclick={() => (groupBy = 'fav')}>Favoritter</button>{/if}
       </div>
     {/if}
     <button class="onlyt calb" onclick={() => nav('#/kalender')} title="Kalender">
@@ -2534,11 +2554,12 @@
     {#if feed.some((d) => d.noTrack) && feed.some((d) => !d.noTrack)}
       <button class="onlyt" class:on={onlyTrack} aria-pressed={onlyTrack} onclick={() => setOnlyTrack(!onlyTrack)}>Bare bane</button>
     {/if}
-    {#if groupBy === 'fav' && (favs.length || favSeries.length)}
+    {#if groupBy === 'fav' && (favs.length || favSeries.length || favAny.length)}
       <p class="favlnk"><button class="lnk" onclick={() => nav('#/favoritter')}>Sammenlign favoritter</button></p>
       {@const favRows = feedRows.flatMap((d) => d.rows!).filter((r) => r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id))}
       {#if favs.length}{@render favTable()}{/if}
       {#if favSeries.length}<h2 class="favh">Intervallserier</h2>{@render favSeriesTable()}{/if}
+      {#if favAny.length}{@render favAnyList()}{/if}
       {#if favRows.length}<ul class="fcards favcards">{#each favRows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>{/if}
     {:else if groupBy === 'type' && feedRows.length > 1}
       {@const allRows = feedRows.filter((d) => !onlyTrack || !d.noTrack).flatMap((d) => d.rows!)}
@@ -2590,6 +2611,18 @@
   </div>
 {/snippet}
 
+{#snippet favAnyList()}
+  {#each [['tt', 'Tempoløp'], ['drag', 'Drag'], ['own', 'Egne drag'], ['ritt', 'Ritt']] as [k, title] (k)}
+    {@const list = favAny.filter((f) => f.kind === k).sort((a, b) => b.dayMs - a.dayMs)}
+    {#if list.length}
+      <h2 class="favh">{title}</h2>
+      <ul class="favany">
+        {#each list as f (f.sid + f.id)}<li><button class="lnk" onclick={() => inSession(f.sid, () => nav(f.href))}>{f.label}</button><span>{f.now}</span><small>{dayName(f.dayMs)}</small></li>{/each}
+      </ul>
+    {/if}
+  {/each}
+{/snippet}
+
 {#snippet favPage()}
   <div class="hub own">
     <div class="hubtop"><h1 class="hubh">Favoritter</h1></div>
@@ -2597,6 +2630,7 @@
       <h2 class="favh">Intervallserier</h2>
       {@render favSeriesTable()}
     {/if}
+    {#if favAny.length}{@render favAnyList()}{/if}
     {#if favs.length}
       <h2 class="favh">F200</h2>
       <div class="kpis">
@@ -2608,6 +2642,10 @@
       {@render favTable()}
     {/if}
   </div>
+{/snippet}
+
+{#snippet star(on: boolean, toggle: () => void)}
+  <button class="hubbtn fav" class:on={on} onclick={toggle} aria-pressed={on} aria-label="Favoritt" title={on ? 'Fjern som favoritt' : 'Marker som favoritt'}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button>
 {/snippet}
 
 {#snippet whereTag(w: Where)}
@@ -2707,7 +2745,7 @@
   {:else}
   <li class="fcard">
     <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
-      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
+      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if (r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id)) || isFavAny(r.id, r.sid)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
       {#if r.cause}
         {@const alts = (r.causeAlt ?? []).filter((c) => c !== r.cause && (c === 'krefter') !== (r.cause === 'krefter'))}
@@ -2716,7 +2754,7 @@
       {#if r.hrNote}<span class="fchr"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 13.5s-5.5-3.3-5.5-7.2A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 1.7C13.5 10.2 8 13.5 8 13.5z" /></svg>{r.hrNote}</span>{/if}
     </button>
     {#if r.kind === 'tt'}
-      {@const yes = (r.sid === curSid || !r.sid) && ttMarks[r.id] === 'yes'}
+      {@const yes = ttYes(r.sid, r.id)}
       <label class="ttsw" title={yes ? 'Bekreftet' : 'Bekreft at dette var et tempoløp'}>
         <input type="checkbox" role="switch" checked={yes} onchange={(e) => inSession(r.sid, () => markTT(r.id, (e.currentTarget as HTMLInputElement).checked ? 'yes' : null))} />
         <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{yes ? 'Bekreftet' : 'Bekreft'}</span>
@@ -3104,6 +3142,7 @@
         <div class="hub">
           <div class="hubtop">
             {#if nDrag}<h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>{:else}<h1 class="hubh">Analysen fant ingen strukturerte drag</h1>{/if}
+            {#if sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'}{@render star(isFavAny('ritt'), () => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' }))}{/if}
             {#if timing.blocks.length}<button class="hubbtn play" onclick={() => playBlock(0)} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>{/if}
           </div>
           <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={[...dayGroups, ...f200Group]}
@@ -3198,7 +3237,7 @@
                   <tbody>
                     <tr><td>Watt fra wattmåleren</td><td class="num">{Math.round(calc.P)} W</td><td class="sym">P</td><td></td></tr>
                     <tr><td><i class="ck loss"></i>Tap i drivverket</td><td class="num">− {nb2(calc.loss, 1)} W</td><td class="sym">(1 − η) · P</td><td class="how">η = {nb2(ETA)}</td></tr>
-                    <tr><td><i class="ck acc"></i>Til fartsendring</td><td class="num">{calc.acc >= 0 ? '−' : '+'} {nb2(Math.abs(calc.acc), 1)} W</td><td class="sym">½ · m · (v₂² − v₁²) / t</td><td class="how">runden før mot runden etter</td></tr>
+                    <tr><td><i class="ck acc"></i>Til fartsendring</td><td class="num">{calc.acc >= 0 ? '−' : '+'} {nb2(Math.abs(calc.acc), 1)} W</td><td class="sym">½ · {nb2(ROT)} · m · (v₂² − v₁²) / (2t)</td><td class="how">v₁ runden før, v₂ runden etter, t rundetid · {nb2(ROT)} for hjulene som roterer</td></tr>
                     <tr><td><i class="ck roll"></i>Rullemotstand</td><td class="num">− {nb2(calc.roll, 1)} W</td><td class="sym">Crr · m · g · v</td><td class="how">{crrTxt(crrUse)} · {nb2(calc.m, 1)} kg · {nb2(G)} · {nb2(calc.v, 2)} m/s</td></tr>
                     <tr class="sum"><td><i class="ck air"></i>Igjen til luftmotstand</td><td class="num">{nb2(calc.air, 1)} W</td><td class="sym">P<sub>luft</sub></td><td></td></tr>
                     <tr class="sum"><td>CdA</td><td class="num">{nb2(calc.cda, 3)} m²</td><td class="sym">P<sub>luft</sub> / (½ · ρ · v³)</td><td class="how">{nb2(calc.air, 1)} / (0,5 · {nb2(RHO, 1)} · {nb2(calc.v, 2)}³)</td></tr>
@@ -3374,7 +3413,7 @@
           {@const wv = (x: number | null) => (x === null ? '–' : x)}
           <div class="insight wide">
             <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : t.startAt === 100 ? '100 m-merket' : `pursuit ${t.startAt > 100 ? 'front' : 'back'} (${t.startAt} m)`}</p>
-            <h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>
+            <div class="hubtop"><h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>{@render star(isFavAny(t.id), () => toggleFavAny({ id: t.id, kind: 'tt', label: t.event, now: `${fmtTT(t.time)} s`, href: `#/tempo/${encodeURIComponent(t.id)}` }))}</div>
             {#if ttGear}<p class="ttgear"><b>{nb2(gearInches(ttGear.mpr), 1)} in</b> · {ttGear.estimated ? 'ca ' : ''}{ttGear.front}/{ttGear.rear} · {nb2(ttGear.mpr)} m per tråkk</p>{/if}
             <div class="ttconf">
               <label class="ttsw big">
@@ -3393,7 +3432,7 @@
               {#if bestLap}<div><span>Beste runde</span><b>{Math.round(bestLap.w!)}</b><small>W · {bestLap.label.toLowerCase()}</small></div>{/if}
               {#if wb !== null && wSizeKj}<div><span>W′bal ved mål</span><b>{Math.round((100 * wb) / wSizeKj)}</b><small>% · {nb2(wb, 1)} kJ</small></div>{/if}
             </div>
-            {#if ttChart}<DayChart blocks={ttChart.blocks} lines={ttChart.lines} posAt={ttChart.posAt} {track} segs={ttChart.segs} marks={ttChart.marks} lapLabel={ttLapLabel} hrMax={hrMaxUse} wholeLabel="Vis hele løpet" />{/if}
+            {#if ttChart}<DayChart blocks={ttChart.blocks} lines={ttChart.lines} posAt={ttChart.posAt} {track} segs={ttChart.segs} marks={ttChart.marks} lapLabel={ttLapLabel} distAt={(_bi, x) => { const b = timing?.blocks[t.block], v = views[t.block]; return b && v && x >= t.ts && x <= t.tf ? Math.min(t.dist, Math.round(ttCovered(t, b.passings, v, track.length, x))) : null; }} hrMax={hrMaxUse} wholeLabel="Vis hele løpet" />{/if}
             <div class="tablewrap ttt">
               <table>
                 <thead><tr><th>Del</th><th>Tid</th><th>km/t</th><th>Watt</th><th>Av snitt</th><th>Endring</th><th>Fra start</th></tr></thead>
@@ -3433,6 +3472,7 @@
             <div class="hubtop">
               <h1 class="hubh">{segmentLabel(x.segment)}</h1>
               {#if !isTrackless(x.segment)}<button class="hubbtn" onclick={() => play(x.segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>{/if}
+              {@render star(isFavAny(x.segment.id), () => toggleFavAny({ id: x.segment.id, kind: 'drag', label: segmentLabel(x.segment), now: `${fmtTime(x.duration)}${x.avgW !== null ? ` · ${Math.round(x.avgW)} W` : ''}`, href: `#/intervall/${encodeURIComponent(x.segment.id)}` }))}
             </div>
             {#if x.segment.fromTT}{@const orig = detection?.ttsRejected.find((y) => y.id === x.segment.fromTT)}{#if orig}<p class="serie"><button class="lnk" onclick={() => unrejectTT(orig.id)}>Vis originalen: {orig.event}</button></p>{/if}{/if}
             {#if sr}
@@ -3660,6 +3700,7 @@
             <div class="hubtop">
               <h1 class="hubh"><button class="hubname" onclick={() => (renameMark = m)} title="Endre navn">{m.label}</button></h1>
               <button class="hubbtn" onclick={() => playMark(m)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
+              {@render star(isFavAny(m.id), () => toggleFavAny({ id: m.id, kind: 'own', label: m.label, now: fmtTime(m.b - m.a), href: `#/merket/${encodeURIComponent(m.id)}` }))}
               <button class="hubbtn" onclick={() => (delMark = m)} aria-label="Slett" title="Slett">
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
               </button>
@@ -4009,6 +4050,10 @@
   .lnk.rnd:hover { color: var(--brand-cyan); }
   .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .hubbtn.fav.on, .favb.on { color: var(--brand-yellow); }
+  .favany { list-style: none; margin: 0 0 14px; padding: 0; }
+  .favany li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+  .favany span { font-variant-numeric: tabular-nums; }
+  .favany small { color: var(--text-secondary); margin-left: auto; }
   .hubbtn.fav.on svg, .favb.on svg { fill: currentColor; }
   .favc { width: 28px; padding-right: 0; }
   .favb { padding: 2px; border: 0; background: none; color: var(--text-secondary); line-height: 0; cursor: pointer; }

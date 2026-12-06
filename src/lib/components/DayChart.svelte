@@ -49,12 +49,13 @@
   import type { DaySel } from './SegmentDialog.svelte';
   import type { Snippet } from 'svelte';
   import { placeName, type TrackConfig } from '../track';
+  import { xmode } from '../xmode.svelte';
   /**
    * Hele dagen i én graf: watt på venstre akse, fart på høyre (sensor og snitt per runde fra banen), bolkene etter
    * hverandre og pausene mellom dem klemt sammen. Linjene slås av og på under grafen. Under grafen en stripe med
    * dragene analysen fant, som i energikartet på F200. Trykk på et drag for å åpne det.
    */
-  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track, marks = [], lapLabel }: {
+  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track, marks = [], lapLabel, distAt }: {
     blocks: DayBlock[]; lines: DayLine[]; segs: DaySeg[];
     /** Lagre utsnittet som segment (vises når du har zoomet inn). */
     onsegment?: (sel: DaySel) => void;
@@ -82,6 +83,8 @@
     marks?: DayMark[];
     /** Tekst etter rundenummeret i rundeboksen (for eksempel rundetid og snittwatt), eller null. bi = bolk i grafen, k = runde i bolken. */
     lapLabel?: (bi: number, k: number) => string | null;
+    /** Meter fra start ved tid t (for eksempel i et tempoløp), vist når du holder over grafen. */
+    distAt?: (bi: number, t: number) => number | null;
   } = $props();
   const clipId = `dc${Math.random().toString(36).slice(2, 8)}`;
 
@@ -151,15 +154,55 @@
   $effect(() => { void pieceKey; zoom = null; });
 
   const abs = (p: { bi: number }, t: number) => (blocks[p.bi].startMs - blocks[0].startMs) / 1000 + t;
+  /**
+   * x etter distanse (valg felles for alle grafer): tiden gjøres om til «virtuelle sekunder» = meter på banen / snittfart,
+   * med rundene fra passeringene (lik lengde per runde). Uten bane, eller etter tid: vanlige sekunder.
+   */
+  const hasLaps = $derived(blocks.some((b) => !b.noTrack && b.passings.length > 1));
+  const byDist = $derived(xmode.dist && hasLaps);
+  const LT = $derived(track?.length ?? 200);
+  const vref = $derived.by(() => {
+    let d = 0, s = 0;
+    for (const b of blocks) if (!b.noTrack && b.passings.length > 1) { d += (b.passings.length - 1) * LT; s += b.passings[b.passings.length - 1] - b.passings[0]; }
+    return s > 0 ? d / s : 1;
+  });
+  function U(bi: number, t: number): number {
+    const b = blocks[bi], p = b.passings, n = p.length;
+    if (!byDist || b.noTrack || n < 2) return t;
+    let m: number;
+    if (t < p[0]) m = ((t - p[0]) * LT) / (p[1] - p[0]);
+    else if (t >= p[n - 1]) m = (n - 1) * LT + ((t - p[n - 1]) * LT) / (p[n - 1] - p[n - 2]);
+    else {
+      let k = 0;
+      while (k + 2 < n && p[k + 1] <= t) k++;
+      // Meter i runden fra posisjonen (med 100 m-passeringen når den finnes), ellers jevnt over rundetiden
+      const pm = posAt?.(bi, t);
+      m = k * LT + (pm != null && pm >= 0 && pm <= LT ? pm : ((t - p[k]) / (p[k + 1] - p[k])) * LT);
+    }
+    return p[0] + m / vref;
+  }
+  /** Tilbake fra virtuell tid til tid (U øker alltid, så halvering holder). */
+  function Uinv(bi: number, u: number, a: number, b: number): number {
+    if (!byDist) return u;
+    let lo = a, hi = b;
+    for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (U(bi, mid) < u) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  const lenOf = (p: Piece) => U(p.bi, p.b) - U(p.bi, p.a);
+  /** Skjermpiksel for tid t i stykke pi, og tid for en piksel. */
+  const xIn = (pi: number, t: number) => left[pi] + (U(pieces[pi].bi, t) - U(pieces[pi].bi, pieces[pi].a)) * pxPerS;
+  const tIn = (pi: number, px: number) => { const p = pieces[pi]; return Uinv(p.bi, U(p.bi, p.a) + (px - left[pi]) / pxPerS, p.a, p.b); };
+  /** Pauser i ekte lengde gir ikke mening etter distanse. */
+  const pz = $derived(pauses && !byDist);
   const span = $derived(pieces.length ? abs(pieces[pieces.length - 1], pieces[pieces.length - 1].b) - abs(pieces[0], pieces[0].a) : 1);
-  const total = $derived(pieces.reduce((s, p) => s + Math.max(1, p.b - p.a), 0));
+  const total = $derived(pieces.reduce((s, p) => s + Math.max(1, lenOf(p)), 0));
   /** Hele utvalget uten zoom: piksler per sekund og venstre kant for hvert stykke. */
-  const pxPerS0 = $derived(pauses ? iw / Math.max(1, span) : (iw - GAP * Math.max(0, pieces.length - 1)) / Math.max(1, total));
+  const pxPerS0 = $derived(pz ? iw / Math.max(1, span) : (iw - GAP * Math.max(0, pieces.length - 1)) / Math.max(1, total));
   const left0 = $derived.by(() => {
     const out: number[] = [];
-    if (pauses) { for (const p of pieces) out.push(padL + (abs(p, p.a) - abs(pieces[0], pieces[0].a)) * pxPerS0); return out; }
+    if (pz) { for (const p of pieces) out.push(padL + (abs(p, p.a) - abs(pieces[0], pieces[0].a)) * pxPerS0); return out; }
     let x = padL;
-    for (const p of pieces) { out.push(x); x += Math.max(1, p.b - p.a) * pxPerS0 + GAP; }
+    for (const p of pieces) { out.push(x); x += Math.max(1, lenOf(p)) * pxPerS0 + GAP; }
     return out;
   });
   /** Zoom: utsnittet som andel av hele utvalget (0–1). Dra i grafen for å velge, klikk for å gå tilbake. */
@@ -172,16 +215,16 @@
   const pxPerS = $derived(pxPerS0 * zk);
   const left = $derived(left0.map(zx));
   const gapHalf = $derived((GAP * zk) / 2);
-  const widthOf = (pi: number) => Math.max(1, pieces[pi].b - pieces[pi].a) * pxPerS;
+  const widthOf = (pi: number) => Math.max(1, lenOf(pieces[pi])) * pxPerS;
   /** Pausene (og skjulte deler) som felter, når de vises i ekte lengde. */
-  const gaps = $derived(pauses ? pieces.slice(1).map((_, i) => ({ x0: left[i] + widthOf(i), x1: left[i + 1] })).filter((g) => g.x1 - g.x0 > 1) : []);
+  const gaps = $derived(pz ? pieces.slice(1).map((_, i) => ({ x0: left[i] + widthOf(i), x1: left[i + 1] })).filter((g) => g.x1 - g.x0 > 1) : []);
   /** Skjermpiksel for en tid i en bolk; i en skjult del havner den på nærmeste kant av et synlig stykke. */
   function xOf(bi: number, t: number): number {
     let best = NaN, d = Infinity;
     for (let i = 0; i < pieces.length; i++) {
       const p = pieces[i];
       if (p.bi !== bi) continue;
-      if (t >= p.a && t <= p.b) return left[i] + (t - p.a) * pxPerS;
+      if (t >= p.a && t <= p.b) return xIn(i, t);
       const dd = t < p.a ? p.a - t : t - p.b;
       if (dd < d) { d = dd; best = t < p.a ? left[i] : left[i] + widthOf(i); }
     }
@@ -218,7 +261,7 @@
     }
     const pts: Pt[] = [];
     let lastT = -Infinity;
-    const x = (t: number) => left[pi] + (t - p.a) * pxPerS;
+    const x = (t: number) => xIn(pi, t);
     for (let k = 0; k < n; k++) {
       if (!cnt[k]) continue;
       const t = p.a + (k + 0.5) * bs;
@@ -231,7 +274,7 @@
   /** Trapp: vannrett strek per intervall, klippet til stykket, med brudd mellom (punktpar). */
   function steps(pi: number, d: { t: number[]; v: (number | null)[] } | undefined): Pt[] {
     if (!d) return [];
-    const p = pieces[pi], x = (t: number) => left[pi] + (t - p.a) * pxPerS;
+    const p = pieces[pi], x = (t: number) => xIn(pi, t);
     const pts: Pt[] = [];
     for (let i = 0; i + 1 < d.t.length; i++) {
       const v = d.v[i], ta = Math.max(p.a, d.t[i]), tb = Math.min(p.b, d.t[i + 1]);
@@ -306,7 +349,7 @@
 
   /** Én grå boks per runde, som segmentene på Strava (klippet til stykkene som vises). */
   const laps = $derived(pieces.flatMap((pc, pi) => {
-    const b = blocks[pc.bi], x = (t: number) => left[pi] + (t - pc.a) * pxPerS;
+    const b = blocks[pc.bi], x = (t: number) => xIn(pi, t);
     return b.passings.slice(0, -1).map((p, k) => ({ bi: pc.bi, k, pi, n: b.lap0 + k, t0: p, t1: b.passings[k + 1] }))
       .filter((l) => l.t1 > pc.a + 0.2 && l.t0 < pc.b - 0.2)
       .map((l) => ({ ...l, x0: x(Math.max(pc.a, l.t0)), x1: x(Math.min(pc.b, l.t1)) }));
@@ -317,7 +360,7 @@
   const rollouts = $derived(pieces.flatMap((pc, pi) => {
     const first = blocks[pc.bi].passings[0];
     if (first === undefined || blocks[pc.bi].noTrack || pc.a >= first - 0.5) return [];
-    const x = (t: number) => left[pi] + (t - pc.a) * pxPerS;
+    const x = (t: number) => xIn(pi, t);
     return [{ pi, x0: x(pc.a), x1: x(Math.min(pc.b, first)) }];
   }));
   const placed = $derived(segs.filter((s) => s.block < blocks.length && !hid.has(s.id) && !(onlyDrag && s.kind === 'other'))
@@ -386,7 +429,7 @@
     for (let i = 0; i < pieces.length; i++) if (px >= left[i] - gapHalf) pi = i;
     if (pi < 0) return null;
     const p = pieces[pi];
-    return { bi: p.bi, t: Math.min(p.b, Math.max(p.a, p.a + (px - left[pi]) / pxPerS)) };
+    return { bi: p.bi, t: Math.min(p.b, Math.max(p.a, tIn(pi, px))) };
   }
   const pxOf = (e: PointerEvent) => { const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * W; };
   const pyOf = (e: PointerEvent) => { const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect(); return ((e.clientY - r.top) / r.height) * H; };
@@ -450,7 +493,7 @@
     pieces.forEach((p, pi) => {
       const l = left[pi], r = l + widthOf(pi);
       if (r <= xa + 0.5 || l >= xb - 0.5) return;
-      const t0 = p.a + Math.max(0, xa - l) / pxPerS, t1 = p.a + Math.min(r - l, xb - l) / pxPerS;
+      const t0 = tIn(pi, l + Math.max(0, xa - l)), t1 = tIn(pi, l + Math.min(r - l, xb - l));
       if (t1 - t0 > 0.5) parts.push({ block: p.bi, t0, t1 });
     });
     if (!parts.length) return null;
@@ -484,13 +527,13 @@
     const vals = shown.map((l) => { const v = valueAt(l, h.bi, h.t); return v === null ? null : { l, text: fmt(v, l.unit) }; }).filter((x) => x !== null);
     const seg = placed.find((s) => s.block === h.bi && h.t >= s.t0 && h.t <= s.t1) ?? null;
     const lap = laps.find((l) => l.bi === h.bi && h.t >= l.t0 && h.t < l.t1) ?? null;
-    return { lap, time: clock(blocks[h.bi].startMs + h.t * 1000), vals, seg, block: h.bi + 1 };
+    return { lap, time: clock(blocks[h.bi].startMs + h.t * 1000), vals, seg, block: h.bi + 1, m: distAt?.(h.bi, h.t) ?? null };
   });
 </script>
 
 {#if blocks.length && lines.length}
   <figure class="day" bind:clientWidth={cw}>
-    {#if blocks.length > 1 || (ononly && segs.some((x) => x.kind !== 'other')) || zoom || links}<p class="cap">{@render links?.()}{#if blocks.length > 1}<button type="button" class="lnk" onclick={() => { pauses = !pauses; zoom = null; }}>{pauses ? 'Klem sammen pauser' : 'Vis pauser'}</button>{/if}{#if ononly && segs.some((x) => x.kind !== 'other')}<button type="button" class="lnk" onclick={() => ononly?.(!onlyDrag)} >{onlyDrag ? 'Vis alt' : 'Vis bare drag'}</button>{/if}{#if zoom}<button type="button" class="lnk" onclick={() => (zoom = null)}>{wholeLabel}</button>{#if onsegment && sel}<button type="button" class="lnk" onclick={() => sel && onsegment?.(sel)}>Lagre utsnitt som segment</button>{/if}{/if}</p>{/if}
+    {#if hasLaps || blocks.length > 1 || (ononly && segs.some((x) => x.kind !== 'other')) || zoom || links}<p class="cap">{@render links?.()}{#if hasLaps}<button type="button" class="lnk" onclick={() => { xmode.dist = !xmode.dist; zoom = null; }}>{xmode.dist ? 'Etter tid' : 'Etter distanse'}</button>{/if}{#if blocks.length > 1 && !byDist}<button type="button" class="lnk" onclick={() => { pauses = !pauses; zoom = null; }}>{pauses ? 'Klem sammen pauser' : 'Vis pauser'}</button>{/if}{#if ononly && segs.some((x) => x.kind !== 'other')}<button type="button" class="lnk" onclick={() => ononly?.(!onlyDrag)} >{onlyDrag ? 'Vis alt' : 'Vis bare drag'}</button>{/if}{#if zoom}<button type="button" class="lnk" onclick={() => (zoom = null)}>{wholeLabel}</button>{#if onsegment && sel}<button type="button" class="lnk" onclick={() => sel && onsegment?.(sel)}>Lagre utsnitt som segment</button>{/if}{/if}</p>{/if}
     <svg viewBox="0 0 {W} {H}" width={W} height={H} role="img" aria-label="Hele dagen: {lines.map((l) => l.label.toLowerCase()).join(', ')}, med dragene analysen fant" onpointermove={onmove} onpointerleave={() => (hover = null)} onpointerdown={ondown} onpointerup={onup} onpointercancel={() => (drag = null)} class:zoomed={!!zoom}>
       <defs><clipPath id={clipId}><rect x={padL} y="0" width={iw} height={H} /></clipPath></defs>
       {#each gridY as gy, i (i)}
@@ -564,7 +607,7 @@
           {@const cy = (y0 + y1) / 2}
           <text x={cx} y={cy} class="none" text-anchor="middle" transform="rotate(-90 {cx} {cy})">ingen data</text>
         {/if}
-        {#if pi > 0 && !pauses}<line x1={left[pi] - gapHalf} x2={left[pi] - gapHalf} y1={y0} y2={s1} class="brk" />{/if}
+        {#if pi > 0 && !pz}<line x1={left[pi] - gapHalf} x2={left[pi] - gapHalf} y1={y0} y2={s1} class="brk" />{/if}
       {/each}
 
       {#each placedL as s (s.id)}
@@ -612,7 +655,7 @@
         <button type="button" class="tog" class:off={off[k]} aria-pressed={!off[k]} onclick={() => (off = { ...off, [k]: !off[k] })}><i class="sw box" style:background={m.color} style:opacity={Math.min(1, (m.strength ?? 0.08) * 3)}></i>{m.label}</button>
       {/each}
       {#each kinds as k (k)}<span><i class="sw box {k}"></i>{KIND_LABEL[k]}</span>{/each}
-      {#if pauses}<span><i class="sw box gapc"></i>Pause</span>{:else if pieces.length > 1}<span><i class="sw brkc"></i>{onlyDrag || hidden.length ? 'Tatt ut' : 'Pause mellom bolker'}</span>{/if}
+      {#if pz}<span><i class="sw box gapc"></i>Pause</span>{:else if pieces.length > 1}<span><i class="sw brkc"></i>{onlyDrag || hidden.length ? 'Tatt ut' : 'Pause mellom bolker'}</span>{/if}
       {#if hiddenSegs.length && onhide}
         <span class="hidl">
         <span>Skjult:</span>
@@ -628,7 +671,7 @@
     {#if !pieces.length}<p class="read">Alt er skjult. {#if onlyDrag}<button type="button" class="lnk" onclick={() => ononly?.(false)}>Vis alt</button>{/if}</p>{/if}
     <p class="read">
       {#if read}
-        <b>{read.time}</b> · bolk {read.block}{#if read.lap}{' · '}runde {read.lap.n} ({(read.lap.t1 - read.lap.t0).toFixed(2).replace('.', ',')} s){/if}{#each read.vals as v (v.l.key)}{' · '}<span style:color={v.l.color}>{v.l.label}</span> {v.text}{/each}{#if read.seg}{' · '}<b>{read.seg.label}</b>{/if}
+        <b>{read.time}</b>{#if read.m !== null}{' · '}<b>{read.m} m</b>{/if} · bolk {read.block}{#if read.lap}{' · '}runde {read.lap.n} ({(read.lap.t1 - read.lap.t0).toFixed(2).replace('.', ',')} s){/if}{#each read.vals as v (v.l.key)}{' · '}<span style:color={v.l.color}>{v.l.label}</span> {v.text}{/each}{#if read.seg && read.m === null}{' · '}<b>{read.seg.label}</b>{/if}
       {/if}
     </p>
   </figure>
