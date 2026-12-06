@@ -4,6 +4,7 @@
  */
 import type { TimingSession } from './types';
 import type { SessionSummary } from './profile';
+import type { SessionMeta } from './tests';
 
 export interface StoredFile { name: string; kind: 'csv' | 'fit'; /** csv som tekst, fit som bytes */ data: string | ArrayBuffer; size: number }
 export interface StoredSession {
@@ -26,6 +27,8 @@ export interface StoredSession {
    */
   timingHash?: string;
   rideHash?: string;
+  /** Type (trening, test, ritt) og hvilke tester treningen er, satt av brukeren. */
+  meta?: SessionMeta;
 }
 /** Innetrening (Zwift eller rulle): bare fila fra sykkelcomputeren, brukes som referanse i profilen. */
 export interface IndoorSession { id: string; date: string; startMs: number; ride: StoredFile; summary: SessionSummary; created: number }
@@ -119,6 +122,12 @@ export async function setSummary(id: string, summary: SessionSummary): Promise<v
   const s = await getSession(id);
   if (!s) return;
   await run('readwrite', (st) => st.put({ ...s, summary }));
+}
+/** Type og tester for en trening. */
+export async function setMeta(id: string, meta: SessionMeta): Promise<void> {
+  const s = await getSession(id);
+  if (!s) return;
+  await run('readwrite', (st) => st.put({ ...s, meta }));
 }
 /** Innetreninger (referanse i profilen). */
 export async function saveIndoor(rec: IndoorSession): Promise<boolean> {

@@ -332,5 +332,5 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   const startMs = timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0;
   return summarize('track', rawRide, startMs, stancesNow,
     f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-    { crr: crrUse, massKg: mass, dragTest: dragHere, feed });
+    { crr: crrUse, massKg: mass, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow });
 }

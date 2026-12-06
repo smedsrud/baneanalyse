@@ -26,15 +26,15 @@
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
   import { Detent } from 'svelte-detent';
   import { pair, type TimingItem, type RideItem } from './lib/group';
-  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
+  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, setMeta, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
   import { ttNotes, type TT } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, G, CAD_OPT_DEFAULT } from './lib/constants';
+  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
-  import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, DURATIONS, durLabel, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
+  import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, DURATIONS, durLabel, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import TrackView from './lib/components/TrackView.svelte';
@@ -61,6 +61,12 @@
   import { loadWhere, saveWhere, placeName, type Where } from './lib/where';
   import { loadFavs, saveFavs, favKey, curvesOf, loadFavSeries, saveFavSeries, favSeriesKey, type FavF200, type FavSeries } from './lib/favorites';
   import FavCompare from './lib/components/FavCompare.svelte';
+  import CdaChart from './lib/components/CdaChart.svelte';
+  import CdaScale from './lib/components/CdaScale.svelte';
+  import PickDialog from './lib/components/PickDialog.svelte';
+  import ModelPage, { type ModelCard, type ModelEvent } from './lib/components/ModelPage.svelte';
+  import { TESTS, KIND_LABEL, testDef, checkTest, type TestId, type SessionMeta } from './lib/tests';
+  import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
@@ -89,12 +95,14 @@
    */
   type Cat = 'f200' | 'annet' | 'egne';
   type Route =
-    | { name: 'home' } | { name: 'insight' } | { name: 'favs' } | { name: 'cal' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
+    | { name: 'home' } | { name: 'insight' } | { name: 'favs' } | { name: 'cal' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'cda' } | { name: 'model' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
     | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'series'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
     | { name: 'mark'; id: string };
   function parseHash(h: string): Route {
     const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     if (p[0] === 'funnet') return { name: 'found' };
+    if (p[0] === 'cda') return { name: 'cda' };
+    if (p[0] === 'modell') return { name: 'model' };
     if (p[0] === 'innsikt' || p[0] === '') return { name: 'insight' };
     if (p[0] === 'favoritter') return { name: 'favs' };
     if (p[0] === 'kalender') return { name: 'cal' };
@@ -118,7 +126,7 @@
   let sessionsReady = $state(false);
   /** Skjermen som vises: innsikten er hovedsiden når det finnes treninger; uten data går resten til skjemaet. */
   const screen = $derived.by<Route>(() =>
-    timing || route.name === 'settings' || route.name === 'profile' ? route
+    timing || route.name === 'settings' || route.name === 'profile' || route.name === 'model' ? route
     : (route.name === 'insight' || route.name === 'favs' || route.name === 'cal') && sessions.length ? route
     : { name: 'home' },
   );
@@ -150,11 +158,13 @@
     : screen.name === 'insight' ? '#/'
     : screen.name === 'home' ? '#/'
     : screen.name === 'favs' ? '#/'
+    : screen.name === 'model' ? '#/profil'
     : screen.name === 'cal' ? '#/'
     : screen.name === 'settings' && !timing ? '#/'
     : screen.name === 'report' ? '#/funnet'
     : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
     : screen.name === 'found' ? '#/'
+    : screen.name === 'cda' ? '#/funnet'
     : screen.name === 'f200' ? '#/f200'
     : screen.name === 'interval' ? (curInterval && seriesOf(curInterval.segment.id) ? `#/serie/${encodeURIComponent(seriesOf(curInterval.segment.id)!.id)}` : '#/funnet')
     : screen.name === 'series' ? '#/funnet'
@@ -177,7 +187,15 @@
   })();
   // Rytter, sykkel og batteri (huskes på denne enheten)
   const saved = (() => { try { return JSON.parse(localStorage.getItem('baneanalyse.rider') ?? '{}'); } catch { return {}; } })();
-  let riderKg = $state<number>(saved.riderKg ?? 85);
+  /** Vekten du har nå (hjulet i Innstillinger). En trening regnes med vekten som gjaldt den dagen (riderKg under). */
+  let riderKgSet = $state<number>(saved.riderKg ?? 85);
+  /** Vekthistorikk: ny vekt gjelder fra dagen den settes, så gamle dager beholder vekten de ble kjørt med. */
+  let weightLog = $state<WeightEntry[]>((() => { const l = loadWeights(); return l.length ? l : [{ ms: 0, kg: saved.riderKg ?? 85 }]; })());
+  $effect(() => {
+    const kg = riderKgSet;
+    const t = setTimeout(() => { const next = recordWeight(weightLog, kg); if (next !== weightLog) { weightLog = next; saveWeights(next); } }, 1200);
+    return () => clearTimeout(t);
+  });
   let bikeKg = $state<number>(saved.bikeKg ?? 7.5);
   /** Batteriets størrelse (kJ) satt av brukeren, null = anslag fra treningen. */
   let wSizeSet = $state<number | null>(saved.wSizeKj ?? null);
@@ -196,7 +214,7 @@
   let gearSeen = false;
   $effect(() => { void chainring; void circMm; if (gearSeen) gearSet = true; gearSeen = true; });
   $effect(() => {
-    const v = JSON.stringify({ riderKg, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet, maxHr: maxHrSet, chainring, circMm, gearSet });
+    const v = JSON.stringify({ riderKg: riderKgSet, bikeKg, wSizeKj: wSizeSet, ftp: ftpSet, cadOpt: cadOptSet, maxHr: maxHrSet, chainring, circMm, gearSet });
     try { localStorage.setItem('baneanalyse.rider', v); } catch { /* lagring ikke tilgjengelig */ }
   });
   /** Fastnav: utveksling per bolk (kan byttes mellom bolker), og fart fra kadens med den. */
@@ -302,6 +320,8 @@
   let segFix = $state<Record<string, { t0: number; t1: number }>>({});
   /** Treningen uten bane har ingen bolker: start og nøkkel fra sykkelfila. */
   const dayStartMs = $derived(timing?.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? null);
+  /** Vekten som gjaldt dagen som er lastet (eller nå, uten trening). */
+  const riderKg = $derived(weightAt(weightLog, dayStartMs ?? Date.now(), riderKgSet));
   const sessKey = $derived(timing ? `${timing.name}|${timing.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? ''}` : '');
   const segFixKey = $derived(timing ? `tp.segFix.${sessKey}` : '');
   $effect(() => { if (!segFixKey) return; try { segFix = JSON.parse(localStorage.getItem(segFixKey) ?? '{}'); } catch { segFix = {}; } });
@@ -1145,6 +1165,30 @@
   let sessions = $state<SessionInfo[]>([]);
   let usageInfo = $state<{ used: number; quota: number; persisted: boolean } | null>(null);
   let notice = $state('');
+  /** Type per trening som én verdi for nedtrekkslisten: trening, ritt eller test:<id>. */
+  const KIND_OPTIONS: [string, string][] = [['trening', 'Trening'], ['ritt', 'Ritt'], ...TESTS.map((t): [string, string] => [`test:${t.id}`, `Test: ${t.name}`])];
+  const kindValue = (m: SessionMeta | undefined) => (m?.kind === 'test' && m.tests?.length ? `test:${m.tests[0]}` : m?.kind ?? 'trening');
+  const kindText = (m: SessionMeta | undefined) => (m?.kind === 'test' && m.tests?.length ? `Test: ${testDef(m.tests[0]).name}` : m?.kind && m.kind !== 'trening' ? KIND_LABEL[m.kind] : '');
+  /** Valget som er åpent: type for én trening, eller hvilken trening en test skal kobles til. */
+  let kindPick = $state<{ sid: string } | null>(null);
+  let testPick = $state<TestId | null>(null);
+  /** Type i feeden: «Ritt», «Test: Sprint», eller «Test: Sprint, ikke godkjent» når sjekken ikke består. */
+  function feedKind(sid: string) {
+    const m = sessions.find((x) => x.id === sid)?.meta, t = kindText(m);
+    return m?.kind === 'test' && m.tests?.length && !testCheck(sid, m.tests[0]).ok ? `${t}, ikke godkjent` : t;
+  }
+  async function setKind(sid: string, v: string) {
+    const meta: SessionMeta = v.startsWith('test:') ? { kind: 'test', tests: [v.slice(5) as TestId] } : { kind: v as SessionMeta['kind'] };
+    try {
+      await setMeta(sid, meta);
+      // Merket som test: analyser treningen på nytt, så sjekken har alt den trenger (spurter, gjenkjent CdA/Crr-test)
+      if (meta.kind === 'test') {
+        const rec = await getSession(sid);
+        if (rec?.ride) { const r = await analyseInWorker(rec); if (r.ok) await setSummary(sid, r.summary as SessionSummary); }
+      }
+      await refreshSessions(); await loadProfile();
+    } catch { /* lagring utilgjengelig */ }
+  }
   async function refreshSessions() {
     try { sessions = await listSessions(); usageInfo = await storageUsage(); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
     sessionsReady = true;
@@ -1353,8 +1397,8 @@
       type: 'analyse', id, sid: rec.id,
       timing: { name: rec.timing.name, data: rec.timing.data },
       ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
-      settings: { riderKg, bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
-      profile: { cpFit: cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: profDrag?.test.crr ?? null, profBestCda: stanceGs[0]?.cda ?? null, profMaxHr: profMaxHr?.v ?? null },
+      settings: { riderKg: weightAt(weightLog, rec.startMs, riderKgSet), bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
+      profile: { cpFit: cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: profDrag?.test.crr ?? null, profBestCda: cdaUse, profMaxHr: profMaxHr?.v ?? null },
       ttMarks: read(`tp.tt.${key}`), segFix: read(`tp.segFix.${key}`),
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
@@ -1431,13 +1475,16 @@
   }
   /** Profilen: sammendrag fra alle lagrede treninger (bane) og innetreninger. */
   let profIn = $state<ProfileInput[]>([]);
+  /** Profilen er lest inn minst én gang (så modellloggen ikke ser en tom profil som en endring). */
+  let profReady = $state(false);
   let profMissing = $state(0);
   async function loadProfile() {
     try {
       const [tr, ind] = await Promise.all([allSessions(), listIndoor()]);
       profMissing = tr.filter((x) => !x.summary && x.ride).length;
+      profReady = true;
       profIn = [
-        ...tr.filter((x) => x.summary).map((x) => ({ sid: x.id, day: dayName(x.startMs), file: x.ride?.name ?? x.timing.name, summary: x.summary! })),
+        ...tr.filter((x) => x.summary).map((x) => ({ sid: x.id, day: dayName(x.startMs), file: x.ride?.name ?? x.timing.name, summary: x.summary!, meta: x.meta, testOk: (x.meta?.kind === 'test' ? x.meta.tests ?? [] : []).filter((id) => checkTest(id, x.summary, null).ok) })),
         ...ind.map((x) => ({ sid: `inne:${x.id}`, day: dayName(x.startMs), file: x.ride.name, summary: x.summary })),
       ];
     } catch { /* ingen lagring */ }
@@ -1445,8 +1492,8 @@
   loadProfile();
   const curveTrack = $derived(bestCurve(profIn, 'track'));
   const curveIndoor = $derived(bestCurve(profIn, 'indoor'));
-  /** CP og W′ fra kraftkurven (bane; inne bare hvis banen mangler). */
-  const cpFit = $derived.by(() => {
+  /** Anslag for CP og W′ fra kraftkurven (bane; inne bare hvis banen mangler). Modellen bruker cpFit (verdien i bruk). */
+  const cpEst = $derived.by(() => {
     const ftpRef = Math.max(0, ...profIn.map((x) => x.summary.ftpFile ?? 0)) || null;
     const t = fitCp(Object.fromEntries(Object.entries(curveTrack).map(([d, x]) => [d, x.w])), ftpRef);
     if (t) return { ...t, kind: 'track' as const };
@@ -1478,7 +1525,7 @@
     axes.push({ key: 'terskel', label: 'Terskel', w: ftp, ok: true, lo: 2.0, hi: 6.4, what: 'FTP' });
     const skipped = axes.filter((a) => a.w && !a.ok).map((a) => a.what);
     const scores = axes.filter((a) => a.w).map((a) => {
-      const wkg = a.w! / riderKg;
+      const wkg = a.w! / riderKgSet;
       return { key: a.key, label: a.label, value: Math.round(Math.max(0, Math.min(100, (100 * (wkg - a.lo)) / (a.hi - a.lo)))), actual: a.ok ? `${nb2(wkg, 1)} W/kg (${Math.round(a.w!)} W)` : `beste hittil ${Math.round(a.w!)} W, ikke maks`, perfect: `${nb2(a.hi, 1)} W/kg`, note: a.what, missing: !a.ok };
     });
     return { scores, skipped };
@@ -1512,7 +1559,7 @@
   const crrTxt = (c: number) => c.toFixed(4).replace('.', ',');
   /** Fartene i CdA/Crr-testen, tilpasset deg: høyeste rundt 110 % av FTP i beste kjente stilling, laveste minst 30 km/t. */
   const testKmh = $derived.by(() => {
-    const ftp = ftpSet ?? ride?.ftp ?? cpFit?.cp ?? 300, cda = stanceGs[0]?.cda ?? 0.28;
+    const ftp = ftpSet ?? ride?.ftp ?? cpFit?.cp ?? 300, cda = cdaUse ?? 0.28;
     const hi = Math.round(speedAt(1.1 * ftp, cda, riderKg + bikeKg, crrUse) * 3.6), lo = Math.max(30, hi - 16);
     return [lo, Math.round((lo + hi) / 2), hi];
   });
@@ -1520,12 +1567,211 @@
   const aeroTip = $derived(crrSrc
     ? `CdA og Crr er bekreftet med test ${crrSrc.day}: Crr ${crrTxt(crrUse)}. Kjør testen på nytt hvis du bytter dekk, trykk eller stilling.`
     : `Kjør 8 runder på ${testKmh[0]}, ${testKmh[1]} og ${testKmh[2]} km/t i samme stilling, med 3–5 min pause mellom, for å bekrefte CdA og Crr. Til da brukes standard Crr ${crrTxt(CRR_DEFAULT)}.`);
+  /** CdA-målingene i treningen inngår i profilen og modellen først når brukeren bekrefter det. */
+  function markCda(yes: boolean) {
+    markTT('cda', yes ? 'yes' : null);
+    void storeSummary().then(loadProfile);
+  }
   function markDrag(t: DragTest, yes: boolean) {
     markTT(t.id, yes ? 'yes' : null);
     void storeSummary().then(loadProfile);
   }
   const lapsCda = $derived(detection?.ftp ? cdaLaps(steadyNow, riderKg + bikeKg, detection.ftp, crrUse) : []);
   const stancesNow = $derived(stances(lapsCda));
+  /** Stillingen som er uthevet i CdA-grafen (rad i tabellen under pekeren). */
+  let cdaSel = $state<number | null>(null);
+  /** Stillingen regnestykket vises for (trykk på en rad); ellers den raskeste. */
+  let cdaPick = $state<number | null>(null);
+  /** Stillinger fra andre dager (også de som ikke er med i modellen ennå), for å se om dagens stillinger er gjentatt. */
+  const otherGroups = $derived(stanceGroups(profIn.filter((x) => x.summary.kind === 'track' && x.sid !== curSid), crrUse, riderKg + bikeKg, true));
+  /** Beste stilling i modellen uten dagen som er lastet, så dagen sammenlignes med noe annet enn seg selv. */
+  const bestOther = $derived(otherGroups.find((g) => g.inModel)?.cda ?? null);
+  /** Status for en stilling i dag: bekreftet, gjentatt (sett andre dager), eller bare sett én gang. */
+  function stanceStatus(st: Stance): { inModel: boolean; text: string } {
+    if (ttMarks.cda === 'yes') return { inModel: true, text: 'Bekreftet' };
+    const g = otherGroups.find((x) => Math.abs(x.cda - st.cda) <= 0.014);
+    if (g && g.days + 1 >= STANCE_MIN_DAYS) return { inModel: true, text: `Gjentatt, sett ${g.days + 1} dager` };
+    return { inModel: false, text: 'Sett én gang' };
+  }
+  /** Dager der beste stilling ligger mer enn 15 % over beste stilling i modellen (mange slike kan bety at den beste er for god). */
+  const highDays = $derived.by(() => {
+    const best = cdaUse;
+    if (!best) return { n: 0, of: 0 };
+    const days = profIn.filter((x) => x.summary.kind === 'track' && x.summary.stances.length);
+    return { n: days.filter((x) => Math.min(...x.summary.stances.map((s) => s.cda)) > best * 1.15).length, of: days.length };
+  });
+  /**
+   * Modellloggen: et øyeblikksbilde av de personlige tallene i modellen, sammenlignet med forrige. Endringer lagres som
+   * hendelser med gammel og ny verdi, kilde og tidspunkt. Vekt har egen historikk (weightLog) og hentes derfra.
+   */
+  type ModelKey = 'cda' | 'crr' | 'cp' | 'wp' | 'ftp' | 'maxHr';
+  interface ModelLogEntry { ms: number; key: ModelKey; from: number | null; to: number | null; src: string; sid?: string; day?: string; user?: boolean }
+  /**
+   * Verdiene modellen regner med (lagret). Anslagene under oppdateres med hver trening, men verdien i bruk byttes først
+   * når forskjellen betyr noe (modelMatters). Små endringer i samme retning samler seg, fordi anslaget sammenlignes med
+   * verdien i bruk og ikke med forrige anslag.
+   */
+  let modelUse = $state<Partial<Record<ModelKey, number | null>>>((() => { try { return JSON.parse(localStorage.getItem('tp.modelSnap') ?? '{}'); } catch { return {}; } })());
+  /** CP og W′ i bruk. */
+  const cpFit = $derived(modelUse.cp != null && cpEst ? { cp: modelUse.cp, wPrime: modelUse.wp ?? cpEst.wPrime, kind: cpEst.kind } : cpEst);
+  /** Beste stilling (CdA) i bruk. */
+  const cdaUse = $derived(modelUse.cda ?? stanceGs[0]?.cda ?? null);
+  /**
+   * Terskler: en endring tas i bruk når den gir minst 5 W på 50 km/t (CdA, Crr; ca 0,02 s på F200), 5 W (CP, FTP),
+   * 1 kJ (W′) eller 2 bpm (makspuls). Tall du setter selv, og bekreftede tester, tas alltid i bruk.
+   */
+  function modelMatters(k: ModelKey, a: number, b: number, user: boolean): boolean {
+    if (user) return Math.abs(a - b) > 1e-9;
+    const m = riderKgSet + bikeKg;
+    if (k === 'cda') return Math.abs(wattAt(50, a, m, crrUse) - wattAt(50, b, m, crrUse)) >= 5;
+    if (k === 'crr') return Math.abs(wattAt(50, cdaUse ?? 0.28, m, a) - wattAt(50, cdaUse ?? 0.28, m, b)) >= 5;
+    if (k === 'wp') return Math.abs(a - b) >= 1000;
+    if (k === 'maxHr') return Math.abs(a - b) >= 2;
+    return Math.abs(a - b) >= 5;
+  }
+  let modelLog = $state<ModelLogEntry[]>((() => { try { return JSON.parse(localStorage.getItem('tp.modelLog') ?? '[]'); } catch { return []; } })());
+  const profDragAll = $derived(latestDragTest(profIn.filter((x) => x.summary.kind === 'track')));
+  /**
+   * Siste trening som bekrefter en toppverdi: innen 3 % av beste på varigheten (i kraftkurven). Lave verdier fra
+   * vanlige treninger bekrefter ikke, men trekker heller ikke ned.
+   */
+  function renewedAt(durs: number[]): ProfileInput | null {
+    let best: ProfileInput | null = null;
+    for (const d of durs) {
+      const top = curveTrack[d]?.w;
+      if (!top) continue;
+      for (const x of profIn) if (x.summary.kind === 'track' && (x.summary.curve[d] ?? 0) >= 0.97 * top && (!best || x.summary.startMs > best.summary.startMs)) best = x;
+    }
+    return best;
+  }
+  const cpRenewMs = $derived(cpEst?.kind === 'track' ? renewedAt([180, 720])?.summary.startMs ?? null : null);
+  const modelNow = $derived.by(() => {
+    const g = stanceGs[0];
+    const gd = g ? [...g.items].sort((a, b) => b.from.summary.startMs - a.from.summary.startMs)[0].from : null;
+    return {
+      cda: { v: g?.cda ?? null, src: g ? (g.confirmed ? 'Bekreftet sittestilling' : `Sittestilling sett på ${g.days} dager`) : 'Ingen stilling ennå', sid: gd?.sid, day: gd?.day, user: !!g?.confirmed, se: g?.se ?? null, ms: gd?.summary.startMs ?? null },
+      crr: { v: profDragAll?.test.crr ?? CRR_DEFAULT, src: profDragAll ? 'Bekreftet CdA/Crr-test' : 'Standard for tre', sid: profDragAll?.from.sid, day: profDragAll?.from.day, user: !!profDragAll, se: null, ms: null },
+      cp: { v: cpEst?.cp ?? null, src: 'Kraftkurven', sid: undefined, day: undefined, user: false, se: cpEst?.cpSe ?? null, ms: cpRenewMs },
+      wp: { v: cpEst?.wPrime ?? null, src: 'Kraftkurven', sid: undefined, day: undefined, user: false, se: cpEst?.wSe ?? null, ms: cpRenewMs },
+      ftp: { v: ftpSet ?? trackFtp, src: ftpSet !== null ? 'Satt i Innstillinger' : 'Fra fila', sid: undefined, day: undefined, user: ftpSet !== null, se: null, ms: null },
+      maxHr: { v: maxHrSet ?? profMaxHr?.v ?? null, src: maxHrSet ? 'Satt i Innstillinger' : 'Høyeste målt', sid: maxHrSet ? undefined : profMaxHr?.from.sid, day: maxHrSet ? undefined : profMaxHr?.from.day, user: !!maxHrSet, se: null, ms: null },
+    } satisfies Record<ModelKey, { v: number | null; src: string; sid?: string; day?: string; user: boolean; se: number | null; ms: number | null }>;
+  });
+  $effect(() => {
+    if (!profReady || !sessionsReady) return;
+    const now = modelNow;
+    const snap = { ...untrack(() => modelUse) };
+    const add: ModelLogEntry[] = [];
+    for (const k of Object.keys(now) as ModelKey[]) {
+      const a = snap[k] ?? null, b = now[k].v;
+      // Byttes når forskjellen betyr noe og (for anslag med usikkerhet) ligger utenfor båndet (±1,96 standardfeil)
+      const se = now[k].se;
+      if (b === null || (a !== null && (!untrack(() => modelMatters(k, a, b, now[k].user)) || (!now[k].user && se !== null && Math.abs(a - b) <= 1.96 * se)))) continue;
+      add.push({ ms: Date.now(), key: k, from: a, to: b, src: now[k].src, sid: now[k].sid, day: now[k].day, user: now[k].user });
+      snap[k] = b;
+    }
+    if (!add.length) return;
+    const next = [...untrack(() => modelLog), ...add];
+    modelLog = next;
+    modelUse = snap;
+    try { localStorage.setItem('tp.modelLog', JSON.stringify(next)); localStorage.setItem('tp.modelSnap', JSON.stringify(snap)); } catch { /* ingen lagring */ }
+  });
+  const MODEL_META: Record<ModelKey | 'kg', { label: string; color: string; uses: string; fmt: (v: number) => string; unit: string }> = {
+    kg: { label: 'Vekt', color: 'var(--series-3)', uses: 'CdA, Crr, fartsendring, F200-modellen og W/kg', fmt: (v) => nb2(v, 1), unit: 'kg' },
+    cda: { label: 'CdA', color: 'var(--series-1)', uses: '«Kunne spart» i intervaller og tempoløp, fartene i CdA/Crr-testen', fmt: (v) => nb2(v, 3), unit: '' },
+    crr: { label: 'Crr', color: 'var(--series-2)', uses: 'All CdA, F200-modellen og watt for en gitt fart', fmt: (v) => crrTxt(v), unit: '' },
+    cp: { label: 'CP', color: 'var(--series-7)', uses: 'W′bal, intervaller og F200 (W′ brukt)', fmt: (v) => String(Math.round(v)), unit: 'W' },
+    wp: { label: 'W′', color: 'var(--series-7)', uses: 'W′bal, intervaller og F200 (W′ brukt)', fmt: (v) => nb2(v / 1000, 1), unit: 'kJ' },
+    ftp: { label: 'FTP', color: 'var(--brand-cyan)', uses: 'Hva som regnes som drag, og hvilke runder som gir CdA', fmt: (v) => String(Math.round(v)), unit: 'W' },
+    maxHr: { label: 'Makspuls', color: 'var(--series-8)', uses: 'Pulsaksen i grafene', fmt: (v) => String(Math.round(v)), unit: 'bpm' },
+  };
+  /** Utslag av en endring på faste referanser (alt annet som nå). */
+  function modelImpact(key: ModelKey | 'kg', a: number | null, b: number): string[] {
+    if (a === null) return [];
+    const m = riderKgSet + bikeKg, crr = modelNow.crr.v ?? CRR_DEFAULT, cda = modelNow.cda.v ?? 0.28;
+    const w50 = (c: number, cr: number, mm: number) => Math.round(wattAt(50, c, mm, cr));
+    const v300 = (c: number, cr: number, mm: number) => nb2(speedAt(300, c, mm, cr) * 3.6, 1);
+    if (key === 'cda') return [`50 km/t: ${w50(a, crr, m)} → ${w50(b, crr, m)} W`, `300 W: ${v300(a, crr, m)} → ${v300(b, crr, m)} km/t`];
+    if (key === 'crr') return [`50 km/t: ${w50(cda, a, m)} → ${w50(cda, b, m)} W`, `300 W: ${v300(cda, a, m)} → ${v300(cda, b, m)} km/t`];
+    if (key === 'kg') {
+      const cp = modelNow.cp.v, ke = (kg: number) => nb2((0.5 * (kg + bikeKg) * ROT * (60 / 3.6) ** 2) / 1000, 1);
+      return [`Energi til 60 km/t: ${ke(a)} → ${ke(b)} kJ`, `50 km/t: ${nb2(wattAt(50, cda, a + bikeKg, crr), 1)} → ${nb2(wattAt(50, cda, b + bikeKg, crr), 1)} W`, ...(cp ? [`CP: ${nb2(cp / a, 2)} → ${nb2(cp / b, 2)} W/kg`] : [])];
+    }
+    const wp = modelNow.wp.v, cp = modelNow.cp.v;
+    const empty = (c: number, w: number) => Math.round(w / (0.2 * c));
+    if (key === 'cp' && wp) return [`Tom på 120 % av CP: ${empty(a, wp)} → ${empty(b, wp)} s`];
+    if (key === 'wp' && cp) return [`Tom på 120 % av CP: ${empty(cp, a)} → ${empty(cp, b)} s`];
+    return [];
+  }
+  const modelEvents = $derived<ModelEvent[]>([
+    ...modelLog.map((e) => {
+      const mt = MODEL_META[e.key];
+      const f = (v: number | null) => (v === null ? '–' : `${mt.fmt(v)}${mt.unit ? ` ${mt.unit}` : ''}`);
+      return { ms: e.ms, key: e.key, label: mt.label, from: e.from === null ? null : f(e.from), to: f(e.to), src: e.from === null ? `${e.src}, første verdi` : e.src, sid: e.sid, day: e.day, impact: e.to === null ? [] : modelImpact(e.key, e.from, e.to), color: mt.color, user: !!e.user };
+    }),
+    ...weightLog.map((e, i) => ({ user: true, ms: e.ms || (modelLog[0]?.ms ?? Date.now()), key: 'kg', label: 'Vekt', from: i ? `${nb2(weightLog[i - 1].kg, 1)} kg` : null, to: `${nb2(e.kg, 1)} kg`, src: i ? 'Satt i Innstillinger, gjelder fra denne dagen' : 'Satt i Innstillinger, første verdi', impact: i ? modelImpact('kg', weightLog[i - 1].kg, e.kg) : [], color: MODEL_META.kg.color })),
+  ]);
+  const modelCards = $derived<ModelCard[]>([
+    { key: 'kg', label: 'Vekt', value: nb2(riderKgSet, 1), unit: 'kg', src: 'Innstillinger', own: true, uses: MODEL_META.kg.uses, hist: weightLog.map((e) => e.kg), color: MODEL_META.kg.color },
+    ...(['cda', 'crr', 'cp', 'wp', 'ftp', 'maxHr'] as ModelKey[]).map((k) => {
+      const mt = MODEL_META[k], n = modelNow[k], v = modelUse[k] ?? n.v;
+      const own = v !== null && !(k === 'crr' && !profDragAll);
+      const band = modelBand(k, n.v, n.se, n.ms);
+      return { band: band ? `${band.text} · ${band.sure ? 'sikker' : 'trolig'}` : undefined, key: k, label: mt.label, value: v === null ? '–' : mt.fmt(v), unit: v === null ? '' : mt.unit, src: n.src, own, uses: mt.uses, hist: modelLog.filter((e) => e.key === k && e.to !== null).map((e) => e.to!), color: mt.color };
+    }),
+  ]);
+  /** Usikkerheten i et anslag som tekst (± halve båndet) og om det er sikkert nok til å bety lite for utregningene. */
+  /**
+   * Alder i båndet: usikkerheten vokser med tiden siden forrige bekreftende måling, lineært til en antatt endring ved
+   * levetiden (CdA 0,01 på 6 mnd, CP 5 % og W′ 10 % på 8 uker). Brukes i visningen og i «sikker/trolig», ikke i byttet.
+   */
+  function agedSe(k: ModelKey, v: number, se: number, ms: number | null): number {
+    if (ms === null) return se;
+    const age = Math.max(0, (Date.now() - ms) / 864e5);
+    const drift = k === 'cda' ? (0.01 * age) / 182 : k === 'cp' ? (0.05 * v * age) / 56 : k === 'wp' ? (0.1 * v * age) / 56 : 0;
+    return Math.sqrt(se * se + (drift / 1.96) ** 2);
+  }
+  function modelBand(k: ModelKey, v: number | null, se0: number | null, ms: number | null = null): { text: string; sure: boolean } | null {
+    if (v === null || se0 === null) return null;
+    const se = agedSe(k, v, se0, ms);
+    const h = 1.96 * se, m = riderKgSet + bikeKg;
+    if (k === 'cda') return { text: `± ${nb2(h, 3)}`, sure: wattAt(50, v + h, m, crrUse) - wattAt(50, v, m, crrUse) < 5 };
+    if (k === 'cp') return { text: `± ${Math.round(h)} W`, sure: h < 5 };
+    if (k === 'wp') return { text: `± ${nb2(h / 1000, 1)} kJ`, sure: h < 1000 };
+    return null;
+  }
+  /**
+   * Status per test: siste gjennomføring (koblet av deg, eller funnet i dataene), og om den er innenfor levetiden.
+   * Funnet: CdA/Crr-test som er bekreftet, posisjonstest (tre tydelige stillinger), CP fra kraftkurven og beste 5 s.
+   */
+  /** Sjekken for én trening mot én test (med din beste 5 s fra før til sprinttesten). */
+  const testCheck = (sid: string, id: TestId) => checkTest(id, sessions.find((x) => x.id === sid)?.summary, curveTrack[5]?.w ?? null);
+  const testStatus = $derived.by(() => TESTS.map((t) => {
+    const byNew = [...sessions].sort((a, b) => b.startMs - a.startMs);
+    const tagged = byNew.filter((x) => x.meta?.kind === 'test' && x.meta.tests?.includes(t.id));
+    const okTag = tagged.find((x) => testCheck(x.id, t.id).ok);
+    const last = okTag ? { sid: okTag.id, ms: okTag.startMs } : null;
+    // Merket, men består ikke sjekken (nyere enn siste godkjente): vis hvorfor
+    const failed = tagged.filter((x) => !last || x.startMs > last.ms).map((x) => ({ sid: x.id, ms: x.startMs, why: testCheck(x.id, t.id).why }))[0] ?? null;
+    // Forslag: en trening som ikke er merket, men består sjekken (nyere enn siste godkjente)
+    const sug = byNew.find((x) => (!last || x.startMs > last.ms) && x.meta?.kind !== 'test' && x.meta?.kind !== 'ritt' && x.summary && testCheck(x.id, t.id).ok);
+    const until = last ? last.ms + t.lifeDays * 864e5 : null;
+    const left = until !== null ? Math.ceil((until - Date.now()) / 864e5) : null;
+    return { t, last, failed, sug: sug ? { sid: sug.id, ms: sug.startMs } : null, until, state: !last ? 'mangler' as const : left! <= 0 ? 'ute' as const : left! <= 14 ? 'snart' as const : 'ok' as const, left };
+  }));
+  /** Tester som har gått ut eller går ut snart (vises dempet i feeden). */
+  const testsDue = $derived(testStatus.filter((x) => x.state === 'ute' || x.state === 'snart'));
+  const modelVersions = MODEL_CHANGES.map((c) => ({ v: c.v, ms: new Date(c.date + 'T12:00:00').getTime(), title: c.title, text: c.text }));
+  /** Regnestykket for én runde: medianrunden i stillingen, med alle leddene i watt. */
+  function cdaCalc(st: Stance) {
+    const ls = lapsCda.filter((l) => l.block === st.block && l.lap >= st.from && l.lap <= st.to).sort((a, b) => a.cda - b.cda);
+    const l = ls[Math.floor((ls.length - 1) / 2)];
+    const sl = l && steadyNow.find((x) => x.block === l.block && x.lap === l.lap);
+    if (!l || !sl) return null;
+    const m = riderKg + bikeKg, v = sl.kmh / 3.6;
+    const P = sl.w, wheel = ETA * P, loss = P - wheel, roll = crrUse * m * G * v, acc = sl.acc, air = wheel - acc - roll;
+    return { lap: l.lap, block: l.block, P, wheel, loss, roll, acc, air, v, m, cda: air / (0.5 * RHO * v ** 3) };
+  }
   /**
    * CdA i et intervall: median av de jevne rundene etter akselerasjonen (første runde regnes ikke med), med farten du
    * faktisk kjørte (distanse fra sykkelen, ikke svart strek) og watt til fartsendring trukket fra. Minst to runder.
@@ -1565,9 +1811,9 @@
 
   /** Laveste stilling i profilen (eller i denne treningen), til «hadde du ligget i …». */
   const bestStance = $derived.by(() => {
-    const g = stanceGs[0];
+    const g = cdaUse;
     const here = [...stancesNow].sort((a, b) => a.cda - b.cda)[0];
-    if (g && (!here || g.cda <= here.cda)) return { cda: g.cda, where: 'profilen' };
+    if (g !== null && (!here || g <= here.cda)) return { cda: g, where: 'profilen' };
     return here ? { cda: here.cda, where: 'denne treningen' } : null;
   });
   /** Intervallene: CdA i draget og hva laveste stilling hadde gitt med samme watt. */
@@ -1600,7 +1846,7 @@
       const feed = { kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };
       const sum = summarize('track', rawRide, timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0, stancesNow,
         f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-        { crr: crrUse, massKg: riderKg + bikeKg, dragTest: dragHere, feed });
+        { crr: crrUse, massKg: riderKg + bikeKg, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow });
       await setSummary(curSid, sum);
     } catch { /* lagring utilgjengelig */ }
   }
@@ -2086,7 +2332,7 @@
   const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? allIntervalRows.find((x) => x.segment.id === screen.id) ?? null : null);
   const barTitle = $derived(
-    screen.name === 'found' ? (dayStartMs ? dayName(dayStartMs) : '')
+    screen.name === 'found' || screen.name === 'cda' ? (dayStartMs ? dayName(dayStartMs) : '')
     : screen.name === 'cat' && screen.cat === 'f200' ? (dayStartMs ? dayName(dayStartMs) : 'F200')
     : screen.name === 'cat' ? CAT_TITLE[screen.cat]
     : screen.name === 'mark' ? (dayStartMs ? dayName(dayStartMs) : 'Drag')
@@ -2098,7 +2344,8 @@
     : screen.name === 'favs' ? 'Favoritter'
     : screen.name === 'cal' ? 'Kalender'
     : screen.name === 'report' ? 'Rapport'
-    : screen.name === 'profile' ? 'Din profil' : '',
+    : screen.name === 'profile' ? 'Din profil'
+    : screen.name === 'model' ? 'Modellen' : '',
   );
   const curMark = $derived(screen.name === 'mark' ? ownMarks.find((x) => x.id === screen.id) ?? null : null);
   const barSub = $derived(
@@ -2120,22 +2367,19 @@
   </span>
 {/snippet}
 
-{#snippet stanceNote(list: Stance[], showSave: boolean)}
-  {@const fastest = [...list].sort((a, b) => a.cda - b.cda)[0]}
-  <aside class="cfg" aria-label="Effektivitet av sittestilling oppdaget">
+{#snippet stanceNote(list: Stance[], sid: string | null, ok: boolean)}
+  {@const open = () => (sid ? inSession(sid, () => nav('#/cda')) : nav('#/cda'))}
+  {@const multi = new Set(list.map((x) => x.block)).size > 1}
+  <aside class="cfg" aria-label="Godt grunnlag for CdA-utregning">
     <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg></span>
     <div class="cfgb">
-      <p class="cfgh"><b>Effektivitet av sittestilling oppdaget</b><AeroBadge verified={!!crrSrc} text={aeroTip} /> Målt i rolige runder med jevn fart; går inn i profilen din og brukes til å regne på luftmotstand.</p>
-      <ul>
+      <p class="cfgh"><b>Godt grunnlag for CdA-utregning</b><AeroBadge verified={!!crrSrc} text={aeroTip} /></p>
+      <ul class="cfgc">
         {#each list as st, k (k)}
-          {@const m = riderKg + bikeKg}
-          {@const w50 = wattAt(50, st.cda, m, crrUse)}
-          {@const v300 = speedAt(300, st.cda, m, crrUse) * 3.6}
-          <li><span class="cfgr">{st.from === st.to ? `Runde ${st.from}` : `Runde ${st.from}–${st.to}`}{st.laps < 4 ? ' (kort)' : ''}</span><b>CdA {nb2(st.cda)}</b><span class="cfgs">{Math.round(w50)} W for 50 km/t · {nb2(v300, 1)} km/t på 300 W{st === fastest && list.length > 1 ? ' · raskest' : ''}</span></li>
+          <li><button class="lnk" onclick={open}>CdA {nb2(st.cda)} · {multi ? `bolk ${st.block + 1}, ` : ''}{st.from === st.to ? `runde ${st.from}` : `runde ${st.from}–${st.to}`}</button></li>
         {/each}
       </ul>
-      <p class="cfgf">Watt du trenger for å holde 50 km/t, og farten du får på 300 W, med denne CdA-en (jevn fart, {nb2(riderKg + bikeKg, 1)} kg, rullemotstand {crrTxt(crrUse)}{dragHere || profDrag ? ' fra test' : ''}).</p>
-      <button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button>
+      {#if ok}<button class="cfgl" onclick={() => nav('#/profil')}>Brukes i profilen ›</button>{/if}
     </div>
   </aside>
 {/snippet}
@@ -2188,6 +2432,9 @@
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
       <span>Last opp treningsdata</span>
     </button>
+    {#if testsDue.length}
+      <p class="tdue">{testsDue.map((x) => x.state === 'ute' ? `${x.t.name.split(' (')[0]} gikk ut ${new Date(x.until!).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' })}` : `${x.t.name.split(' (')[0]} går ut om ${x.left} ${x.left === 1 ? 'dag' : 'dager'}`).join(' · ')} · <button class="lnk" onclick={() => { void loadProfile(); nav('#/profil'); }}>Tester ›</button></p>
+    {/if}
     {#if feedRows.length > 1 || favs.length || favSeries.length}
       <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
         <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
@@ -2218,14 +2465,14 @@
       {/each}
     {:else}
       {#each feedShown as d (d.sid)}
-        <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small class="where">{@render whereTag(whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor', label: NO_TRACK } : { kind: 'track', label: 'Asker' }))}{d.kicker && !d.noTrack ? ` · ${d.kicker}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
+        <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small class="where">{@render whereTag(whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor', label: NO_TRACK } : { kind: 'track', label: 'Asker' }))}{feedKind(d.sid) ? ` · ${feedKind(d.sid)}` : ''}{d.kicker && !d.noTrack ? ` · ${d.kicker}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
         {#if d.rows}
           {#if d.rows.length}
             <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
           {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
           {#if d.live}
             {#if dragNow}{@render dragNote(dragNow)}{/if}
-            {#if stancesNow.length}{@render stanceNote(stancesNow, true)}{/if}
+            {#if stancesNow.length}{@render stanceNote(stancesNow, null, ttMarks.cda === 'yes')}{/if}
             {#if sensorGaps.length}
               <aside class="cfg" aria-label="Bolker uten sensordata">
                 <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
@@ -2246,7 +2493,7 @@
                 </div>
               </aside>
             {/if}
-          {:else if d.stances.length}{@render stanceNote(d.stances, false)}{/if}
+          {:else if d.stances.length}{@render stanceNote(d.stances, d.sid, !!sessions.find((x) => x.id === d.sid)?.summary?.cdaOk)}{/if}
         {:else}
           <button class="fco fpend" disabled={analyzingN > 0} onclick={() => analyzeMissing()}><small>{d.noTrack ? 'Sykkeldata uten bane' : `${d.nLaps} runder, ${d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}`}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">{analyzingN > 0 ? `Analyserer (${analyzingN} igjen)` : 'Analyser ›'}</span></button>
         {/if}
@@ -2416,6 +2663,12 @@
   </li>
 {/snippet}
 
+{#snippet modelBody()}
+  <div class="hub own">
+    <ModelPage cards={modelCards} events={modelEvents} versions={modelVersions} current={MODEL_VERSION} onopen={(sid) => inSession(sid, () => nav('#/funnet'))} />
+  </div>
+{/snippet}
+
 {#snippet profileBody()}
   {@const nTrack = profIn.filter((x) => x.summary.kind === 'track').length}
   {@const nIn = profIn.filter((x) => x.summary.kind === 'indoor').length}
@@ -2423,6 +2676,7 @@
   {@const sprintCda = profIn.flatMap((x) => x.summary.f200.filter((f) => f.cdA).map((f) => ({ ...f, from: x }))).sort((a, b) => b.from.summary.startMs - a.from.summary.startMs)}
   <div class="insight profile">
     <p class="kicker">Bygget av {nTrack} {nTrack === 1 ? 'banetrening' : 'banetreninger'}{nIn ? ` og ${nIn} ${nIn === 1 ? 'innetrening' : 'innetreninger'}` : ''}. Banen brukes i analysen; inne er bare referanse.</p>
+    <p><button class="cfgl" onclick={() => nav('#/modell')}>Modellen, versjon {MODEL_VERSION}, og alt som er endret ›</button></p>
     {#if profMissing}
       <button class="pfill" onclick={fillProfile}>{profMissing} lagrede {profMissing === 1 ? 'trening er' : 'treninger er'} ikke med ennå. <b>Ta dem med ›</b></button>
     {/if}
@@ -2434,7 +2688,7 @@
     {#if profScores.filter((s) => !s.missing).length >= 3}
       <div class="pspider">
         <ScoreSpider scores={profScores} refLabel="Verdensklasse (100)" />
-        <p class="gnote">Kraftprofilen i W/kg ({nb2(riderKg, 1)} kg) mot en vanlig referanseskala: 0 er utrent, 100 er verdensklasse. Skalaen er laget for landevei, så banesprintere ligger ofte lavere på sprint enn de er.{profSkipped.length ? ` ${profSkipped.length > 1 ? profSkipped.slice(0, -1).join(', ') + ' og ' + profSkipped.at(-1) : profSkipped[0]} er ikke med ennå: tallene i treningene er ikke maksdrag. Kjør en test for å få dem med.` : ''}</p>
+        <p class="gnote">Kraftprofilen i W/kg ({nb2(riderKgSet, 1)} kg) mot en vanlig referanseskala: 0 er utrent, 100 er verdensklasse. Skalaen er laget for landevei, så banesprintere ligger ofte lavere på sprint enn de er.{profSkipped.length ? ` ${profSkipped.length > 1 ? profSkipped.slice(0, -1).join(', ') + ' og ' + profSkipped.at(-1) : profSkipped[0]} er ikke med ennå: tallene i treningene er ikke maksdrag. Kjør en test for å få dem med.` : ''}</p>
       </div>
     {/if}
     <ul class="fcards">
@@ -2471,7 +2725,7 @@
           {@const test = g.items.some((x) => x.from.summary.stanceTest)}
           {@const days = [...new Set(g.items.map((x) => x.from.day))]}
           {@render pcard(`Stilling ${k + 1}${k === 0 ? ' · raskest' : ''}`, `CdA ${nb2(g.cda)}`, test ? 'test' : 'data',
-            `${g.laps} rolige runder, ca ${nb2(g.kmh, 1)} km/t · ${days.join(', ')}`, g.items[g.items.length - 1].from.sid)}
+            `${g.laps} rolige runder, ca ${nb2(g.kmh, 1)} km/t · ${g.confirmed ? 'bekreftet' : `sett ${g.days} dager`} · ${days.join(', ')}`, g.items[g.items.length - 1].from.sid)}
         {/each}
       </ul>
       {#if stanceGs.length > 1}
@@ -2492,17 +2746,34 @@
     <ul class="fcards">
       {@render pcard('Makspuls', maxHrSet ? `${maxHrSet} bpm` : profMaxHr ? `${profMaxHr.v} bpm` : '–', maxHrSet ? 'user' : profMaxHr ? 'data' : 'none',
         maxHrSet ? 'Satt under Innstillinger' : profMaxHr ? `Høyeste målt: ${profMaxHr.from.day}. Din ekte maks kan være høyere.` : 'Ingen puls i filene', maxHrSet ? null : profMaxHr?.from.sid ?? null)}
-      {@render pcard('Vekt, rytter og sykkel', `${nb2(riderKg + bikeKg, 1)} kg`, 'user', `${nb2(riderKg, 1)} kg rytter og ${nb2(bikeKg, 1)} kg sykkel, satt under Innstillinger`)}
+      {@render pcard('Vekt, rytter og sykkel', `${nb2(riderKgSet + bikeKg, 1)} kg`, 'user', `${nb2(riderKgSet, 1)} kg rytter og ${nb2(bikeKg, 1)} kg sykkel, satt under Innstillinger`)}
       {@render pcard('Beste kadens for sprintwatt', `${cadOptSet} rpm`, 'user', 'Satt under Innstillinger')}
     </ul>
 
-    <h2 class="gh">Slik blir profilen bedre</h2>
-    <ul class="ptests">
-      {#if !stanceGs.some((g) => g.items.some((x) => x.from.summary.stanceTest))}<li><b>Stillingstest på banen.</b> 10 runder i hver stilling (for eksempel oppreist, drops og hoods med vannrette underarmer), jevn fart, rundt 35–40 km/t. Appen kjenner igjen stillingene selv.</li>{/if}
-      {#if !crrSrcAny}<li><b>CdA/Crr-test.</b> Tre jevne drag på 6–10 runder i ulik fart, for eksempel 35, 45 og 55 km/t, i samme stilling, med 3–5 min pause mellom. Da skilles luftmotstand fra rullemotstand. Bytt bare én ting om gangen (stilling, dekk eller trykk).</li>{/if}
-      {#if !cpFit || cpFit.kind === 'indoor'}<li><b>CP-test.</b> 3 min og 12 min så hardt du klarer, med god pause imellom. På banen er best; inne fungerer, men merkes som innetrening.</li>{/if}
-      {#if !curveTrack[5]}<li><b>Sprint.</b> Et par maksimale spurter på 5–10 s fra fart, på banen.</li>{/if}
-      <li>Last opp filene som vanlig. Appen finner testene i analysen, og Zwift-filer kjennes igjen på selve fila.</li>
+    <h2 class="gh">Tester</h2>
+    <ul class="ptl">
+      {#each testStatus as x (x.t.id)}
+        {@const dshort = (ms: number) => new Date(ms).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short', year: 'numeric' })}
+        <li class="pt {x.state}">
+          <span class="ptc" aria-hidden="true">{#if x.state === 'ok' || x.state === 'snart'}<svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>{/if}</span>
+          <div class="ptb">
+            <p class="ptn"><b>{x.t.name}</b> <span>{x.t.gives}</span></p>
+            <p class="pts">
+              {#if x.state === 'mangler'}Ikke gjennomført.
+              {:else}
+                Gjennomført <button class="lnk" onclick={() => inSession(x.last!.sid, () => nav('#/funnet'))}>{dayName(x.last!.ms)}</button>.
+                {#if x.state === 'ute'}<b class="ptw">Gikk ut {dshort(x.until!)}. Kjør en ny for å holde modellen sikker.</b>
+                {:else if x.state === 'snart'}<b class="ptw">Går ut om {x.left} {x.left === 1 ? 'dag' : 'dager'}.</b>
+                {:else}Gyldig til {dshort(x.until!)}.{/if}
+              {/if}
+            </p>
+            {#if x.failed}<p class="pts">Koblet til <button class="lnk" onclick={() => inSession(x.failed!.sid, () => nav('#/funnet'))}>{dayName(x.failed.ms)}</button>, men ikke godkjent: {x.failed.why}</p>{/if}
+            {#if x.sug}<p class="pts">Ser ut som en {x.t.noun}: <button class="lnk" onclick={() => inSession(x.sug!.sid, () => nav('#/funnet'))}>{dayName(x.sug.ms)}</button>. <button class="ptk ptok" onclick={() => void setKind(x.sug!.sid, `test:${x.t.id}`)}>Bekreft som test</button></p>{/if}
+            <details class="ptr"><summary>Slik gjør du testen</summary><p>{x.t.rules}</p></details>
+            {#if sessions.length}<button class="ptk" onclick={() => (testPick = x.t.id)}>Koble til trening</button>{/if}
+          </div>
+        </li>
+      {/each}
     </ul>
     <button class="tile next" onclick={() => nav('#/last-opp')}>
       <span class="tn">Last opp filer</span><span class="tc play" aria-hidden="true">+</span>
@@ -2531,8 +2802,16 @@
 
     <h2 class="sh">Rytter</h2>
     <div class="srow2">
-      <div class="sdesc"><h3>Vekt</h3><p>Sammen med sykkelen {(riderKg + bikeKg).toFixed(1).replace('.', ',')} kg i fysikkmodellen.</p></div>
-      <div class="sctl"><WeightDial bind:value={riderKg} min={40} max={150} step={0.5} digits={1} deg={2.5} major={2} labelEvery={10} label="Rytterens vekt" /></div>
+      <div class="sdesc"><h3>Vekt</h3><p>Sammen med sykkelen {(riderKgSet + bikeKg).toFixed(1).replace('.', ',')} kg i fysikkmodellen. Ny vekt gjelder fra i dag; tidligere treninger beholder vekten de ble kjørt med.</p>
+        {#if weightLog.length > 1}
+          <ul class="wlog">
+            {#each weightLog as e, k (k)}
+              <li><b>{nb2(e.kg, 1)} kg</b><span>{e.ms ? `fra ${new Date(e.ms).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'før det'}</span>{#if k > 0}<button class="wdel" aria-label="Fjern" title="Fjern denne endringen" onclick={() => { const next = weightLog.filter((_, i) => i !== k); weightLog = next; saveWeights(next); riderKgSet = next[next.length - 1].kg; }}>×</button>{/if}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+      <div class="sctl"><WeightDial bind:value={riderKgSet} min={40} max={150} step={0.5} digits={1} deg={2.5} major={2} labelEvery={10} label="Rytterens vekt" /></div>
     </div>
     <div class="srow2">
       <div class="sdesc">
@@ -2617,19 +2896,19 @@
 {:else if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
   <main class="screen"></main>
 {:else if screen.name === 'home'}
-  <Home onanalyze={enqueue} {queue} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
-{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'insight' || screen.name === 'favs' || screen.name === 'cal')}
+  <Home onanalyze={enqueue} {queue} kindCheck={(sid) => { const m = sessions.find((x) => x.id === sid)?.meta; if (m?.kind !== 'test' || !m.tests?.length) return null; const c = testCheck(sid, m.tests[0]); return { ok: c.ok, text: c.ok ? `Godkjent som ${testDef(m.tests[0]).noun}. ${c.why}` : `Ikke godkjent som ${testDef(m.tests[0]).noun}: ${c.why}` }; }} kindOf={(sid) => kindText(sessions.find((x) => x.id === sid)?.meta) || 'Trening'} onkind={(sid) => (kindPick = { sid })} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+{:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'model' || screen.name === 'insight' || screen.name === 'favs' || screen.name === 'cal')}
   <header class="bar">
     {#if screen.name !== 'insight'}<button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>{/if}
     <button class="brand" onclick={() => nav('#/')} aria-label="Til innsikt"><span class="mk"><Logo /></span></button>
-    <div class="title"><b>{screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : screen.name === 'favs' ? 'Favoritter' : screen.name === 'cal' ? 'Kalender' : 'Innsikt'}</b></div>
+    <div class="title"><b>{screen.name === 'model' ? 'Modellen' : screen.name === 'profile' ? 'Din profil' : screen.name === 'settings' ? 'Innstillinger' : screen.name === 'favs' ? 'Favoritter' : screen.name === 'cal' ? 'Kalender' : 'Innsikt'}</b></div>
     {#if screen.name === 'insight'}
       <button class="icon" onclick={() => { void loadProfile(); nav('#/profil'); }} aria-label="Din profil" title="Din profil: kraftkurve, CP, W′ og sittestilling">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.2 3.6-7 8-7s8 2.8 8 7" /></svg>
       </button>
     {/if}
   </header>
-  <main class="screen {screen.name}">{#if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}{@render favPage()}{:else if screen.name === 'cal'}{@render calPage()}{:else}{@render settingsBody()}{/if}</main>
+  <main class="screen {screen.name}">{#if screen.name === 'model'}{@render modelBody()}{:else if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}{@render favPage()}{:else if screen.name === 'cal'}{@render calPage()}{:else}{@render settingsBody()}{/if}</main>
 {:else if timing && detection && ((view && block) || !timing.blocks.length)}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -2654,6 +2933,7 @@
       {#each [
         { h: '#/', t: 'Innsikt', n: ovRows.length, show: true },
         { h: '#/funnet', t: dayStartMs ? dayName(dayStartMs) : 'Dagen', n: nDrag, show: true },
+        { h: '#/cda', t: 'CdA', n: lapsCda.length, show: lapsCda.length > 0 },
         { h: '#/f200', t: 'F200', n: f200s.length, show: f200s.length > 0 },
         { h: '#/annet', t: 'Annet', n: sprints.length + otherBlocks.length, show: sprints.length + otherBlocks.length > 0 },
         { h: '#/egne', t: 'Egne drag', n: ownMarks.length, show: ownMarks.length > 0 },
@@ -2694,6 +2974,9 @@
 
       {:else if screen.name === 'cal'}
         {@render calPage()}
+
+      {:else if screen.name === 'model'}
+        {@render modelBody()}
 
       {:else if screen.name === 'profile'}
         {@render profileBody()}
@@ -2744,6 +3027,132 @@
             ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} />
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
 
+        </div>
+
+      {:else if screen.name === 'cda'}
+        {@const m = riderKg + bikeKg}
+        {@const multi = new Set(lapsCda.map((x) => x.block)).size > 1}
+        {@const rl = (s: { block: number; from: number; to: number }) => `${multi ? `bolk ${s.block + 1}, ` : ''}${s.from === s.to ? `runde ${s.from}` : `runde ${s.from}–${s.to}`}`}
+        {@const byCda = [...stancesNow].sort((a, b) => a.cda - b.cda)}
+        {@const pick = (cdaPick !== null ? stancesNow[cdaPick] : null) ?? byCda[0] ?? null}
+        {@const calc = pick ? cdaCalc(pick) : null}
+        {@const ivs = (intervals?.rows ?? []).map((x) => ({ x, c: intervalCda(x.segment) })).filter((y) => y.c)}
+        <div class="hub own">
+          <div class="hubtop"><h1 class="hubh">CdA</h1></div>
+          {#if lapsCda.length}
+            <div class="kpis">
+              {#if byCda.length}<div><span>Beste stilling</span><b>{nb2(byCda[0].cda)}</b><small>{rl(byCda[0])}</small></div>{/if}
+              <div><span>Jevne runder</span><b>{lapsCda.length}</b><small>median CdA {nb2([...lapsCda].sort((a, b) => a.cda - b.cda)[Math.floor(lapsCda.length / 2)].cda)}</small></div>
+              <div><span>Rullemotstand<AeroBadge verified={!!crrSrc} text={aeroTip} /></span><b>{crrTxt(crrUse)}</b><small>{crrSrc ? `test ${crrSrc.day}` : 'standard, ikke testet'}</small></div>
+            </div>
+            {#if stancesNow.length}
+              {@const ok = ttMarks.cda === 'yes'}
+              <section class="cdaok" class:on={ok} aria-label="Bekreft målinger">
+                <label class="ttsw inl">
+                  <input type="checkbox" role="switch" checked={ok} onchange={(e) => markCda((e.currentTarget as HTMLInputElement).checked)} />
+                  <span class="sw" aria-hidden="true"><i></i></span><span class="swl"><b>{ok ? 'Bekreftet for fremtidige utregninger' : 'Bekreft målinger for fremtidige utregninger'}</b></span>
+                </label>
+                <ul>
+                  {#each stancesNow as st, k (k)}
+                    {@const stat = stanceStatus(st)}
+                    <li><b>CdA {nb2(st.cda)}</b><span>{rl(st)}</span><span class="cst" class:in={stat.inModel}>{ok ? 'Med i modellen, bekreftet' : stat.inModel ? `Med i modellen, ${stat.text.replace('Gjentatt, ', '')}` : 'Ikke med i modellen, sett én gang'}</span></li>
+                  {/each}
+                </ul>
+                <p>{ok ? 'Alle stillingene over brukes i profilen og i utregningene for andre dager. Slå av for å ta dem ut igjen.' : `Bekrefter du, brukes alle stillingene over i profilen og i utregningene for andre dager. Uten bekreftelse blir en stilling med først når den er sett på ${STANCE_MIN_DAYS} dager. Kan slås av igjen.`}</p>
+              </section>
+            {/if}
+            <CdaChart laps={lapsCda} stances={stancesNow} lapCount={timing.blocks.map((b) => b.lapTimes.length)} sel={cdaSel} />
+            {#if byCda.length > 1}
+              {@const best = byCda[0]}
+              {@const worst = byCda[byCda.length - 1]}
+              <p class="cdav">Raskest i {rl(best)}: CdA {nb2(best.cda)} mot {nb2(worst.cda)} i {rl(worst)}. Det er {Math.round(wattAt(50, worst.cda, m, crrUse) - wattAt(50, best.cda, m, crrUse))} W mindre for å holde 50 km/t.</p>
+            {:else if byCda.length}
+              <p class="cdav">Én stilling gjennom dagen: CdA {nb2(byCda[0].cda)}, {Math.round(wattAt(50, byCda[0].cda, m, crrUse))} W for å holde 50 km/t.</p>
+            {/if}
+            {#if stancesNow.length}
+              <div class="tw">
+                <table>
+                  <thead><tr><th>Stilling</th><th>CdA</th><th>Runder</th><th>Fart</th><th>Watt</th><th title="Watt for å holde 50 km/t med denne CdA-en">W for 50 km/t</th><th title="Farten du får på 300 W med denne CdA-en">km/t på 300 W</th></tr></thead>
+                  <tbody>
+                    {#each stancesNow as st, k (k)}
+                      <tr class:bestrow={st === byCda[0] && byCda.length > 1} class:picked={st === pick} onpointerenter={() => (cdaSel = k)} onpointerleave={() => (cdaSel = null)} onclick={() => (cdaPick = k)}>
+                        <td>{rl(st)}</td>
+                        <td>{nb2(st.cda, 3)}</td>
+                        <td>{st.laps}</td>
+                        <td>{nb2(st.kmh, 1)} km/t</td>
+                        <td>{Math.round(st.w)} W</td>
+                        <td>{Math.round(wattAt(50, st.cda, m, crrUse))} W</td>
+                        <td>{nb2(speedAt(300, st.cda, m, crrUse) * 3.6, 1)}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
+            {#if byCda.length && bestOther !== null && byCda[0].cda > bestOther * 1.15}
+              <p class="cdav warn">Ingen stilling i dag er nær din beste i modellen ({nb2(bestOther)}). Kjørte du bare oppreist, eller er {nb2(bestOther)} for god?</p>
+            {/if}
+            {#if highDays.n >= 3 && highDays.n * 2 >= highDays.of}
+              <p class="cdav warn">{highDays.n} av {highDays.of} dager ligger mer enn 15 % over din beste stilling. Den beste kan være målt på hjul.</p>
+            {/if}
+
+            <h2 class="favh">Mot typiske verdier</h2>
+            <CdaScale marks={stancesNow.map((x) => ({ cda: x.cda, label: rl(x) }))} best={cdaUse} />
+            <p class="cdaf">Omtrentlige verdier fra vindtunnel- og banemålinger. Under 0,15 er ikke mulig for et menneske på sykkel; da er det nesten alltid hjulkjøring eller feil i dataene. Stiplet strek er din beste stilling i modellen.</p>
+
+            {#if calc && pick}
+              <h2 class="favh">Regnestykket</h2>
+              <p class="cdaf">{multi ? `Bolk ${calc.block + 1}, runde ${calc.lap}` : `Runde ${calc.lap}`}, medianrunden i {rl(pick)}. Hver runde regnes slik, og stillingen er medianen av rundene.</p>
+              <div class="cbar" aria-hidden="true">
+                <i class="air" style:flex={Math.max(0, calc.air)}></i><i class="roll" style:flex={Math.max(0, calc.roll)}></i><i class="loss" style:flex={calc.loss}></i>{#if calc.acc > 0}<i class="acc" style:flex={calc.acc}></i>{/if}
+              </div>
+              <div class="tw">
+                <table class="calc">
+                  <tbody>
+                    <tr><td>Watt fra wattmåleren</td><td class="num">{Math.round(calc.P)} W</td><td class="sym">P</td><td></td></tr>
+                    <tr><td><i class="ck loss"></i>Tap i drivverket</td><td class="num">− {nb2(calc.loss, 1)} W</td><td class="sym">(1 − η) · P</td><td class="how">η = {nb2(ETA)}</td></tr>
+                    <tr><td><i class="ck acc"></i>Til fartsendring</td><td class="num">{calc.acc >= 0 ? '−' : '+'} {nb2(Math.abs(calc.acc), 1)} W</td><td class="sym">½ · m · (v₂² − v₁²) / t</td><td class="how">runden før mot runden etter</td></tr>
+                    <tr><td><i class="ck roll"></i>Rullemotstand</td><td class="num">− {nb2(calc.roll, 1)} W</td><td class="sym">Crr · m · g · v</td><td class="how">{crrTxt(crrUse)} · {nb2(calc.m, 1)} kg · {nb2(G)} · {nb2(calc.v, 2)} m/s</td></tr>
+                    <tr class="sum"><td><i class="ck air"></i>Igjen til luftmotstand</td><td class="num">{nb2(calc.air, 1)} W</td><td class="sym">P<sub>luft</sub></td><td></td></tr>
+                    <tr class="sum"><td>CdA</td><td class="num">{nb2(calc.cda, 3)} m²</td><td class="sym">P<sub>luft</sub> / (½ · ρ · v³)</td><td class="how">{nb2(calc.air, 1)} / (0,5 · {nb2(RHO, 1)} · {nb2(calc.v, 2)}³)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul class="cdadef">
+                <li><b>P</b> watt fra wattmåleren, snitt over runden.</li>
+                <li><b>v</b> fart: {rawRide?.speedSource === 'cadence' ? 'distanse fra kadens og utveksling' : 'distanse fra fartssensoren'} delt på rundetiden fra banen ({nb2(calc.v * 3.6, 1)} km/t).</li>
+                <li><b>m</b> rytter og sykkel fra innstillingene ({nb2(calc.m, 1)} kg).</li>
+                <li><b>Crr</b> rullemotstand: {crrSrc ? `fra CdA/Crr-testen ${crrSrc.day}` : 'standard for tre med høyt dekktrykk, ikke testet'}.</li>
+                <li><b>ρ</b> lufttetthet: {nb2(RHO, 1)} kg/m³, standard. Ikke målt; varierer med temperatur og trykk.</li>
+                <li><b>η</b> virkningsgrad i drivverket: {nb2(ETA)}, standard.</li>
+                <li><b>g</b> tyngdeakselerasjon: {nb2(G)} m/s².</li>
+              </ul>
+            {/if}
+
+            {#if ivs.length}
+              <h2 class="favh">Intervaller</h2>
+              <div class="tw">
+                <table>
+                  <thead><tr><th>Intervall</th><th>CdA</th><th>Jevne runder</th><th>Watt</th></tr></thead>
+                  <tbody>
+                    {#each ivs as y (y.x.segment.id)}
+                      <tr onclick={() => nav(`#/intervall/${encodeURIComponent(y.x.segment.id)}`)}>
+                        <td>{segmentLabel(y.x.segment)}</td>
+                        <td>{nb2(y.c!.cda, 3)}</td>
+                        <td>{y.c!.n}</td>
+                        <td>{y.x.avgW !== null ? `${Math.round(y.x.avgW)} W` : '–'}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
+            {#if dragNow}{@render dragNote(dragNow)}{/if}
+{#if !calc}<p class="cdaf">Regnet med {nb2(m, 1)} kg og rullemotstand {crrTxt(crrUse)}. {rawRide?.speedSource === 'cadence' ? 'Fart regnes fra kadens og utveksling' : 'Fart måles fra sykkelens fartssensor'}, delt på rundetid fra banen.</p>{/if}
+            {#if ttMarks.cda === 'yes'}<p><button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button></p>{/if}
+          {:else}
+            <p class="gnone">Ingen jevne runder med watt å regne CdA fra.</p>
+          {/if}
         </div>
 
       {:else if screen.name === 'cat'}
@@ -3202,6 +3611,17 @@
   <ConfirmDialog title="Fjerne {f.label} {dayName(f.dayMs)} fra favoritter?" ok="Fjern"
     onok={() => { favs = favs.filter((x) => favKey(x) !== favKey(f)); saveFavs(favs); favDel = null; }} oncancel={() => (favDel = null)} />
 {/if}
+{#if kindPick}
+  {@const sid = kindPick.sid}
+  <PickDialog title="Type trening" options={KIND_OPTIONS.map(([value, label]) => ({ value, label }))} current={kindValue(sessions.find((x) => x.id === sid)?.meta)}
+    onpick={(v) => { void setKind(sid, v); kindPick = null; }} oncancel={() => (kindPick = null)} />
+{/if}
+{#if testPick}
+  {@const id = testPick}
+  <PickDialog title="Koble {testDef(id).noun} til trening" current={sessions.find((x) => x.meta?.tests?.includes(id))?.id ?? null}
+    options={[...sessions].sort((a, b) => b.startMs - a.startMs).map((ss) => ({ value: ss.id, label: dayName(ss.startMs), sub: kindText(ss.meta) || undefined }))}
+    onpick={(sid) => { void setKind(sid, `test:${id}`); testPick = null; }} oncancel={() => (testPick = null)} />
+{/if}
 
 <style>
   /* Appbar: svart med logoen og de tre stripene */
@@ -3350,6 +3770,36 @@
   .cfgs { color: var(--text-secondary); }
   .cfgf { margin: 6px 0 0; font-size: 12px; color: var(--text-secondary); }
   .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+  .cdav { margin: 10px 0 4px; font-size: 15px; line-height: 1.5; }
+  .cdav.warn { color: var(--status-warn); }
+  tr.picked td { font-weight: 600; }
+  .cbar { display: flex; gap: 2px; height: 10px; margin: 10px 0 4px; }
+  .cbar i, .ck { display: block; border-radius: 3px; }
+  .ck { display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; }
+  .air { background: var(--series-1); }
+  .roll { background: var(--grid-strong); }
+  .loss { background: var(--text-secondary); }
+  .acc { background: var(--series-7); }
+  table.calc td { white-space: nowrap; }
+  table.calc .sym { font-style: italic; }
+  table.calc .how { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  table.calc .sym, table.calc .how { text-align: left; }
+  table.calc .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.calc tr.sum td { font-weight: 700; border-top: 1px solid var(--grid-strong); }
+  .cdadef { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 13px; color: var(--text-secondary); }
+  .cdadef b { display: inline-block; min-width: 2.2em; color: var(--text-primary); font-style: italic; }
+  .cdaok { margin: 4px 0 18px; padding: 12px 14px; border: 1px solid var(--grid-strong); border-radius: 12px; }
+  .cdaok.on { border-color: var(--status-good); }
+  .cdaok .ttsw.inl { margin: 0; font-size: 14px; }
+  .cdaok ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+  .cdaok li { display: grid; grid-template-columns: 5.5em 10em minmax(0, 1fr); gap: 2px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 480px) { .cdaok li { grid-template-columns: 5.5em minmax(0, 1fr); } .cdaok li .cst { grid-column: 1 / -1; } }
+  .cdaok .cst { color: var(--text-secondary); }
+  .cdaok .cst.in { color: var(--text-primary); }
+  .cdaok p { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+  .cdaf { margin: 18px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .cfg ul.cfgc { gap: 4px; }
+  .cfg ul.cfgc li { display: block; }
   .cfgl:hover { background: none; color: var(--text-primary); }
   .ftally { list-style: none; margin: 0; padding: 0 13px 10px; display: grid; gap: 4px; }
   .ftally li { display: grid; grid-template-columns: 8.5em 1fr auto; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
@@ -3662,6 +4112,28 @@
   .sbtns { display: flex; gap: 8px; flex-wrap: wrap; }
   .sintro { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
   .sh { margin: 30px 0 0; padding-bottom: 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); border-bottom: 1px solid var(--grid-strong); }
+  .tdue { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .ptl { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 0; }
+  .pt { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--grid); }
+  .ptc { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--grid-strong); margin-top: 1px; }
+  .ptc svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .pt.ok .ptc, .pt.snart .ptc { border-color: var(--text-primary); color: var(--text-primary); }
+  .ptb { min-width: 0; flex: 1; }
+  .ptn { margin: 0; font-size: 14px; }
+  .ptn span { color: var(--text-secondary); font-size: 13px; }
+  .pts { margin: 3px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .ptw { color: var(--status-warn); font-weight: 600; }
+  .ptr { margin-top: 4px; font-size: 13px; color: var(--text-secondary); }
+  .ptr summary { cursor: pointer; width: fit-content; }
+  .ptr p { margin: 4px 0 0; line-height: 1.45; }
+  .ptk { display: inline-flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+  .ptk { all: unset; cursor: pointer; display: inline-block; margin-top: 6px; font-size: 13px; color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 3px; }
+  .ptk:hover { color: var(--text-primary); }
+  .ptk.ptok { margin: 0 0 0 4px; color: var(--text-primary); font-weight: 600; }
+  .wlog { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .wlog li { display: flex; gap: 10px; align-items: baseline; }
+  .wlog span { color: var(--text-secondary); }
+  .wdel { border: 0; background: none; padding: 0 4px; color: var(--text-secondary); cursor: pointer; font-size: 15px; }
   .srow2 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 12px 32px; padding: 18px 0; border-bottom: 1px solid var(--grid); }
   .sdesc h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
   .sdesc p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 46ch; }

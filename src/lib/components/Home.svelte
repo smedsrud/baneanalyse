@@ -3,11 +3,16 @@
   import { isVinkFit } from '../parse/vinksite';
   import type { SessionInfo } from '../store';
 
-  let { onanalyze, queue = [], onqueueopen, ontest, oncontinue = null, onsettings, onprofile, error = '', notice = '', sessions = [], usage = null, onopen, ondelete, onbackup, onrestore }: {
+  let { onanalyze, queue = [], kindOf, kindCheck, onkind, onqueueopen, ontest, oncontinue = null, onsettings, onprofile, error = '', notice = '', sessions = [], usage = null, onopen, ondelete, onbackup, onrestore }: {
     /** Legg filene i køen: de grupperes per dag og analyseres én dag om gangen. */
     onanalyze: (files: File[]) => void;
     /** Køen: én rad per dag med filene, status og treningene som ble analysert. */
     queue?: { key: string; date: string; files: { name: string; kind: string }[]; status: string; sids: string[]; msg: string }[];
+    /** Type per trening (Trening, Ritt, Test: …) som lenke; trykk åpner valget. */
+    kindOf?: (sid: string) => string;
+    /** Sjekken når treningen er merket som test: godkjent eller ikke, og hvorfor. */
+    kindCheck?: (sid: string) => { ok: boolean; text: string } | null;
+    onkind?: (sid: string) => void;
     onqueueopen?: (sid: string) => void;
     ontest: () => void;
     /** Data er allerede lastet: vis snarvei tilbake til analysen. */
@@ -73,6 +78,7 @@
           <li class="q {q.status}">
             <div class="qh">
               <b>{q.date ? dayLabel(q.date) : 'Fil'}</b>
+              {#if q.sids.length && onkind && kindOf && (q.status === 'ferdig' || q.status === 'fantes')}<button class="qkl" onclick={() => onkind(q.sids[q.sids.length - 1])} title="Type trening">{kindOf(q.sids[q.sids.length - 1])}</button>{/if}
               <span class="qs">{#if q.status === 'analyserer' || q.status === 'venter'}<i class="spin" aria-hidden="true"></i>{/if}{STATUS[q.status] ?? q.status}</span>
               {#if q.sids.length && onqueueopen}<button class="qo" onclick={() => onqueueopen(q.sids[q.sids.length - 1])}>Åpne ›</button>{/if}
             </div>
@@ -82,6 +88,7 @@
               </ul>
             {/if}
             {#if q.msg}<small class="qm">{q.msg}</small>{/if}
+            {#if q.sids.length && kindCheck}{@const kc = kindCheck(q.sids[q.sids.length - 1])}{#if kc}<small class="qm" class:qbad={!kc.ok}>{kc.text}</small>{/if}{/if}
           </li>
         {/each}
       </ul>
@@ -122,6 +129,9 @@
 </div>
 
 <style>
+  .qkl { all: unset; cursor: pointer; font-size: 13px; color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 3px; }
+  .qkl:hover { color: var(--text-primary); }
+  .qbad { color: var(--status-warn); }
   .zone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 16px; border: 2px dashed var(--grid-strong); border-radius: 14px; text-align: center; cursor: pointer; color: var(--text-primary); transition: border-color 0.15s, background 0.15s; }
   .zone:hover, .zone.over { border-color: var(--brand-cyan); background: color-mix(in srgb, var(--brand-cyan) 6%, transparent); }
   .zone svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }

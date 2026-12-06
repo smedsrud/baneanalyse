@@ -8,6 +8,7 @@
 import { RHO, ETA, G, ROT, CRR_DEFAULT, CRR_OLD } from './constants';
 import type { BlockView } from './model';
 import type { Ride } from './types';
+import type { SessionMeta, TestId } from './tests';
 
 /** Varigheter i kraftkurven (s). */
 export const DURATIONS = [5, 10, 15, 30, 60, 180, 420, 720, 1200] as const;
@@ -33,7 +34,11 @@ export function powerCurve(ride: Ride): Record<number, number> {
 
 /** CP og W′ fra kraftkurven: P(t) = CP + W′/t, minste kvadrater på 3–20 min (minst to punkter). */
 /** ftpRef: FTP fra fila, når den finnes. 12 min må da være nær FTP (et ekte maksdrag), og CP må ligge innen ±15 % av den. */
-export function fitCp(curve: Record<number, number>, ftpRef: number | null = null): { cp: number; wPrime: number } | null {
+/**
+ * cpSe og wSe: standardfeil fra regresjonen (minst tre punkter, ellers null). Punktene på kraftkurven kommer ofte fra
+ * de samme dragene, så standardfeilen er heller for liten enn for stor.
+ */
+export function fitCp(curve: Record<number, number>, ftpRef: number | null = null): { cp: number; wPrime: number; cpSe: number | null; wSe: number | null } | null {
   // Bare fra ekte maksdrag: 3 min må være klart høyere enn 12 min (ellers er det rolig kjøring, ikke en test)
   if (!curve[180] || !curve[720] || curve[180] < 1.15 * curve[720]) return null;
   if (ftpRef && curve[720] < 0.95 * ftpRef) return null;
@@ -46,7 +51,9 @@ export function fitCp(curve: Record<number, number>, ftpRef: number | null = nul
   const cp = my - w * mx;
   if (!(cp > 50 && w > 5000 && w < 80000)) return null;
   if (ftpRef && (cp < 0.85 * ftpRef || cp > 1.15 * ftpRef)) return null;
-  return { cp: Math.round(cp), wPrime: Math.round(w) };
+  const n = pts.length, sse = pts.reduce((a, p) => a + (p.y - (cp + w * p.x)) ** 2, 0);
+  const s = n >= 3 ? Math.sqrt(sse / (n - 2)) : null;
+  return { cp: Math.round(cp), wPrime: Math.round(w), cpSe: s === null ? null : s * Math.sqrt(1 / n + (mx * mx) / sxx), wSe: s === null ? null : s / Math.sqrt(sxx) };
 }
 
 /** En rolig runde med jevn fart: CdA fra watt og fart. */
@@ -169,6 +176,8 @@ export function dragTest(laps: SteadyLap[], massKg: number): DragTest | null {
   };
 }
 
+/** Vektet median av [verdi, vekt]. */
+const wmedian = (a: [number, number][]) => { const s = [...a].sort((x, y) => x[0] - y[0]), tot = s.reduce((t, x) => t + x[1], 0); let c = 0; for (const [v, w] of s) { c += w; if (c >= tot / 2) return v; } return s[s.length - 1]?.[0] ?? 0; };
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
 
 /**
@@ -240,6 +249,12 @@ export interface SessionSummary {
   massKg?: number;
   /** Bekreftet CdA/Crr-test i treningen. */
   dragTest?: DragTest | null;
+  /** Brukeren har bekreftet at stillingene (CdA) skal inngå i profilen og modellen. */
+  cdaOk?: boolean;
+  /** Gjenkjent CdA/Crr-test (bekreftet eller ikke), til sjekken når treningen merkes som test. */
+  dragFound?: DragTest | null;
+  /** Spurtene i treningen (til sjekken av sprinttest). Mangler i eldre sammendrag. */
+  sprints?: SprintEffort[];
   /** Funnene slik de ble vist (radene på funnsiden), så feeden kan vise alle dager uten å analysere på nytt. */
   feed?: FeedSummary;
 }
@@ -247,17 +262,45 @@ export interface SessionSummary {
 /** Funnene for én dag i feeden. rows er funnradene fra appen (lagret som de er). */
 export interface FeedSummary { kicker: string; ftp: number | null; nF200: number; rows: unknown[] }
 
-export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed'> = {}): SessionSummary {
+export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound'> = {}): SessionSummary {
   const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
-  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, ...extra };
+  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], ...extra };
+}
+
+/** En spurt: start, lengde over terskelen (s) og beste 5 s i spurten. */
+export interface SprintEffort { ms: number; dur: number; peak5: number }
+/**
+ * Spurtene i en trening: sammenhengende strekk der watten ligger over 60 % av treningens beste 5 s (minst 300 W),
+ * med opphold på inntil 2 s. Strekk kortere enn 4 s tas ikke med.
+ */
+export function sprintEfforts(ride: Ride): SprintEffort[] {
+  const s = ride.samples;
+  if (!s.length) return [];
+  const t0 = s[0].ms, n = Math.round((s[s.length - 1].ms - t0) / 1000) + 1;
+  const p = new Float64Array(n);
+  for (const x of s) { const i = Math.round((x.ms - t0) / 1000); if (i >= 0 && i < n) p[i] = x.power ?? 0; }
+  const best5 = (a: number, b: number) => { let sum = 0, best = 0; for (let i = a; i < b; i++) { sum += p[i]; if (i - a >= 5) sum -= p[i - 5]; if (i - a >= 4) best = Math.max(best, sum / 5); } return best; };
+  const top = best5(0, n), thr = Math.max(300, 0.6 * top);
+  const out: SprintEffort[] = [];
+  let a = -1, last = -1;
+  for (let i = 0; i <= n; i++) {
+    const on = i < n && p[i] >= thr;
+    if (on) { if (a < 0) a = i; last = i; }
+    else if (a >= 0 && (i === n || i - last > 2)) {
+      const dur = last - a + 1;
+      if (dur >= 4) out.push({ ms: t0 + a * 1000, dur, peak5: Math.round(best5(a, last + 1)) });
+      a = -1;
+    }
+  }
+  return out;
 }
 
 /** Kilde for et tall i profilen. */
 export interface Src { kind: 'data' | 'test' | 'user'; sid?: string; day?: string; file?: string; note?: string }
 export interface ProfileRow { key: string; label: string; value: string; src: Src; hint?: string }
 
-export interface ProfileInput { sid: string; day: string; file: string; summary: SessionSummary }
+export interface ProfileInput { sid: string; day: string; file: string; summary: SessionSummary; meta?: SessionMeta; /** Tester treningen er merket som og som består sjekken. */ testOk?: TestId[] }
 
 /** Beste verdi per varighet de siste 90 dagene (eller fra alle, hvis ingen nyere), bane og inne hver for seg. */
 export function bestCurve(list: ProfileInput[], kind: 'track' | 'indoor', days = 90) {
@@ -275,19 +318,48 @@ export function latestDragTest(list: ProfileInput[]) {
   return t ? { test: t.summary.dragTest!, from: t } : null;
 }
 
-/** Stillinger på tvers av treninger: grupper med CdA innen ca 0,02, sortert fra lavest. CdA regnes om til samme Crr. */
-export function stanceGroups(list: ProfileInput[], crr = CRR_DEFAULT, massKg?: number) {
-  const all = list.flatMap((x) => x.summary.stances.map((s) => {
+/** Spredning i CdA fra runde til runde (typisk), og variasjon fra dag til dag når bare én dag finnes (lufttetthet, stilling). */
+const CDA_LAP_SD = 0.02, CDA_DAY_SD = 0.01;
+/**
+ * Standardfeil for CdA i en stilling: runde-til-runde (spredning / √runder) eller dag-til-dag (spredning mellom
+ * stillingene / √antall), den største. Med bare én stilling brukes en antatt dag-til-dag-variasjon. Fanger ikke
+ * systematiske feil (hjulkjøring, lufttetthet), bare tilfeldig spredning.
+ */
+function cdaSe(cdas: number[], laps: number): number {
+  const lap = CDA_LAP_SD / Math.sqrt(Math.max(1, laps));
+  if (cdas.length < 2) return Math.max(lap, CDA_DAY_SD);
+  const m = cdas.reduce((a, b) => a + b, 0) / cdas.length;
+  const sd = Math.sqrt(cdas.reduce((a, b) => a + (b - m) ** 2, 0) / (cdas.length - 1));
+  return Math.max(lap, sd / Math.sqrt(cdas.length));
+}
+
+/** Hvor mange dager en stilling må være sett på (uten bekreftelse) før den går inn i modellen automatisk. */
+export const STANCE_MIN_DAYS = 4;
+
+/**
+ * Stillinger på tvers av treninger: grupper med CdA innen ca 0,014, sortert fra lavest. CdA regnes om til samme Crr.
+ * En gruppe går inn i modellen når den er sett på minst STANCE_MIN_DAYS dager, eller når brukeren har bekreftet en av
+ * treningene. Med all: true kommer også grupper som ikke er med ennå (sett bare én gang).
+ *
+ * Type per trening: ritt tas ikke med (mye hjulkjøring). En trening merket som posisjonstest eller CdA/Crr-test, og
+ * som består sjekken (testOk), følger regler for utførelse, så den regnes som bekreftet og veier dobbelt. CdA i gruppen er
+ * vektet median etter antall runder.
+ */
+export function stanceGroups(list: ProfileInput[], crr = CRR_DEFAULT, massKg?: number, all = false) {
+  const isTest = (x: ProfileInput) => !!x.testOk?.some((t) => t === 'stance' || t === 'cdacrr');
+  const items = list.filter((x) => x.meta?.kind !== 'ritt').flatMap((x) => x.summary.stances.map((s) => {
     const m = x.summary.massKg ?? massKg ?? 90, v = s.kmh / 3.6;
     const cda = s.cda + (((x.summary.crr ?? CRR_OLD) - crr) * m * G) / (0.5 * RHO * v * v);
-    return { ...s, cda, from: x };
+    return { ...s, cda, from: x, wt: s.laps * (isTest(x) ? 2 : 1) };
   }));
-  all.sort((a, b) => a.cda - b.cda);
-  const groups: { cda: number; laps: number; kmh: number; items: typeof all }[] = [];
-  for (const s of all) {
+  items.sort((a, b) => a.cda - b.cda);
+  const groups: { cda: number; laps: number; kmh: number; items: typeof items }[] = [];
+  for (const s of items) {
     const g = groups[groups.length - 1];
-    if (g && s.cda - g.cda <= 0.014) { g.items.push(s); g.laps += s.laps; g.cda = median(g.items.map((x) => x.cda)); g.kmh = median(g.items.map((x) => x.kmh)); }
+    if (g && s.cda - g.cda <= 0.014) { g.items.push(s); g.laps += s.laps; g.cda = wmedian(g.items.map((x) => [x.cda, x.wt])); g.kmh = median(g.items.map((x) => x.kmh)); }
     else groups.push({ cda: s.cda, laps: s.laps, kmh: s.kmh, items: [s] });
   }
-  return groups.filter((g) => g.laps >= 4);
+  const out = groups.map((g) => ({ ...g, days: new Set(g.items.map((x) => x.from.sid)).size, confirmed: g.items.some((x) => x.from.summary.cdaOk || isTest(x.from)), se: cdaSe(g.items.map((x) => x.cda), g.laps) }))
+    .map((g) => ({ ...g, inModel: g.laps >= 4 && (g.confirmed || g.days >= STANCE_MIN_DAYS) }));
+  return all ? out : out.filter((g) => g.inModel);
 }

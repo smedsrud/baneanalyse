@@ -26,3 +26,15 @@ export const CRR_OLD = 0.004;
 export const CAD_OPT_DEFAULT = 115;
 /** Tidskonstant for fall i sprintwatt (s) når den ikke kan tilpasses fra dataene. */
 export const TAU_F_DEFAULT = 20;
+
+/**
+ * Den globale modellen: lik for alle brukere. Ny versjon når formler, konstanter eller terskler endres, med en linje
+ * om hva som er endret og hva det gjør med tallene. De personlige tallene (vekt, CdA, Crr, CP …) logges for seg.
+ */
+export const MODEL_VERSION = '1.0';
+export const MODEL_CHANGES: { v: string; date: string; title: string; text: string }[] = [
+  {
+    v: '1.0', date: '2026-12-06', title: 'Første versjon',
+    text: 'Kraftbalanse på banen med lufttetthet 1,2 kg/m³, virkningsgrad 0,98 i drivverket og rullemotstand 0,0025 til du har testet din egen. CdA regnes per jevn runde og samles i stillinger; en stilling blir med i modellen når den er sett på 4 dager eller du bekrefter den. W′bal etter Skiba, med CP og W′ fra kraftkurven.',
+  },
+];

@@ -184,6 +184,35 @@ Frem til beta utvikles modellen fritt mot egne data og sprinter. Før andre får
 - [ ] Hvert lagret sammendrag/analyse merkes med modellversjonen det ble regnet med. Rådata (filene) lagres alltid, så en økt kan regnes på nytt med hvilken som helst versjon.
 - [ ] Gamle modellversjoner beholdes i koden og kan velges, også etter at nye er kommet. Ingen versjon fjernes etter at noen har brukt den.
 - [ ] Ny bruker starter på den nyeste modellen, og versjonen markeres «Du startet her».
+- [ ] CdA-bekreftelse per trening (bryteren på CdA-siden) endrer profilen og dermed modellen for andre dager: må inn i versjonshistorikken, så det er sporbart hvilke bekreftelser et tall ble regnet med.
+- [x] Beslutning 6.12: gamle dager fryses. De regnes med modellen og tallene som gjaldt da; brukeren får en bedre modell etter hvert, og det er greit.
+- [ ] To typer variabler: de som endrer seg over tid og aldri gjelder bakover (vekt, gjelder fra dato), og de som er bedre innsikt og også gjaldt før (CdA, Crr, CP). Merk hver parameter med type i modellen.
+- [ ] Frys hver dag: lagre øyeblikksbildet av modellen (versjon, CdA, Crr, CP, W′, FTP) i sammendraget, og bruk det når dagen åpnes i stedet for dagens profil. Vekt per dato er allerede på plass.
+- [ ] Knapp på dagssiden: «Se denne med ny modell» (regner dagen med dagens modell, viser forskjellen, lagrer ikke uten at brukeren vil).
+- [ ] «Frys modellen her»: brukeren kan låse innsikts-variablene (CdA, Crr, CP …) på et punkt. Automatiske endringer logges som «venter» i changeloggen, men brukes ikke før brukeren låser opp. Vekt kan fortsatt endres.
+- [ ] Varsel i feeden når modellen endres automatisk (lenke til modellsiden).
+- [ ] Terskler for endringer i modellen må evalueres. Nå: CdA og Crr byttes når det gir minst 5 W på 50 km/t (ca 0,02 s på F200), CP og FTP 5 W, W′ 1 kJ, makspuls 2 bpm. Vi tenker mye F200, som er en nisje: de fleste trener ustrukturert (se navnelista for egne segmenter), så tersklene bør også gi mening for rolig trening, intervaller og tempo.
+- [x] Usikkerhet per parameter (6.12): CdA fra runde- og dag-til-dag-spredning, CP/W′ fra regresjonen på kraftkurven. Vises som «± … · sikker/trolig» på modellkortene, og verdien i bruk byttes bare når anslaget ligger utenfor båndet (og over effektterskelen).
+- [ ] Usikkerhet etter målemetode: vekt og FTP fra fila er oppgitt (ingen bånd, skrives ikke). Makswatt og beste tider er oppnådd uten hjelp (sikre, gitt kalibrert wattmåler). CdA kan være for lav hver gang (hjul), så båndet sier ikke alt; skriv det ærlig.
+- [ ] Usikkerheten inn i analysen: spenn på «mulig» (F200) og «kunne spart» (intervaller), skjul funn som er mindre enn usikkerheten, og skill «sikkert» og «trolig» i vurderingen. Brukeren ser at anslagene blir skarpere etter hvert.
+- [ ] Neste beste test: appen vet hvilken parameter som er mest usikker og hvor mye det betyr (f.eks. «Crr er det største usikkerhetsmomentet; en CdA/Crr-test ville snevret inn F200 med ca 0,04 s»).
+- [ ] Testoversikt på profilsiden: alle testene vi anbefaler (CP 3+12 min, CdA/Crr, stillingstest, sprint/makswatt, trappetest, synk …), avkrysset når de er gjennomført og lastet opp, med regler for utførelse og lenke til treningen.
+- [x] Type per trening (6.12): Trening/Ritt/Test: <test> i køen ved opplasting og «Koble til trening» i testoversikten på profilen. Vises i feeden.
+- [x] Testoversikt på profilen (6.12): sprint, CP 3+12 min, CdA/Crr, stillingstest, med regler, siste gjennomføring (koblet eller funnet i dataene) og levetid.
+- [ ] Levetider er antakelser og må evalueres: sprint 6 uker, CP 8 uker, CdA/Crr og stilling 6 mnd (tests.ts).
+- [x] Alder inn i usikkerhetsbåndet (6.12, vises og styrer sikker/trolig; ikke byttet): båndet vokser med tiden siden forrige bekreftende måling, så en utgått måling også blir «trolig» i modellen, ikke bare på profilen.
+- [x] Hva bekrefter en måling (6.12): en sprint innen ca 3 % av beste 5 s bør fornye sprinttesten, selv om den ikke er ny rekord. Lave verdier fra vanlige treninger skal ikke trekke ned.
+- [x] Varsel i feeden når en test går ut (dempet linje med lenke til testoversikten).
+- [ ] Trappetest (LT1/LT2) og synk-test inn i testoversikten når de er bygget.
+- [x] Test krever sjekk (6.12): en trening merket som test teller først når dataene består kravene (sprint: 2 spurter ≥ 8 s innen 10 % av toppwatt, 2 min mellom; CP: 3 min ≥ 1,15 × 12 min og 12 min nær FTP; posisjon: 3 tydelige stillinger med ≥ 8 runder; CdA/Crr: gjenkjent test). Merking kjører analysen på nytt for treningen. Treninger som består uten å være merket, foreslås på profilen («Bekreft som test»). Ikke godkjent: ingen effekt på modellen, og grunnen vises i køen, feeden og på profilen.
+- [ ] Kravene i testsjekken må evalueres med ekte testdata (6.12 og senere). F200 teller i dag som spurter i sprinttesten.
+- [ ] Vask navnelista for egne segmenter (segnames.ts): fjern dubletter og rare navn, samme stil som typene i valgdialogen.
+- [ ] W′: anbefal test som snevrer inn W′ (se notat 6.12): på banen 3-min all-out (Vanhatalo mfl. 2007) eller flere maksdrag 2–15 min; 500 m/1 km gir en nedre grense for W′. Lab: tid til utmattelse på 3–4 konstante watt (klassisk CP-metode), mest presist. Bruk observert W′-forbruk i drag (W′bal under 0) til å heve nedre grense automatisk.
+- [ ] W′-gjenoppbygging (τ i Skiba) er individuell og usikker: vurder test med gjentatte drag og ulike pauser for å tilpasse den.
+- [x] Vekting etter type (6.12: ritt gir ikke CdA, posisjons- og CdA/Crr-test regnes som bekreftet og veier dobbelt, vektet median etter runder): tester følger regler og gir ekte data, så de veier mer enn vanlige treninger. Ritt (startnummer på ryggen) gir ofte bedre FTP og sprintwatt enn tester, så oppnådde toppverdier fra ritt går rett inn i modellen; CdA fra ritt brukes ikke (hjul).
+- [ ] Endringer går begge veier: formen faller også. Se litteraturen om detrening (f.eks. Mujika og Padilla 2000) for hvor fort CP/FTP faller uten trening, og bruk det så gamle toppverdier ikke straffer deg i nye utregninger. Kraftkurven bruker i dag beste fra siste 90 dager.
+- [ ] Mistenk lavere aktivitet når hyppigheten på opplastede treninger faller, og vurder å la CP/FTP i bruk falle tilsvarende (logget i modellen, med begrunnelse).
+- [ ] Ta stilling til om en ny modell skal kunne kjøres på gamle treninger. Det kan fort bli flere hundre dager: omregning må gå i bakgrunnen (worker), kunne avbrytes og fortsette, og kanskje bare gjelde valgte dager eller de siste N.
 - [ ] Brukeren velger selv: beholde sin modell (konsistens over tid) eller oppdatere. Appen varsler om ny versjon, men bytter aldri uten at brukeren sier ja.
 - [ ] Innstilling med liste over versjoner: nummer, dato, endringslogg (hva som er endret og hva det gjør med tall), «Du startet her», «Valgt modell» (foretrukket), og knapp for å bytte, også tilbake til en eldre.
 - [ ] Ved bytte: regn om lagrede økter i bakgrunnen, vis forskjellen (tid, CdA, potensial) mot forrige versjon før brukeren bekrefter.
