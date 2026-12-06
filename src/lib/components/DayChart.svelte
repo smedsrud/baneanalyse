@@ -333,7 +333,8 @@
     if (!vis.length || vis.length > 2) return null;
     const spans: { x0: number; x1: number; name: string }[] = [];
     const marks: { x: number; label: string }[] = [];
-    const lines = [...track.pursuit.map((m) => ({ m, label: 'pursuit' })), { m: 100, label: '100 m' }];
+    // Pursuit-linjen på oppløpssiden (over halve runden) er «front», den på langsiden bak er «back»
+    const lines = [...track.pursuit.map((m) => ({ m, label: m > track.length / 2 ? 'pursuit front' : 'pursuit back' })), { m: 100, label: '100 m' }];
     let prevM: number | null = null, prevName = '';
     for (let x = padL; x <= W - padR; x += 1) {
       const a = at(x);

@@ -150,7 +150,7 @@ export function findTT(views: BlockView[], ftp: number | null, trackLength = 200
       // 4. Intensitet
       const intense = avgW !== null && avgW >= (best.kind === 'pursuit' ? 0.95 : 1.3) * ftp;
       const reasons = [`${startKmh < 4 ? 'stående start' : `start fra ${Math.round(startKmh)} km/t`} (toppwatt ${Math.round(peak)} W)`,
-        startAt === 0 ? 'start på start/mål' : startAt === 100 ? 'start på 100 m-merket' : `start på forfølgelsesstreken (første passering etter ${trackLength - startAt!} m)`,
+        startAt === 0 ? 'start på start/mål' : startAt === 100 ? 'start på 100 m-merket' : `start på pursuit ${startAt! > trackLength / 2 ? 'front' : 'back'} (første passering etter ${trackLength - startAt!} m)`,
         `${Math.round(dTot)} m, slutter på ${best.dist} m`];
       if (intense) reasons.push(`snitt ${Math.round(avgW!)} W (${Math.round((100 * avgW!) / ftp)} % av FTP)`);
       const confidence = Math.min(1, 0.55 + (intense ? 0.25 : 0) + (err < 15 ? 0.2 : 0.1));

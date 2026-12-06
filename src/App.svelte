@@ -2551,7 +2551,7 @@
       {/each}
     {:else}
       {#each feedShown as d (d.sid)}
-        <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small class="where">{@render whereTag(whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor', label: NO_TRACK } : { kind: 'track', label: 'Asker' }))}{feedKind(d.sid) ? ` · ${feedKind(d.sid)}` : ''}{d.kicker && !d.noTrack ? ` · ${d.kicker}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
+        <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small class="where">{@render whereTag(whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor', label: NO_TRACK } : { kind: 'track', label: 'Asker' }))}{feedKind(d.sid) ? ` · ${feedKind(d.sid)}` : ''}{d.kicker && !d.noTrack ? ` · ${d.kicker.replace(/\bF200\b/g, 'Flying 200m')}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
         {#if d.rows}
           {#if d.rows.length}
             <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
@@ -3373,7 +3373,7 @@
           {@const bestLap = t.splits.filter((x) => x.label.startsWith('Runde') && x.w !== null).reduce<TTSplit | null>((m, x) => (!m || x.w! > m.w! ? x : m), null)}
           {@const wv = (x: number | null) => (x === null ? '–' : x)}
           <div class="insight wide">
-            <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : t.startAt === 100 ? '100 m-merket' : `forfølgelsesstreken (${t.startAt} m)`}</p>
+            <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : t.startAt === 100 ? '100 m-merket' : `pursuit ${t.startAt > 100 ? 'front' : 'back'} (${t.startAt} m)`}</p>
             <h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>
             {#if ttGear}<p class="ttgear"><b>{nb2(gearInches(ttGear.mpr), 1)} in</b> · {ttGear.estimated ? 'ca ' : ''}{ttGear.front}/{ttGear.rear} · {nb2(ttGear.mpr)} m per tråkk</p>{/if}
             <div class="ttconf">
