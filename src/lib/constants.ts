@@ -32,6 +32,11 @@ export const TAU_F_DEFAULT = 20;
  * om hva som er endret og hva det gjør med tallene. De personlige tallene (vekt, CdA, Crr, CP …) logges for seg.
  */
 export const MODEL_VERSION = '1.0';
+/**
+ * Versjonen av analysekoden (gjenkjenning, synk, F200-modellen). Lagres med sammendraget til hver trening. Øk når en
+ * endring i koden gir andre funn for samme filer. 2: F200-kjennetegn, 500 m fra 100 m-merket, drag skilt med watt (6.12).
+ */
+export const ANALYSIS_VERSION = 2;
 export const MODEL_CHANGES: { v: string; date: string; title: string; text: string }[] = [
   {
     v: '1.0', date: '2026-12-06', title: 'Første versjon',

@@ -251,6 +251,8 @@ export interface SessionSummary {
   curve: Record<number, number>;
   /** Beste snittkraft (Nm) over hver varighet. Mangler i eldre sammendrag. */
   nm?: Record<number, number>;
+  /** Analyseversjonen sammendraget ble laget med (mangler = 1). */
+  av?: number;
   maxHr: number | null;
   ftpFile: number | null;
   /** Stillinger funnet i rolige strekk (bane). */
@@ -277,7 +279,7 @@ export interface SessionSummary {
 /** Funnene for én dag i feeden. rows er funnradene fra appen (lagret som de er). */
 export interface FeedSummary { kicker: string; ftp: number | null; nF200: number; rows: unknown[] }
 
-export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound'> = {}): SessionSummary {
+export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound' | 'av'> = {}): SessionSummary {
   const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
   return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, nm: ride ? torqueCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], ...extra };

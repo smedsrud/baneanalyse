@@ -16,7 +16,7 @@ import { TrackGeometry, defaultParams, extraToLateral } from './track3d';
 import { detect, segmentLabel, type Segment } from './detect';
 import { f200Report, intervalReport, type Cause, type IntervalRow, type F200Report } from './analysis';
 import { ttNotes } from './tt';
-import { CAD_OPT_DEFAULT } from './constants';
+import { CAD_OPT_DEFAULT, ANALYSIS_VERSION } from './constants';
 import { cdaLaps, stances, summarize, speedAt, steadyLaps, dragTest, cdaFrom, CRR_DEFAULT, type SessionSummary } from './profile';
 import { wbal, minW0, wbalSeries } from './wbal';
 import { f200Profile, meanMax, fitCadence } from './ideal';
@@ -333,5 +333,5 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   const startMs = timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0;
   return summarize('track', rawRide, startMs, stancesNow,
     f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-    { crr: crrUse, massKg: mass, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow });
+    { crr: crrUse, massKg: mass, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, av: ANALYSIS_VERSION });
 }

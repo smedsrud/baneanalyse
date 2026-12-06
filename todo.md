@@ -187,14 +187,15 @@ Lufttetthet er i dag fast (1,18 i modellen, 1,2 i CdA per runde). Dag-til-dag-va
 ## Modellversjonering (beta, ikke ennå)
 Frem til beta utvikles modellen fritt mot egne data og sprinter. Før andre får appen må dette på plass, så tall ikke endrer seg bak ryggen på brukeren.
 - [ ] Modellversjon med nummer (f.eks. `1.0`, `1.1`) samlet på ett sted (`constants.ts` + `MODEL_VERSION`), og alle konstanter i variabellisten under hører til en versjon.
-- [ ] Hvert lagret sammendrag/analyse merkes med modellversjonen det ble regnet med. Rådata (filene) lagres alltid, så en økt kan regnes på nytt med hvilken som helst versjon.
+- [x] Hvert sammendrag merkes med analyseversjonen (ANALYSIS_VERSION, 2 fra 6.12). Eldre sammendrag står til brukeren trykker «oppdater» på dagen; feeden endres ikke i det stille. Rådata (filene) lagres alltid.
 - [ ] Gamle modellversjoner beholdes i koden og kan velges, også etter at nye er kommet. Ingen versjon fjernes etter at noen har brukt den.
 - [ ] Ny bruker starter på den nyeste modellen, og versjonen markeres «Du startet her».
 - [ ] CdA-bekreftelse per trening (bryteren på CdA-siden) endrer profilen og dermed modellen for andre dager: må inn i versjonshistorikken, så det er sporbart hvilke bekreftelser et tall ble regnet med.
 - [x] Beslutning 6.12: gamle dager fryses. De regnes med modellen og tallene som gjaldt da; brukeren får en bedre modell etter hvert, og det er greit.
 - [ ] To typer variabler: de som endrer seg over tid og aldri gjelder bakover (vekt, gjelder fra dato), og de som er bedre innsikt og også gjaldt før (CdA, Crr, CP). Merk hver parameter med type i modellen.
-- [ ] Frys hver dag: lagre øyeblikksbildet av modellen (versjon, CdA, Crr, CP, W′, FTP) i sammendraget, og bruk det når dagen åpnes i stedet for dagens profil. Vekt per dato er allerede på plass.
-- [ ] Knapp på dagssiden: «Se denne med ny modell» (regner dagen med dagens modell, viser forskjellen, lagrer ikke uten at brukeren vil).
+- [x] Frys hver dag (6.12): modellen for en dato hentes fra modellloggen (modelAt: siste verdi som gjaldt på datoen; eldre enn loggen = første kjente verdi). Treningen analyseres med modellen for sin dato, både når den åpnes og i køen. Tar bare noen kB, i stedet for å lagre hele analysen. Endringer i selve koden kan ikke fryses; de vises som analyseversjon.
+- [ ] For gøy, tvilsomt: side der man blar i modellversjonene for en trening og ber om utregning med en valgt versjon, bare for å se (lagres ikke).
+- [ ] Knapp på dagssiden: «Se denne med ny modell» (regner dagen med dagens modell, viser forskjellen, lagrer ikke uten at brukeren vil). Analysekoden er alltid den nye; dette gjelder tallene i modellen.
 - [ ] «Frys modellen her»: brukeren kan låse innsikts-variablene (CdA, Crr, CP …) på et punkt. Automatiske endringer logges som «venter» i changeloggen, men brukes ikke før brukeren låser opp. Vekt kan fortsatt endres.
 - [ ] Varsel i feeden når modellen endres automatisk (lenke til modellsiden).
 - [ ] Terskler for endringer i modellen må evalueres. Nå: CdA og Crr byttes når det gir minst 5 W på 50 km/t (ca 0,02 s på F200), CP og FTP 5 W, W′ 1 kJ, makspuls 2 bpm. Vi tenker mye F200, som er en nisje: de fleste trener ustrukturert (se navnelista for egne segmenter), så tersklene bør også gi mening for rolig trening, intervaller og tempo.

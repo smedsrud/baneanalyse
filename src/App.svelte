@@ -31,7 +31,7 @@
   const NO_TRACK = 'Ingen bane';
   import { ttNotes, type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES } from './lib/constants';
+  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, ANALYSIS_VERSION } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
   import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, SHOW_DURS, durLabel, powerCurve, torqueCurve, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
@@ -277,13 +277,13 @@
   const xAxis = $derived(xMode === 'dist' && view?.hasRide ? { xOf: distOf, tOf: timeOf } : {});
   /** FTP fra siste banedag (lagret i sammendraget), til treninger uten bane når profilen ikke har CP. */
   const trackFtp = $derived.by(() => sessions.filter((x) => x.timing.name !== NO_TRACK && x.summary?.feed?.ftp).sort((a, b) => b.startMs - a.startMs)[0]?.summary?.feed?.ftp ?? null);
-  const detection = $derived.by(() => (views.length || (timing && !timing.blocks.length) ? detect(views, track.length, ftpSet ?? (timing && !timing.blocks.length ? cpFit?.cp ?? trackFtp ?? ride?.ftp : ride?.ftp ?? cpFit?.cp), new Set(Object.entries(ttMarks).filter(([, v]) => v === 'no').map(([k]) => k))) : null));
+  const detection = $derived.by(() => (views.length || (timing && !timing.blocks.length) ? detect(views, track.length, ftpSet ?? (timing && !timing.blocks.length ? cpDay?.cp ?? trackFtp ?? ride?.ftp : ride?.ftp ?? cpDay?.cp), new Set(Object.entries(ttMarks).filter(([, v]) => v === 'no').map(([k]) => k))) : null));
   /** FTP fra fila eller anslaget, uten brukerens egen verdi (vises som utgangspunkt). */
   const ftpAuto = $derived(views.length ? detect(views, track.length, ride?.ftp).ftp : null);
   // Batteriet (W′bal) over hele treningen, med terskel = FTP
   const cp = $derived(detection?.ftp ?? null);
   const wMinKj = $derived(rawRide && cp ? minW0(rawRide.samples, cp) / 1000 : null);
-  const wSizeKj = $derived.by(() => wSizeSet ?? (cpFit ? Math.max(cpFit.wPrime / 1000, wMinKj ?? 0) : wMinKj ? Math.max(20, Math.ceil(wMinKj)) : 20));
+  const wSizeKj = $derived.by(() => wSizeSet ?? (cpDay ? Math.max(cpDay.wPrime / 1000, wMinKj ?? 0) : wMinKj ? Math.max(20, Math.ceil(wMinKj)) : 20));
   const balAll = $derived(rawRide && cp ? wbal(rawRide.samples, cp, wSizeKj * 1000) : null);
   const wbalViews = $derived(
     views.map((v, i) => (balAll && rawRide && timing && v.hasRide ? wbalSeries(rawRide.samples, balAll, timing.blocks[i].startMs + offsetMs, v.t0, v.t1, 'var(--status-good)') : null)),
@@ -325,7 +325,7 @@
   const sessKey = $derived(timing ? `${timing.name}|${timing.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? ''}` : '');
   const segFixKey = $derived(timing ? `tp.segFix.${sessKey}` : '');
   $effect(() => { if (!segFixKey) return; try { segFix = JSON.parse(localStorage.getItem(segFixKey) ?? '{}'); } catch { segFix = {}; } });
-  function saveSegFix(next: Record<string, { t0: number; t1: number }>) { segFix = next; try { localStorage.setItem(segFixKey, JSON.stringify(next)); } catch { /* ingen lagring */ } }
+  function saveSegFix(next: Record<string, { t0: number; t1: number }>) { segFix = next; try { localStorage.setItem(segFixKey, JSON.stringify(next)); } catch { /* ingen lagring */ } void settle().then(updateSummary); }
   const segsAll = $derived.by((): Segment[] => {
     if (!detection || !timing) return [];
     return detection.segments.map((s) => {
@@ -356,7 +356,7 @@
   /** Loddrett høyde i banen ved meter etter start/mål og meter fra svart, fra 3D-modellen (dosering). */
   const heightOf = (m: number, deck: number) => tg3.point(tg3.dFromMeters(m), deck).y;
   const f200s = $derived(
-    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrUse, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf })) : [],
+    detection ? detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrDay, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf })) : [],
   );
   /**
    * Hvor sikkert er hovedfunnet? Synken mellom sykkel og tidtaking er usikker med ca ±1 s, og en forskyvning flytter
@@ -365,6 +365,13 @@
    */
   const causeAlt = $derived.by((): Record<string, Cause[]> => {
     if (!detection || !timing || !ride || !f200s.length) return {};
+    // Sjekken er gjort ved opplastingen og lagret i sammendraget (samme analyseversjon): bruk den i stedet for å regne
+    // hver F200 to ganger til
+    const sum = untrack(() => sessions.find((x) => x.id === curSid)?.summary);
+    const rows = sum && (sum.av ?? 1) === ANALYSIS_VERSION ? ((sum.feed?.rows ?? []) as MultiRow[]).filter((r) => r.kind === 'f200') : [];
+    if (rows.length && f200s.every((r) => rows.some((x) => x.id === r.segment.id))) {
+      return Object.fromEntries(rows.map((r) => [r.id, r.causeAlt ?? (r.cause ? [r.cause] : [])]));
+    }
     const topCause = (r: (typeof f200s)[number]) => [...r.phases].filter((p) => (p.lossS ?? 0) > 0.04 && p.cause).sort((a, b) => (b.lossS ?? 0) - (a.lossS ?? 0))[0]?.cause ?? null;
     const out: Record<string, Cause[]> = {};
     for (const r of f200s) { const c = topCause(r); out[r.segment.id] = c ? [c] : []; }
@@ -372,7 +379,7 @@
       const segs = detection.segments.filter((s) => s.type === 'f200');
       const vs = new Map(segs.map((s) => [s.block, buildBlockView(timing!.blocks[s.block], track.length, ride, offsetMs + d)]));
       for (const s of segs) {
-        const c = topCause(f200Report(vs.get(s.block)!, s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrUse, hrSimulated: !!ride.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf }));
+        const c = topCause(f200Report(vs.get(s.block)!, s, track, { ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: riderKg + bikeKg, crr: crrDay, hrSimulated: !!ride.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf }));
         if (c && out[s.id] && !out[s.id].includes(c)) out[s.id].push(c);
       }
     }
@@ -656,6 +663,8 @@
     if (v) next[id] = v; else delete next[id];
     ttMarks = next;
     try { localStorage.setItem(ttKey, JSON.stringify(next)); } catch { /* ingen lagring */ }
+    // Valget endrer funnene: sammendraget (feeden) oppdateres
+    void settle().then(updateSummary);
   }
   /** Grafen på tempoløpssiden: bare løpet, med snittwatt (stiplet), beste 5 og 10 s (tykke streker) og delene under. */
   const ttChart = $derived.by(() => {
@@ -795,7 +804,7 @@
   });
   const singleRows = $derived.by(() => [...ttRows, ...ovRows.filter((r) => r.kind === 'f200').map(toRow), ...f200SumRow, ...seriesRows, ...ovRows.filter((r) => r.kind === 'interval' && !seriesRows.some((x) => x.reps.includes(r.id))).map(toRow), ...tracklessFeed]);
   /** Makspuls til pulsvarselet: satt av deg, ellers høyeste i profilen, ellers høyeste i treningen. */
-  const hrMaxUse = $derived.by(() => maxHrSet ?? profMaxHr?.v ?? (rawRide && !ride?.hrSimulated ? Math.max(0, ...rawRide.samples.map((s) => s.hr ?? 0)) || null : null));
+  const hrMaxUse = $derived.by(() => maxHrSet ?? dayModel.maxHr ?? profMaxHr?.v ?? (rawRide && !ride?.hrSimulated ? Math.max(0, ...rawRide.samples.map((s) => s.hr ?? 0)) || null : null));
   /** Best restituert i treningen: laveste puls før et drag (F200 og intervaller). */
   const hrBase = $derived.by(() => {
     const xs = [...f200s.map((r) => r.hrStart), ...(intervals?.rows ?? []).map((r) => r.hrStart)].filter((x): x is number => x !== null);
@@ -1207,43 +1216,29 @@
   /** Innlasting og analyse med fremdrift: «Laster inn», så «Analyserer», så oversikten. */
   let loading = $state<{ p: number; label: string; sub: string } | null>(null);
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-  async function progressToLd(p: number, ms: number) {
-    if (!loading) return;
-    const from = loading.p, t0 = performance.now(), d = reduceMotion ? 0 : ms;
-    for (;;) {
-      const k = d ? Math.min(1, (performance.now() - t0) / d) : 1;
-      loading.p = from + (p - from) * (1 - (1 - k) ** 2);
-      if (k >= 1) break;
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-  }
   interface Input { timing: { data: ArrayBuffer | string; name: string }; ride: { data: ArrayBuffer; name: string } | null; demo?: boolean }
   async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string; quiet?: boolean } = {}) {
     error = '';
-    // Stille (køen på opplastingssiden): ingen lasteskjerm og ingen kunstige pauser
+    // Ingen kunstige pauser: lasteskjermen følger stegene (aldri i køen). Den vises med en gang, fordi utregningen
+    // holder tråden opptatt, så en forsinket visning ville aldri slippe til.
     const quiet = !!opts.quiet;
-    const progressTo = (p: number, ms: number) => (quiet ? Promise.resolve() : progressToLd(p, ms));
     if (!quiet) loading = { p: 0, label: opts.label ?? 'Laster inn', sub: 'Leser filene' };
+    const show = 0;
+    const step = (p: number, sub: string, label?: string) => { if (loading) { loading.p = p; loading.sub = sub; if (label) loading.label = label; } return nextFrame(); };
     try {
-      const [inp] = await Promise.all([read(), progressTo(0.3, 450)]);
-      if (loading) loading.sub = `Tidtaking: ${inp.timing.name}`;
-      await nextFrame();
+      const inp = await read();
+      await step(0.3, `Tidtaking: ${inp.timing.name}`);
       // Trening uten bane: ingen tidtaking, bare sykkeldata
       const t: TimingSession = inp.timing.name === NO_TRACK && inp.timing.data === '' ? { name: NO_TRACK, blocks: [], source: 'none' }
         : typeof inp.timing.data === 'string' ? parseTimingCsv(inp.timing.data, inp.timing.name) : parseVinkFit(inp.timing.data, inp.timing.name);
-      await progressTo(0.42, 250);
       let r: Ride | null = null;
       if (inp.ride) {
-        if (loading) loading.sub = `Sykkelcomputer: ${inp.ride.name}`;
-        await nextFrame();
+        await step(0.42, `Sykkelcomputer: ${inp.ride.name}`);
         if (isVinkFit(inp.ride.data)) throw new Error('Fila fra sykkelcomputeren ser ut som en tidtakingsfil.');
         r = parseRideFit(inp.ride.data, inp.ride.name);
         if (inp.demo && !r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       }
-      await progressTo(0.5, 250);
-      if (loading) loading.label = opts.label ?? 'Analyserer';
-      if (loading) loading.sub = r ? 'Synkroniserer med tidtakingen' : 'Rundetider';
-      await nextFrame();
+      await step(0.5, r ? 'Synkroniserer med tidtakingen' : 'Rundetider', opts.label ?? 'Analyserer');
       timing = t;
       rawRide = r;
       // Hvor treningen var (bane, ute med by og land, inne), for feeden
@@ -1251,31 +1246,27 @@
       align = null;
       selectBlock(0);
       runAlign();
-      await progressTo(0.65, 300);
-      if (loading) loading.sub = 'Finner intervaller og F200';
-      await nextFrame();
+      await step(0.65, 'Finner intervaller og F200');
       void detection; void intervals;
-      await progressTo(0.8, 300);
-      if (r) {
-        if (loading) loading.sub = 'Sammenligner med ideell utførelse';
-        await nextFrame();
-        void f200s;
-      }
-      await progressTo(1, 350);
-      if (loading) loading.sub = 'Ferdig';
-      if (!quiet) await new Promise((res) => setTimeout(res, reduceMotion ? 0 : 250));
+      if (r) { await step(0.8, 'Sammenligner med ideell utførelse'); void f200s; }
+      clearTimeout(show);
       loading = null;
-      await storeSummary();
-      void loadProfile();
-      void refreshSessions();
+      // Lagres bare når treningen ikke har et sammendrag fra før. Et eldre sammendrag (eldre analyseversjon) står
+      // til du velger å oppdatere det, så feeden ikke endrer seg i det stille.
+      const had = sessions.find((x) => x.id === curSid)?.summary;
+      if (!had) { await storeSummary(); void loadProfile(); void refreshSessions(); }
       if (opts.go !== false) nav(hasOverview ? '#/innsikt' : '#/funnet');
     } catch (err) {
+      clearTimeout(show);
       loading = null;
       error = String(err instanceof Error ? err.message : err);
       if (quiet) throw err;
       nav('#/last-opp');
     }
   }
+  /** Sammendraget for treningen som er åpen er laget med en eldre analyseversjon (feeden viser det gamle). */
+  const storedAv = $derived.by(() => { const x = sessions.find((y) => y.id === curSid); return x?.summary ? x.summary.av ?? 1 : null; });
+  async function updateSummary() { await storeSummary(); await refreshSessions(); void loadProfile(); }
   // ---- Lagrede treninger ----
   let sessions = $state<SessionInfo[]>([]);
   let usageInfo = $state<{ used: number; quota: number; persisted: boolean } | null>(null);
@@ -1513,7 +1504,7 @@
       timing: { name: rec.timing.name, data: rec.timing.data },
       ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
       settings: { riderKg: weightAt(weightLog, rec.startMs, riderKgSet), bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
-      profile: { cpFit: cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: profDrag?.test.crr ?? null, profBestCda: cdaUse, profMaxHr: profMaxHr?.v ?? null },
+      profile: (() => { const md = modelAt(rec.startMs); return { cpFit: md.cp != null ? { cp: md.cp, wPrime: md.wp ?? cpFit?.wPrime ?? 20000 } : cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: md.crr ?? profDrag?.test.crr ?? null, profBestCda: md.cda ?? cdaUse, profMaxHr: md.maxHr ?? profMaxHr?.v ?? null }; })(),
       ttMarks: read(`tp.tt.${key}`), segFix: read(`tp.segFix.${key}`),
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
@@ -1697,7 +1688,7 @@
     markTT(t.id, yes ? 'yes' : null);
     void storeSummary().then(loadProfile);
   }
-  const lapsCda = $derived(detection?.ftp ? cdaLaps(steadyNow, riderKg + bikeKg, detection.ftp, crrUse) : []);
+  const lapsCda = $derived.by(() => (detection?.ftp ? cdaLaps(steadyNow, riderKg + bikeKg, detection.ftp, crrDay) : []));
   const stancesNow = $derived(stances(lapsCda));
   /** Stillingen som er uthevet i CdA-grafen (rad i tabellen under pekeren). */
   let cdaSel = $state<number | null>(null);
@@ -1726,7 +1717,7 @@
    * hendelser med gammel og ny verdi, kilde og tidspunkt. Vekt har egen historikk (weightLog) og hentes derfra.
    */
   type ModelKey = 'cda' | 'crr' | 'cp' | 'wp' | 'ftp' | 'maxHr';
-  interface ModelLogEntry { ms: number; key: ModelKey; from: number | null; to: number | null; src: string; sid?: string; day?: string; user?: boolean }
+  interface ModelLogEntry { ms: number; /** Når verdien gjaldt fra (datoen i dataene som ga den), ellers ms. */ at?: number; key: ModelKey; from: number | null; to: number | null; src: string; sid?: string; day?: string; user?: boolean }
   /**
    * Verdiene modellen regner med (lagret). Anslagene under oppdateres med hver trening, men verdien i bruk byttes først
    * når forskjellen betyr noe (modelMatters). Små endringer i samme retning samler seg, fordi anslaget sammenlignes med
@@ -1751,6 +1742,26 @@
     return Math.abs(a - b) >= 5;
   }
   let modelLog = $state<ModelLogEntry[]>((() => { try { return JSON.parse(localStorage.getItem('tp.modelLog') ?? '[]'); } catch { return []; } })());
+  /**
+   * Modellen slik den var på en dato, fra loggen: siste verdi som gjaldt på datoen. Eldre enn loggen: første kjente
+   * verdi (det tidligste vi vet), ikke dagens. Treninger analyseres med modellen for sin dato, så en ny modell ikke
+   * endrer gamle treninger i det stille. Tall du setter selv (FTP, makspuls, W′ i Innstillinger) gjelder som før.
+   */
+  function modelAt(ms: number): Partial<Record<ModelKey, number | null>> {
+    const out: Partial<Record<ModelKey, number | null>> = {};
+    const when = (e: ModelLogEntry) => e.at ?? e.ms;
+    const log = [...modelLog].sort((a, b) => when(a) - when(b));
+    for (const k of ['cda', 'crr', 'cp', 'wp', 'ftp', 'maxHr'] as ModelKey[]) {
+      const es = log.filter((e) => e.key === k);
+      if (es.length) out[k] = (es.filter((e) => when(e) <= ms).at(-1) ?? es[0]).to;
+    }
+    return out;
+  }
+  /** Modellen for treningen som er åpen (dens dato), og verdiene analysen av den bruker. */
+  const dayModel = $derived(dayStartMs ? modelAt(dayStartMs) : {});
+  const cpDay = $derived(dayModel.cp != null ? { cp: dayModel.cp, wPrime: dayModel.wp ?? cpFit?.wPrime ?? 20000, kind: cpFit?.kind ?? ('track' as const) } : cpFit);
+  const crrDay = $derived(dragHere?.crr ?? dayModel.crr ?? crrUse);
+  const cdaDay = $derived(dayModel.cda ?? cdaUse);
   const profDragAll = $derived(latestDragTest(profIn.filter((x) => x.summary.kind === 'track')));
   /**
    * Siste trening som bekrefter en toppverdi: innen 3 % av beste på varigheten (i kraftkurven). Lave verdier fra
@@ -1788,7 +1799,7 @@
       // Byttes når forskjellen betyr noe og (for anslag med usikkerhet) ligger utenfor båndet (±1,96 standardfeil)
       const se = now[k].se;
       if (b === null || (a !== null && (!untrack(() => modelMatters(k, a, b, now[k].user)) || (!now[k].user && se !== null && Math.abs(a - b) <= 1.96 * se)))) continue;
-      add.push({ ms: Date.now(), key: k, from: a, to: b, src: now[k].src, sid: now[k].sid, day: now[k].day, user: now[k].user });
+      add.push({ ms: Date.now(), at: now[k].ms ?? undefined, key: k, from: a, to: b, src: now[k].src, sid: now[k].sid, day: now[k].day, user: now[k].user });
       snap[k] = b;
     }
     if (!add.length) return;
@@ -1890,7 +1901,7 @@
     const sl = l && steadyNow.find((x) => x.block === l.block && x.lap === l.lap);
     if (!l || !sl) return null;
     const m = riderKg + bikeKg, v = sl.kmh / 3.6;
-    const P = sl.w, wheel = ETA * P, loss = P - wheel, roll = crrUse * m * G * v, acc = sl.acc, air = wheel - acc - roll;
+    const P = sl.w, wheel = ETA * P, loss = P - wheel, roll = crrDay * m * G * v, acc = sl.acc, air = wheel - acc - roll;
     return { lap: l.lap, block: l.block, P, wheel, loss, roll, acc, air, v, m, cda: air / (0.5 * RHO * v ** 3) };
   }
   /**
@@ -1900,7 +1911,7 @@
   function intervalCda(sg: Segment): { cda: number; n: number } | null {
     const m = riderKg + bikeKg;
     const xs = steadyNow.filter((l) => l.block === sg.block && l.lap - 1 >= sg.lapFrom + 1 && l.lap - 1 <= sg.lapTo)
-      .map((l) => { const v = l.kmh / 3.6; return (ETA * l.w - l.acc - crrUse * m * G * v) / (0.5 * RHO * v ** 3); })
+      .map((l) => { const v = l.kmh / 3.6; return (ETA * l.w - l.acc - crrDay * m * G * v) / (0.5 * RHO * v ** 3); })
       .filter((c) => c > 0.12 && c < 0.6).sort((a, b) => a - b);
     return xs.length >= 2 ? { cda: xs[Math.floor(xs.length / 2)], n: xs.length } : null;
   }
@@ -1932,7 +1943,7 @@
 
   /** Laveste stilling i profilen (eller i denne treningen), til «hadde du ligget i …». */
   const bestStance = $derived.by(() => {
-    const g = cdaUse;
+    const g = cdaDay;
     const here = [...stancesNow].sort((a, b) => a.cda - b.cda)[0];
     if (g !== null && (!here || g <= here.cda)) return { cda: g, where: 'profilen' };
     return here ? { cda: here.cda, where: 'denne treningen' } : null;
@@ -1948,9 +1959,9 @@
       for (const l of x.lapRows) {
         if (l.avgW === null) continue;
         const v = l.kmh / 3.6;
-        const cda = cdaFrom(l.avgW, l.kmh, m, crrUse);
+        const cda = cdaFrom(l.avgW, l.kmh, m, crrDay);
         if (cda > 0.12 && cda < 0.6) cs.push(cda);
-        const vNew = speedAt(l.avgW, bestStance.cda, m, crrUse);
+        const vNew = speedAt(l.avgW, bestStance.cda, m, crrDay);
         if (vNew > v) saved += l.time - (track.length / vNew);
       }
       if (!cs.length) continue;
@@ -1967,7 +1978,7 @@
       const feed = { kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };
       const sum = summarize('track', rawRide, timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0, stancesNow,
         f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-        { crr: crrUse, massKg: riderKg + bikeKg, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow });
+        { crr: crrDay, massKg: riderKg + bikeKg, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, av: ANALYSIS_VERSION });
       await setSummary(curSid, sum);
     } catch { /* lagring utilgjengelig */ }
   }
@@ -3163,6 +3174,7 @@
         <div class="hub">
           <div class="hubtop">
             {#if nDrag}<h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>{:else}<h1 class="hubh">Analysen fant ingen strukturerte drag</h1>{/if}
+            {#if storedAv !== null && storedAv < ANALYSIS_VERSION}<button class="lnk avup" onclick={updateSummary} title="Feeden viser funnene fra analyseversjon {storedAv}">Analysert med versjon {storedAv} · oppdater til {ANALYSIS_VERSION}</button>{/if}
             {#if sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'}{@render star(isFavAny('ritt'), () => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' }))}{/if}
             {#if timing.blocks.length}<button class="hubbtn play" onclick={() => playBlock(0)} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>{/if}
           </div>
@@ -3190,7 +3202,7 @@
             <div class="kpis">
               {#if byCda.length}<div><span>Beste stilling</span><b>{nb2(byCda[0].cda)}</b><small>{rl(byCda[0])}</small></div>{/if}
               <div><span>Jevne runder</span><b>{lapsCda.length}</b><small>median CdA {nb2([...lapsCda].sort((a, b) => a.cda - b.cda)[Math.floor(lapsCda.length / 2)].cda)}</small></div>
-              <div><span>Rullemotstand<AeroBadge verified={!!crrSrc} text={aeroTip} /></span><b>{crrTxt(crrUse)}</b><small>{crrSrc ? `test ${crrSrc.day}` : 'standard, ikke testet'}</small></div>
+              <div><span>Rullemotstand<AeroBadge verified={!!crrSrc} text={aeroTip} /></span><b>{crrTxt(crrDay)}</b><small>{crrSrc ? `test ${crrSrc.day}` : 'standard, ikke testet'}</small></div>
             </div>
             {#if stancesNow.length}
               {@const ok = ttMarks.cda === 'yes'}
@@ -3212,9 +3224,9 @@
             {#if byCda.length > 1}
               {@const best = byCda[0]}
               {@const worst = byCda[byCda.length - 1]}
-              <p class="cdav">Raskest i {rl(best)}: CdA {nb2(best.cda)} mot {nb2(worst.cda)} i {rl(worst)}. Det er {Math.round(wattAt(50, worst.cda, m, crrUse) - wattAt(50, best.cda, m, crrUse))} W mindre for å holde 50 km/t.</p>
+              <p class="cdav">Raskest i {rl(best)}: CdA {nb2(best.cda)} mot {nb2(worst.cda)} i {rl(worst)}. Det er {Math.round(wattAt(50, worst.cda, m, crrDay) - wattAt(50, best.cda, m, crrDay))} W mindre for å holde 50 km/t.</p>
             {:else if byCda.length}
-              <p class="cdav">Én stilling gjennom dagen: CdA {nb2(byCda[0].cda)}, {Math.round(wattAt(50, byCda[0].cda, m, crrUse))} W for å holde 50 km/t.</p>
+              <p class="cdav">Én stilling gjennom dagen: CdA {nb2(byCda[0].cda)}, {Math.round(wattAt(50, byCda[0].cda, m, crrDay))} W for å holde 50 km/t.</p>
             {/if}
             {#if stancesNow.length}
               <div class="tw">
@@ -3228,8 +3240,8 @@
                         <td>{st.laps}</td>
                         <td>{nb2(st.kmh, 1)} km/t</td>
                         <td>{Math.round(st.w)} W</td>
-                        <td>{Math.round(wattAt(50, st.cda, m, crrUse))} W</td>
-                        <td>{nb2(speedAt(300, st.cda, m, crrUse) * 3.6, 1)}</td>
+                        <td>{Math.round(wattAt(50, st.cda, m, crrDay))} W</td>
+                        <td>{nb2(speedAt(300, st.cda, m, crrDay) * 3.6, 1)}</td>
                       </tr>
                     {/each}
                   </tbody>
@@ -3244,7 +3256,7 @@
             {/if}
 
             <h2 class="favh">Mot typiske verdier</h2>
-            <CdaScale marks={stancesNow.map((x) => ({ cda: x.cda, label: rl(x) }))} best={cdaUse} />
+            <CdaScale marks={stancesNow.map((x) => ({ cda: x.cda, label: rl(x) }))} best={cdaDay} />
             <p class="cdaf">Omtrentlige verdier fra vindtunnel- og banemålinger. Under 0,15 er ikke mulig for et menneske på sykkel; da er det nesten alltid hjulkjøring eller feil i dataene. Stiplet strek er din beste stilling i modellen.</p>
 
             {#if calc && pick}
@@ -3259,7 +3271,7 @@
                     <tr><td>Watt fra wattmåleren</td><td class="num">{Math.round(calc.P)} W</td><td class="sym">P</td><td></td></tr>
                     <tr><td><i class="ck loss"></i>Tap i drivverket</td><td class="num">− {nb2(calc.loss, 1)} W</td><td class="sym">(1 − η) · P</td><td class="how">η = {nb2(ETA)}</td></tr>
                     <tr><td><i class="ck acc"></i>Til fartsendring</td><td class="num">{calc.acc >= 0 ? '−' : '+'} {nb2(Math.abs(calc.acc), 1)} W</td><td class="sym">½ · {nb2(ROT)} · m · (v₂² − v₁²) / (2t)</td><td class="how">v₁ runden før, v₂ runden etter, t rundetid · {nb2(ROT)} for hjulene som roterer</td></tr>
-                    <tr><td><i class="ck roll"></i>Rullemotstand</td><td class="num">− {nb2(calc.roll, 1)} W</td><td class="sym">Crr · m · g · v</td><td class="how">{crrTxt(crrUse)} · {nb2(calc.m, 1)} kg · {nb2(G)} · {nb2(calc.v, 2)} m/s</td></tr>
+                    <tr><td><i class="ck roll"></i>Rullemotstand</td><td class="num">− {nb2(calc.roll, 1)} W</td><td class="sym">Crr · m · g · v</td><td class="how">{crrTxt(crrDay)} · {nb2(calc.m, 1)} kg · {nb2(G)} · {nb2(calc.v, 2)} m/s</td></tr>
                     <tr class="sum"><td><i class="ck air"></i>Igjen til luftmotstand</td><td class="num">{nb2(calc.air, 1)} W</td><td class="sym">P<sub>luft</sub></td><td></td></tr>
                     <tr class="sum"><td>CdA</td><td class="num">{nb2(calc.cda, 3)} m²</td><td class="sym">P<sub>luft</sub> / (½ · ρ · v³)</td><td class="how">{nb2(calc.air, 1)} / (0,5 · {nb2(RHO, 1)} · {nb2(calc.v, 2)}³)</td></tr>
                   </tbody>
@@ -3295,7 +3307,7 @@
               </div>
             {/if}
             {#if dragNow}{@render dragNote(dragNow)}{/if}
-{#if !calc}<p class="cdaf">Regnet med {nb2(m, 1)} kg og rullemotstand {crrTxt(crrUse)}. {rawRide?.speedSource === 'cadence' ? 'Fart regnes fra kadens og utveksling' : 'Fart måles fra sykkelens fartssensor'}, delt på rundetid fra banen.</p>{/if}
+{#if !calc}<p class="cdaf">Regnet med {nb2(m, 1)} kg og rullemotstand {crrTxt(crrDay)}. {rawRide?.speedSource === 'cadence' ? 'Fart regnes fra kadens og utveksling' : 'Fart måles fra sykkelens fartssensor'}, delt på rundetid fra banen.</p>{/if}
             {#if ttMarks.cda === 'yes'}<p><button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button></p>{/if}
           {:else}
             <p class="gnone">Ingen jevne runder med watt å regne CdA fra.</p>
@@ -3475,7 +3487,7 @@
                 {#each ttRead as n, k (k)}<li>{n}</li>{/each}
                 {#if lapC.length >= 3}
                   {@const cda = [...lapC.map((x) => x.cda)].sort((a, b) => a - b)[Math.floor(lapC.length / 2)]}
-                  <li>CdA i de jevne rundene ca {nb2(cda)}.{bestStance && cda - bestStance.cda > 0.012 ? ` I din raskeste stilling (${nb2(bestStance.cda)}) ville samme watt gitt ca ${nb2((speedAt(t.avgW ?? 0, bestStance.cda, riderKg + bikeKg, crrUse) * 3.6 - (t.dist / t.time) * 3.6), 1)} km/t mer.` : ''}</li>
+                  <li>CdA i de jevne rundene ca {nb2(cda)}.{bestStance && cda - bestStance.cda > 0.012 ? ` I din raskeste stilling (${nb2(bestStance.cda)}) ville samme watt gitt ca ${nb2((speedAt(t.avgW ?? 0, bestStance.cda, riderKg + bikeKg, crrDay) * 3.6 - (t.dist / t.time) * 3.6), 1)} km/t mer.` : ''}</li>
                 {/if}
               </ul>
             {/if}
@@ -3899,6 +3911,7 @@
   .ptests { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
   .ptests b { color: var(--text-primary); }
   .profile .tile.next { margin-top: 18px; }
+  .avup { font-size: 13px; color: var(--text-secondary); }
   .pgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 18px 28px; align-items: start; margin-top: 6px; }
   @media (max-width: 820px) { .pgrid { grid-template-columns: minmax(0, 1fr); } }
   .profile .ttt td:nth-child(6), .profile .ttt th:nth-child(6) { text-align: left; }
