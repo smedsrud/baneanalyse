@@ -11,17 +11,30 @@ import type { Ride } from './types';
 import type { SessionMeta, TestId } from './tests';
 
 /** Varigheter i kraftkurven (s). */
-export const DURATIONS = [5, 10, 15, 30, 60, 180, 420, 720, 1200] as const;
-export const durLabel = (d: number) => (d < 60 ? `${d} s` : `${d / 60} min`);
+/** Varighetene i kraftkurven. 180 og 720 s trengs til CP-testen (3 + 12 min), selv om de ikke vises. */
+export const DURATIONS = [5, 10, 20, 60, 180, 300, 600, 720, 1200, 1800, 2700, 3600] as const;
+/** Varighetene som vises (kurve, tabell). */
+export const SHOW_DURS = [5, 10, 20, 60, 300, 600, 1200, 1800, 2700, 3600] as const;
+export const durLabel = (d: number) => (d < 60 ? `${d} s` : d === 3600 ? '1 time' : `${d / 60} min`);
 
 /** Beste snittwatt over hver varighet, fra 1 Hz-watt (tidsstempler brukes, hull fylles ikke). */
 export function powerCurve(ride: Ride): Record<number, number> {
+  return bestOver(ride, (x) => x.power ?? 0);
+}
+/**
+ * Beste snittkraft på pedalen (Nm) over hver varighet: watt / vinkelfart, per sekund. Under 20 rpm er kadensen for
+ * usikker (teller som 0). Pedalene sender ett snitt per omdreining, så dette er kraft over omdreiningen, ikke toppen i tråkket.
+ */
+export function torqueCurve(ride: Ride): Record<number, number> {
+  return bestOver(ride, (x) => (x.power && x.cadence && x.cadence >= 20 ? x.power / ((2 * Math.PI * x.cadence) / 60) : 0));
+}
+function bestOver(ride: Ride, val: (x: Ride['samples'][number]) => number): Record<number, number> {
   const s = ride.samples;
   if (!s.length) return {};
   // Én verdi per sekund
   const t0 = s[0].ms, n = Math.round((s[s.length - 1].ms - t0) / 1000) + 1;
   const p = new Float64Array(n);
-  for (const x of s) { const i = Math.round((x.ms - t0) / 1000); if (i >= 0 && i < n) p[i] = x.power ?? 0; }
+  for (const x of s) { const i = Math.round((x.ms - t0) / 1000); if (i >= 0 && i < n) p[i] = val(x); }
   const out: Record<number, number> = {};
   for (const d of DURATIONS) {
     if (d > n) continue;
@@ -236,6 +249,8 @@ export interface SessionSummary {
   kind: 'track' | 'indoor';
   startMs: number;
   curve: Record<number, number>;
+  /** Beste snittkraft (Nm) over hver varighet. Mangler i eldre sammendrag. */
+  nm?: Record<number, number>;
   maxHr: number | null;
   ftpFile: number | null;
   /** Stillinger funnet i rolige strekk (bane). */
@@ -265,7 +280,7 @@ export interface FeedSummary { kicker: string; ftp: number | null; nF200: number
 export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound'> = {}): SessionSummary {
   const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
-  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], ...extra };
+  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, nm: ride ? torqueCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], ...extra };
 }
 
 /** En spurt: start, lengde over terskelen (s) og beste 5 s i spurten. */
@@ -303,12 +318,12 @@ export interface ProfileRow { key: string; label: string; value: string; src: Sr
 export interface ProfileInput { sid: string; day: string; file: string; summary: SessionSummary; meta?: SessionMeta; /** Tester treningen er merket som og som består sjekken. */ testOk?: TestId[] }
 
 /** Beste verdi per varighet de siste 90 dagene (eller fra alle, hvis ingen nyere), bane og inne hver for seg. */
-export function bestCurve(list: ProfileInput[], kind: 'track' | 'indoor', days = 90) {
+export function bestCurve(list: ProfileInput[], kind: 'track' | 'indoor', days = 90, field: 'curve' | 'nm' = 'curve') {
   const items = list.filter((x) => x.summary.kind === kind);
   const newest = Math.max(0, ...items.map((x) => x.summary.startMs));
   const recent = items.filter((x) => newest - x.summary.startMs <= days * 864e5);
   const out: Record<number, { w: number; from: ProfileInput }> = {};
-  for (const x of recent) for (const d of DURATIONS) { const w = x.summary.curve[d]; if (w && (!out[d] || w > out[d].w)) out[d] = { w, from: x }; }
+  for (const x of recent) for (const d of DURATIONS) { const w = x.summary[field]?.[d]; if (w && (!out[d] || w > out[d].w)) out[d] = { w, from: x }; }
   return out;
 }
 

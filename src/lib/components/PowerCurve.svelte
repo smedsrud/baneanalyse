@@ -1,76 +1,130 @@
 <script lang="ts">
   /**
-   * Kraftkurven: beste snittwatt over hver varighet (5 s til 20 min), logaritmisk tidsakse.
-   * Bane heltrukken, inne stiplet (referanse), CP som vannrett strek. Hold over et punkt for tall.
+   * Kraftkurven: beste snittwatt over hver varighet, logaritmisk tidsakse, i samme stil som dagsgrafene
+   * (piksel for piksel, avlesning under, linjene slås av og på). Bane heltrukken, inne stiplet, og CP-modellen
+   * (CP + W′/t) som tynn stiplet kurve fra 2 min. Trykk på et punkt for å åpne treningen.
    */
-  import { DURATIONS, durLabel } from '../profile';
-  let { track, indoor, cp = null }: {
-    track: Record<number, number>; indoor: Record<number, number>; cp?: number | null;
+  import { SHOW_DURS, durLabel } from '../profile';
+  import { COLORS } from '../model';
+  type Pt = { w: number; day: string; sid: string };
+  let { track, indoor, nm = {}, cp = null, wPrime = null, kg, onopen }: {
+    track: Record<number, Pt>; indoor: Record<number, Pt>; /** Beste kraft (Nm) over hver varighet, på aksen til høyre. */ nm?: Record<number, Pt>;
+    cp?: number | null; wPrime?: number | null; kg: number; onopen?: (sid: string) => void;
   } = $props();
 
-  const W = 440, H = 230, padL = 40, padR = 10, padT = 12, padB = 26;
-  const iw = W - padL - padR, ih = H - padT - padB;
-  const lx = (d: number) => padL + ((Math.log(d) - Math.log(5)) / (Math.log(1200) - Math.log(5))) * iw;
-  const vals = $derived([...Object.values(track), ...Object.values(indoor), cp ?? 0].filter((x) => x > 0));
-  const yMax = $derived(Math.ceil(Math.max(200, ...vals) / 200) * 200);
-  const ly = (w: number) => padT + ih - (w / yMax) * ih;
-  const path = (c: Record<number, number>) => DURATIONS.filter((d) => c[d]).map((d, i) => `${i ? 'L' : 'M'}${lx(d).toFixed(1)} ${ly(c[d]).toFixed(1)}`).join(' ');
-  const yTicks = $derived(Array.from({ length: yMax / 200 + 1 }, (_, i) => i * 200));
-  const hasIn = $derived(Object.keys(indoor).length > 0);
+  let cw = $state(680);
+  const W = $derived(Math.max(300, Math.round(cw)));
+  const H = 260, padL = 44, y0 = 22, y1 = 226;
+  const NM = 'var(--series-2)';
+  const hasNm = $derived(SHOW_DURS.some((d) => nm[d]));
+  const padR = $derived(hasNm ? 44 : 16);
+  const iw = $derived(W - padL - padR);
+  const d0 = SHOW_DURS[0], d1 = SHOW_DURS[SHOW_DURS.length - 1];
+  const lx = (d: number) => padL + ((Math.log(d) - Math.log(d0)) / (Math.log(d1) - Math.log(d0))) * iw;
+
+  let off = $state<Record<string, boolean>>({});
+  const hasIn = $derived(SHOW_DURS.some((d) => indoor[d]));
+  const model = (d: number) => (cp && wPrime ? cp + wPrime / d : null);
+  const vals = $derived([...SHOW_DURS.flatMap((d) => [track[d]?.w ?? 0, indoor[d]?.w ?? 0])].filter((x) => x > 0));
+  const step = $derived(Math.max(...vals, 200) > 1000 ? 250 : 200);
+  const yMax = $derived(Math.ceil(Math.max(...vals, 200) / step) * step);
+  const ly = (w: number) => y1 - (w / yMax) * (y1 - y0);
+  const ticks = $derived(Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step));
+  /** Kraft (Nm) på egen akse til høyre, samme antall rutenettlinjer som watten. */
+  const nmMax = $derived.by(() => { const top = Math.max(10, ...SHOW_DURS.map((d) => nm[d]?.w ?? 0)); const n = ticks.length - 1; return Math.ceil(top / n / 10) * 10 * n; });
+  const lyN = (v: number) => y1 - (v / nmMax) * (y1 - y0);
+  const nmPath = $derived(SHOW_DURS.filter((d) => nm[d]).map((d, i) => `${i ? 'L' : 'M'}${lx(d).toFixed(1)} ${lyN(nm[d].w).toFixed(1)}`).join(' '));
+  const path = (c: Record<number, Pt>) => SHOW_DURS.filter((d) => c[d]).map((d, i) => `${i ? 'L' : 'M'}${lx(d).toFixed(1)} ${ly(c[d].w).toFixed(1)}`).join(' ');
+  const modelPath = $derived.by(() => {
+    if (!model(120)) return '';
+    let s = '';
+    for (let d = 120; d <= d1; d *= 1.05) { const w = model(d)!; if (w <= yMax) s += `${s ? 'L' : 'M'}${lx(d).toFixed(1)} ${ly(w).toFixed(1)}`; }
+    return s;
+  });
+
+  /** Merkene på x-aksen: hopp over et merke som kommer for nær det forrige (fra høyre, så «1 time» alltid står). */
+  const xTicks = $derived.by(() => {
+    const out: number[] = [];
+    for (const d of [...SHOW_DURS].reverse()) if (!out.length || lx(out[out.length - 1]) - lx(d) > 56) out.push(d);
+    return out.reverse();
+  });
+  /** Nærmeste varighet ved musepekeren. */
   let hover = $state<number | null>(null);
+  function onmove(e: PointerEvent) {
+    const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * W;
+    let best: number | null = null, bd = Infinity;
+    for (const d of SHOW_DURS) { const dd = Math.abs(lx(d) - x); if (dd < bd) { bd = dd; best = d; } }
+    hover = best;
+  }
+  const nb = (x: number, k = 1) => x.toFixed(k).replace('.', ',');
+  const lines = $derived([
+    { key: 'tr', label: 'Bane', dashed: false, show: true },
+    { key: 'in', label: 'Inne', dashed: true, show: hasIn },
+    { key: 'nm', label: 'Kraft (Nm, snitt per omdreining)', dashed: false, show: hasNm },
+    { key: 'cp', label: `CP-modell (${cp ?? '–'} W + W′/t)`, dashed: true, show: !!model(120) },
+  ].filter((l) => l.show));
 </script>
 
-<figure class="pc">
-  <svg viewBox="0 0 {W} {H}" role="img" aria-label="Kraftkurve: beste watt over varighet">
-    {#each yTicks as t (t)}
+<figure class="pc" bind:clientWidth={cw}>
+  <svg viewBox="0 0 {W} {H}" width={W} height={H} role="img" aria-label="Wattkurve: beste watt over varighet" onpointermove={onmove} onpointerleave={() => (hover = null)}>
+    {#each ticks as t (t)}
       <line x1={padL} x2={W - padR} y1={ly(t)} y2={ly(t)} class="grid" />
-      <text x={padL - 6} y={ly(t) + 4} class="tick" text-anchor="end">{t}</text>
+      <text x={padL - 6} y={ly(t) + 3} class="tick" text-anchor="end">{t}</text>
     {/each}
-    {#each DURATIONS.filter((d) => d !== 10 && d !== 720) as d (d)}
-      <text x={lx(d)} y={H - 10} class="tick" text-anchor={d === 1200 ? 'end' : 'middle'}>{d < 60 ? `${d}s` : `${d / 60}m`}</text>
-    {/each}
-    {#if cp}
-      <line x1={padL} x2={W - padR} y1={ly(cp)} y2={ly(cp)} class="cp" />
-      <text x={W - padR - 4} y={ly(cp) - 5} class="cpl" text-anchor="end">CP {cp} W</text>
+    {#if hasNm && !off.nm}
+      {#each ticks as t, i (t)}<text x={W - padR + 6} y={ly(t) + 3} class="tick">{Math.round((i * nmMax) / (ticks.length - 1))}</text>{/each}
+      <text x={W - padR + 6} y={y0 - 10} class="unit" style:fill={NM}>Nm</text>
     {/if}
-    {#if hasIn}<path d={path(indoor)} class="in" />{/if}
-    <path d={path(track)} class="tr" />
-    {#each DURATIONS as d (d)}
-      {#if track[d]}<circle cx={lx(d)} cy={ly(track[d])} r="4.5" class="dot" />{/if}
-      {#if indoor[d]}<circle cx={lx(d)} cy={ly(indoor[d])} r="3.5" class="dotin" />{/if}
-      <rect x={lx(d) - 18} y={padT} width="36" height={ih} class="hit" role="presentation" onpointerenter={() => (hover = d)} onpointerleave={() => (hover = null)} />
-    {/each}
-    {#if hover !== null}<line x1={lx(hover)} x2={lx(hover)} y1={padT} y2={padT + ih} class="xh" />{/if}
+    <text x={padL - 6} y={y0 - 10} class="unit" text-anchor="end" style:fill={COLORS.power}>W</text>
+    {#each xTicks as d (d)}<text x={lx(d)} y={H - 18} class="tick" text-anchor={d === d1 ? 'end' : d === d0 ? 'start' : 'middle'}>{durLabel(d)}</text>{/each}
+    {#if !off.cp && modelPath}<path d={modelPath} class="ln model" />{/if}
+    {#if hasNm && !off.nm}<path d={nmPath} class="ln" style:stroke={NM} />{#each SHOW_DURS as d (d)}{#if nm[d]}<circle cx={lx(d)} cy={lyN(nm[d].w)} r="3" class="dot" style:fill={NM} />{/if}{/each}{/if}
+    {#if hasIn && !off.in}<path d={path(indoor)} class="ln dashed" style:stroke={COLORS.power} />{/if}
+    {#if !off.tr}
+      <path d={path(track)} class="ln" style:stroke={COLORS.power} />
+      {#each SHOW_DURS as d (d)}
+        {#if track[d]}
+          <circle cx={lx(d)} cy={ly(track[d].w)} r={hover === d ? 5 : 3.5} class="dot" style:fill={COLORS.power} role="button" tabindex="0" aria-label="Åpne {track[d].day}"
+            onclick={() => onopen?.(track[d].sid)} onkeydown={(e) => { if (e.key === 'Enter') onopen?.(track[d].sid); }} />
+        {/if}
+      {/each}
+    {/if}
+    {#if hover !== null}<line x1={lx(hover)} x2={lx(hover)} y1={y0} y2={y1} class="cursor" />{/if}
   </svg>
-  {#if hover !== null}
-    <div class="tip"><b>{durLabel(hover)}</b>{#if track[hover]}<span>Bane: {track[hover]} W</span>{/if}{#if indoor[hover]}<span>Inne: {indoor[hover]} W</span>{/if}</div>
-  {/if}
-  {#if hasIn || cp}
-    <figcaption class="legend">
-      <span><i class="sw tr"></i>Bane</span>
-      {#if hasIn}<span><i class="sw in"></i>Inne (referanse)</span>{/if}
-      {#if cp}<span><i class="sw cp"></i>CP</span>{/if}
-    </figcaption>
-  {/if}
+  <div class="legend">
+    {#each lines as l (l.key)}
+      <button type="button" class="tog" class:off={off[l.key]} aria-pressed={!off[l.key]} onclick={() => (off = { ...off, [l.key]: !off[l.key] })}>
+        <i class="sw" class:dashed={l.dashed} style:border-color={l.key === 'cp' ? 'var(--text-secondary)' : l.key === 'nm' ? NM : COLORS.power}></i>{l.label}
+      </button>
+    {/each}
+  </div>
+  <p class="read">
+    {#if hover !== null}
+      {@const t = track[hover]}
+      {@const i = indoor[hover]}
+      <b>{durLabel(hover)}</b>{#if t}{' · '}<b>{t.w} W</b> · {nb(t.w / kg)} W/kg · {t.day}{/if}{#if i}{' · '}inne {i.w} W{/if}{#if nm[hover] && !off.nm}{' · '}{nm[hover].w} Nm{/if}{#if model(hover) && hover >= 120}{' · '}modell {Math.round(model(hover)!)} W{/if}
+    {/if}
+  </p>
 </figure>
 
 <style>
-  .pc { position: relative; margin: 12px 0 0; }
-  svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .pc { margin: 12px 0 6px; }
+  svg { display: block; max-width: 100%; touch-action: pan-y; }
   .grid { stroke: var(--grid); stroke-width: 1; }
-  .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
-  .tr { fill: none; stroke: var(--series-1); stroke-width: 2.5; stroke-linejoin: round; }
-  .in { fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-dasharray: 5 4; }
-  .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
-  .dotin { fill: var(--surface-1); stroke: var(--text-secondary); stroke-width: 1.5; }
-  .cp { stroke: var(--text-secondary); stroke-width: 1.2; stroke-dasharray: 2 4; }
-  .cpl { font-size: 11px; fill: var(--text-secondary); }
-  .hit { fill: transparent; }
-  .xh { stroke: var(--grid-strong); stroke-width: 1; }
-  .tip { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: baseline; padding: 5px 10px; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--grid-strong); font-size: 12px; white-space: nowrap; pointer-events: none; }
-  .legend { display: flex; gap: 14px; justify-content: center; margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .sw { display: inline-block; width: 16px; height: 0; border-top: 2.5px solid var(--series-1); }
-  .sw.in { border-top: 2px dashed var(--text-secondary); }
-  .sw.cp { border-top: 1.5px dotted var(--text-secondary); }
+  .tick { font-size: 11px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .unit { font-size: 11px; font-weight: 600; }
+  .ln { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  .ln.dashed { stroke-dasharray: 5 3; }
+  .ln.model { stroke: var(--text-secondary); stroke-width: 1.2; stroke-dasharray: 2 3; }
+  .dot { stroke: var(--surface-1); stroke-width: 2; cursor: pointer; }
+  .cursor { stroke: var(--text-primary, currentColor); stroke-width: 1; opacity: 0.45; pointer-events: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0 4px; font-size: 12px; }
+  .tog { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+  .tog:hover { border-color: var(--text-secondary); }
+  .tog.off { color: var(--text-secondary); opacity: 0.55; text-decoration: line-through; }
+  .sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid; }
+  .sw.dashed { border-top-style: dashed; }
+  .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 1.4em; }
+  .read b { color: var(--text-primary); }
 </style>

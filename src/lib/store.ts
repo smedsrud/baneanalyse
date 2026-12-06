@@ -137,6 +137,11 @@ export async function saveIndoor(rec: IndoorSession): Promise<boolean> {
   return true;
 }
 export const listIndoor = () => run<IndoorSession[]>('readonly', (st) => st.getAll(), INDOOR);
+/** Nytt sammendrag for en innetrening (for eksempel kraftkurve med nye varigheter). */
+export async function setIndoorSummary(id: string, summary: SessionSummary): Promise<void> {
+  const x = await run<IndoorSession | undefined>('readonly', (st) => st.get(id), INDOOR);
+  if (x) await run('readwrite', (st) => st.put({ ...x, summary }), INDOOR);
+}
 export const deleteIndoor = (id: string) => run('readwrite', (st) => st.delete(id), INDOOR);
 /** Alle økter med rådata (til å koble sykkelfiler på lagrede økter). */
 export const allSessions = () => run<StoredSession[]>('readonly', (st) => st.getAll());
@@ -200,8 +205,10 @@ interface FileJson { name: string; kind: 'csv' | 'fit'; size: number; text?: str
 const fileToJson = (f: StoredFile): FileJson => ({ name: f.name, kind: f.kind, size: f.size, ...(typeof f.data === 'string' ? { text: f.data } : { b64: b64(f.data) }) });
 const fileFromJson = (j: FileJson): StoredFile => ({ name: j.name, kind: j.kind, size: j.size, data: j.text !== undefined ? j.text : unb64(j.b64 ?? '') });
 
-/** Innstillinger og egne markeringer som ligger i localStorage. */
-const SETTING_KEYS = (k: string) => k.startsWith('baneanalyse.') || k.startsWith('tp.ownMarks.') || k.startsWith('tp.dock.');
+/** Alt appen lagrer i localStorage: innstillinger, egne drag, notater, favoritter, bekreftelser, vekt og modellogg. */
+const SETTING_KEYS = (k: string) => k.startsWith('baneanalyse.') || k.startsWith('tp.');
+/** Lister og oppslag som slås sammen ved import (det som finnes her vinner), i stedet for å hoppes over. */
+const MERGE_KEYS = new Set(['tp.notes']);
 
 export async function exportAll(): Promise<{ blob: Blob; count: number; name: string }> {
   const all = await run<StoredSession[]>('readonly', (st) => st.getAll());
@@ -235,7 +242,10 @@ export async function importAll(file: File): Promise<ImportResult> {
   let settings = false;
   try {
     for (const [k, v] of Object.entries(j.settings ?? {})) {
-      if (typeof v === 'string' && SETTING_KEYS(k) && localStorage.getItem(k) === null) { localStorage.setItem(k, v); settings = true; }
+      if (typeof v !== 'string' || !SETTING_KEYS(k)) continue;
+      const here = localStorage.getItem(k);
+      if (here === null) { localStorage.setItem(k, v); settings = true; }
+      else if (MERGE_KEYS.has(k)) { localStorage.setItem(k, JSON.stringify({ ...JSON.parse(v), ...JSON.parse(here) })); settings = true; }
     }
   } catch { /* ingen */ }
   return { added, skipped, settings };
