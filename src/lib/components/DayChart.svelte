@@ -537,12 +537,14 @@
       {/if}
       {#each gaps as g, i (i)}<rect x={g.x0} y={y0} width={g.x1 - g.x0} height={y1 - y0} class="gap" />{/each}
       {#each marks as m, i (i)}
+        {#if !off[`m:${m.label}`]}
         {@const mx0 = xOf(m.block, m.t0)}
         {@const mx1 = xOf(m.block, m.t1)}
         {#if Number.isFinite(mx0) && Number.isFinite(mx1)}
           <rect x={mx0} y={y0} width={Math.max(1, mx1 - mx0)} height={y1 - y0} class="mark" style:fill={m.color} style:opacity={m.strength ?? 0.08} />
           <line x1={mx0} x2={mx0} y1={y0} y2={y1} class="markedge" style:stroke={m.color} /><line x1={mx1} x2={mx1} y1={y0} y2={y1} class="markedge" style:stroke={m.color} />
           <text x={mx0 + 4} y={y0 + 12 + i * 14} class="marklab">{m.label}</text>
+        {/if}
         {/if}
       {/each}
       {#each placed as s (s.id)}
@@ -603,6 +605,10 @@
         <button type="button" class="tog" class:off={off[l.key]} aria-pressed={!off[l.key]} onclick={() => toggle(l)} title={off[l.key] ? `Vis ${l.label.toLowerCase()}` : `Skjul ${l.label.toLowerCase()}`}>
           <i class="sw ln" class:dashed={l.dashed} style:border-color={l.color}></i>{l.label}
         </button>
+      {/each}
+      {#each marks as m (m.label)}
+        {@const k = `m:${m.label}`}
+        <button type="button" class="tog" class:off={off[k]} aria-pressed={!off[k]} onclick={() => (off = { ...off, [k]: !off[k] })}><i class="sw box" style:background={m.color} style:opacity={Math.min(1, (m.strength ?? 0.08) * 3)}></i>{m.label}</button>
       {/each}
       {#each kinds as k (k)}<span><i class="sw box {k}"></i>{KIND_LABEL[k]}</span>{/each}
       {#if pauses}<span><i class="sw box gapc"></i>Pause</span>{:else if pieces.length > 1}<span><i class="sw brkc"></i>{onlyDrag || hidden.length ? 'Tatt ut' : 'Pause mellom bolker'}</span>{/if}

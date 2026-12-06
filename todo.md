@@ -131,6 +131,7 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [x] Side per løp: tid, mellomtider per runde og per 100 m fra sløyfene (ikke utregnet mellom sløyfene, 6.12), start, fordeling, W′bal ved mål, CdA i jevne runder.
 - [x] Ekte 500 m 6.12: start fra 100 m-merket i ca 11 km/t, 40,23 s. Startsted følger distansen, start fra lav fart (< 15 km/t), start må ligge på en sløyfe.
 - [ ] Test med ekte kilo og forfølgelse.
+- [ ] Kjent risiko, bevisst ikke sjekket (6.12): en FIT fra en annen idrett med watt (løping med Stryd, roing fra Concept2) leses som sykkelwatt og går inn i kraftkurven, CP og W′. Sjeldent; brukeren kan slette treningen.
 - [ ] F200 skal ikke være en reservetype: i dag er F200 «klart raskeste runde blant naboene». Gjenkjenning bygger på rundetidene (mest presise måling) med watt lagt oppå; ikke på posisjon ved vantet (ikke til å stole på ennå). Kjennetegn å kreve:
   - Rundetider: tilløp på 1–3 runder som blir raskere, flygende runde raskest i bolken, tydelig fall i fart etter. Fordelingen 0–100/100–200 m er ikke et krav: andre halvdel kan være raskere eller lik.
   - Watt: at det finnes en kort maksinnsats (ikke holdt over ca 40 s, skiller fra 500 m og kilo), men ikke hvor i tilløpet eller runden den ligger. Watt på feil sted er nettopp det analysen skal finne som forbedringspotensial, så det kan ikke være et krav for å kalle noe F200.
