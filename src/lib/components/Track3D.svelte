@@ -7,7 +7,7 @@
   import { lateralToOffset } from '../line';
   import { wattRgb, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, pins = [], pinLats = [], onpins, onghost, minimal = false, extra }: {
+  let { config, meters, active = true, watt = null, cadence = null, hr = null, time = 0, timer = null, timerDone = false, delta = null, remain = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, pins = [], pinLats = [], onpins, onghost, minimal = false, extra }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null; lateral?: number;
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen på skjermen sendes til onpin. */
     pin?: number | null;
@@ -39,6 +39,8 @@
     timer?: number | null;
     /** 200m er ferdig: vis sluttiden med tusendeler. */
     timerDone?: boolean;
+    /** Meter igjen til mål i et tempoløp. */
+    remain?: number | null;
     delta?: number | null;
     /** Spøkelsesrytteren (din ideelle F200): meter etter start/mål og høyde i banen. */
     ghost?: { meters: number; lateral: number } | null;
@@ -615,6 +617,7 @@
         <div class="htop">
           <b>{timer.toFixed(timerDone ? 3 : 2)}</b>
           {#if delta !== null}<b class="hd" class:behind={delta > 0.005}>{delta >= 0 ? '+' : '−'}{Math.abs(delta).toFixed(2)}</b>{/if}
+          {#if remain !== null}<b class="hd">{remain} m</b>{/if}
         </div>
       {/if}
       <div class="hud">
@@ -625,6 +628,9 @@
         </div>
       </div>
     </div>
+  {/if}
+  {#if !follow && remain !== null && timer !== null}
+    <div class="ttbox" aria-live="off"><b>{timer.toFixed(timerDone ? 2 : 1)}</b><b>{remain} m</b></div>
   {/if}
   <div class="tools" class:left={fill} class:top={minimal}>
     <button onclick={toggleFollow} class:on={follow} aria-pressed={follow}>Rytterkamera</button>
@@ -664,6 +670,9 @@
   .htop b { font-size: clamp(22px, 6vmin, 40px); }
   .htop .hd { font-size: clamp(18px, 4.6vmin, 30px); }
   .htop .hd.behind { color: #ff8a8a; text-shadow: 0 0 10px rgb(255 80 80 / 0.55), 0 0 2px rgb(0 0 0 / 0.8); }
+  .ttbox { position: absolute; z-index: 3; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 16px; padding: 6px 14px; border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-1) 82%, transparent); border: 1px solid var(--grid-strong); font-variant-numeric: tabular-nums; pointer-events: none; }
+  .ttbox b { font-size: 20px; font-weight: 800; font-style: italic; }
   .tools { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   /* I avspilleren: oppe til venstre, med 2D/3D og «I banen» i samme rad */
   .tools.left { right: 10px; left: 10px; top: 10px; }

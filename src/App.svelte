@@ -1018,6 +1018,23 @@
     }
     return null;
   });
+  /** Tempoløp i avspillingen: klokke fra start og meter igjen til mål (regnet fra passeringene, ikke sykkelens fart). */
+  const floorTT = $derived.by((): { timer: number; done: boolean; remain: number } | null => {
+    if (!block || !view) return null;
+    for (const tt of detection?.tts ?? []) {
+      if (tt.block !== blockIdx || cursor < tt.ts || cursor > tt.tf + 25) continue;
+      const p = block.passings, L = track.length;
+      if (cursor >= tt.tf) return { timer: tt.time, done: true, remain: 0 };
+      const firstT = tt.ts + tt.firstPassS;
+      const iFirst = p.findIndex((x) => Math.abs(x - firstT) < 0.01);
+      const m = view.positionAt(cursor).meters;
+      let covered: number;
+      if (cursor < firstT || iFirst < 0) covered = Math.min(tt.firstPassM, (((m - tt.startAt) % L) + L) % L);
+      else { let i = iFirst; while (i + 1 < p.length && p[i + 1] <= cursor) i++; covered = tt.firstPassM + (i - iFirst) * L + m; }
+      return { timer: cursor - tt.ts, done: false, remain: Math.max(0, Math.round(tt.dist - covered)) };
+    }
+    return null;
+  });
   const bands = $derived(
     efforts.filter((s) => s.block === blockIdx).map((s) => ({ t0: s.t0, t1: s.t1, kind: s.type === 'f200' ? 'f200' : s.type === 'sprint' ? 'sprint' : 'interval' })),
   );
@@ -2327,7 +2344,7 @@
     for (const m of ownMarks) out.push({ id: m.id, block: m.block, t0: m.a, t1: m.b, label: m.label || 'Drag', kind: 'own', go: () => nav(`#/merket/${encodeURIComponent(m.id)}`) });
     return out;
   });
-  const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo')) : []);
+  const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo') && !detection?.tts.some((t) => t.block === i)) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? allIntervalRows.find((x) => x.segment.id === screen.id) ?? null : null);
@@ -3285,7 +3302,7 @@
           {@const wb = wbalViews[t.block] ? valueAt(wbalViews[t.block]!, t.tf) : null}
           {@const lapC = lapsCda.filter((x) => x.block === t.block && x.lap - 1 >= t.lapFrom && x.lap - 1 <= t.lapTo)}
           <div class="insight">
-            <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : `forfølgelsesstreken (${t.startAt} m)`}</p>
+            <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : t.startAt === 100 ? '100 m-merket' : `forfølgelsesstreken (${t.startAt} m)`}</p>
             <h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>
             <div class="ttconf">
               <label class="ttsw big">
@@ -3415,9 +3432,9 @@
         <div class="player" class:land={dock !== 'bottom'} bind:clientWidth={pw} bind:clientHeight={ph}>
           <div class="stagebox" class:lopen={layersOpen} bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style:left="{dock === 'left' && !dmin ? snaps[0] : 0}px" style:right="{dock === 'right' && !dmin ? snaps[0] : 0}px" style:bottom="{dock === 'bottom' ? (dmin ? 64 : snaps[0]) : 0}px">
             {#if mode3d}
-              <Track3D extra={viewTools} config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? null} timerDone={floorF200?.done ?? false} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
+              <Track3D extra={viewTools} config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? floorTT?.timer ?? null} timerDone={floorF200?.done ?? floorTT?.done ?? false} delta={floorF200?.delta ?? null} remain={floorF200 ? null : floorTT?.remain ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
             {:else}
-              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? null} delta={floorF200?.delta ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} />
+              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? floorTT?.timer ?? null} delta={floorF200?.delta ?? null} remain={floorF200 ? null : floorTT?.remain ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} />
             {/if}
             {#if !mode3d}
             <div class="ptools" role="group" aria-label="Visning">

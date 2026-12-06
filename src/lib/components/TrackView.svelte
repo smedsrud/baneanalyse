@@ -4,7 +4,7 @@
   import { defaultParams } from '../track3d';
   import { wattColor, type TrailPoint, type PowerMarks } from '../wattColor';
 
-  let { config, meters, active = true, watt = null, time = 0, timer = null, delta = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, pins = [], pinLats = [], onpins }: {
+  let { config, meters, active = true, watt = null, time = 0, timer = null, delta = null, remain = null, ghost = null, lateral = 0, trail = [], marks = null, wattMax = 1000, fill = false, pin = null, onpin, pins = [], pinLats = [], onpins }: {
     config: TrackConfig; meters: number; active?: boolean; watt?: number | null;
     /** Sideposisjon: 0 = svart, 0.5 = blå, 1 = vantet. */
     lateral?: number;
@@ -17,6 +17,8 @@
     time?: number;
     timer?: number | null;
     delta?: number | null;
+    /** Meter igjen til mål i et tempoløp. */
+    remain?: number | null;
     ghost?: { meters: number; lateral: number } | null;
     /** Et sted i banen (meter etter start/mål) som noe skal pekes på; posisjonen i forelderen sendes til onpin. */
     pin?: number | null;
@@ -212,6 +214,7 @@
   {:else}
     <text x="0" y="-1" class="watt">{watt === null ? '–' : Math.round(watt)}</text>
     <text x="-2" y="7.5" class="watt f200t tl">{timer.toFixed(2)}</text>
+    {#if remain !== null}<text x="2" y="7.5" class="watt f200t tr">{remain} m</text>{/if}
     {#if delta !== null}<text x="2" y="7.5" class="watt f200t tr" class:behind={delta > 0.005}>{delta >= 0 ? '+' : '−'}{Math.abs(delta).toFixed(2)}</text>{/if}
   {/if}
 

@@ -1,9 +1,12 @@
 /**
  * Tempoløp mot klokka: 500 m, 1 km (kilo) og forfølgelse (2, 3 og 4 km).
  * Kjennetegn, alle fra dataene:
- * 1. Stående start: farten er nær 0, så eksplosiv watt.
- * 2. Startsted: kilo og 500 m starter på start/mål (første passering straks). Forfølgelse starter på
- *    forfølgelsesstreken, så første passering kommer etter resten av runden (110 m fra 90 m-streken, 10 m fra 190).
+ * 1. Start fra lav fart: stående eller nesten stående (under 15 km/t), så eksplosiv watt. Sensorene viser ofte 0 eller
+ *    en fast lav fart de første metrene, så vi krever ikke 0.
+ * 2. Startsted: der distansen går opp i hele og halve runder mot mål. På 200 m: kilo på start/mål, 500 m på 100 m-merket.
+ *    Starten må ligge på en sløyfe (passering få sekunder fra watt-starten); da regnes tiden fra sløyfa, som i et løp.
+ *    Forfølgelse starter på forfølgelsesstreken, uten sløyfe, så første passering kommer etter resten av runden
+ *    (110 m fra 90 m-streken, 10 m fra 190). Brukeren kan lage egne segmenter, så heller streng enn raus.
  * 3. Distanse: draget går opp i konkurransedistansen, og det slutter der: watten faller når distansen er nådd.
  * 4. Intensitet: snittwatt over FTP (forfølgelse) eller langt over (kilo, 500 m).
  * Et intervall på 3000 m har verken stående start eller slutt nøyaktig på distansen.
@@ -21,7 +24,9 @@ export interface TT {
   dist: number;
   event: string;
   /** Hvor starten var: start/mål eller forfølgelsesstreken (m etter start/mål). */
-  startAt: 0 | 90 | 190;
+  startAt: 0 | 90 | 100 | 190;
+  /** Farten (km/t) idet watten tok av: 0 = stående. */
+  startKmh: number;
   /** Start og mål i bolkens tid, og tiden (s). */
   ts: number;
   tf: number;
@@ -71,32 +76,50 @@ export function findTT(views: BlockView[], ftp: number | null, trackLength = 200
     const kmh = (t: number) => at(sp, t) ?? 0;
     let t = Math.max(v.t0, p[0] - 120) + 3;
     while (t < v.t1 - 20) {
-      // 1. Stående: nesten stille i 3 s, så opp i fart og eksplosiv watt
-      const still = kmh(t - 3) < 4 && kmh(t - 1.5) < 4 && kmh(t) < 4;
-      if (!still) { t += 0.5; continue; }
+      // 1. Lav fart (under 15 km/t i 2 s) og ennå ikke tråkket i gang
+      const low = kmh(t - 2) < 15 && kmh(t - 1) < 15 && kmh(t) < 15 && (at(pw, t) ?? 0) < 0.6 * ftp;
+      if (!low) { t += 0.5; continue; }
+      // Watt-starten: første gang over FTP innen 6 s
       let ts = t;
-      while (ts < t + 15 && kmh(ts) < 3) ts += 0.2;
+      while (ts < t + 6 && (at(pw, ts) ?? 0) < ftp) ts += 0.2;
+      if ((at(pw, ts) ?? 0) < ftp) { t += 1; continue; }
+      const startKmh = kmh(ts - 0.5);
+      if (startKmh >= 15) { t = ts + 1; continue; }
       let peak = 0, peakT = ts, vmax = 0;
       for (let k = ts; k <= ts + 8; k += 0.25) { const w = at(pw, k) ?? 0; if (w > peak) { peak = w; peakT = k; } vmax = Math.max(vmax, kmh(k)); }
       if (peak < 1.8 * ftp || vmax < 25) { t = ts + 1; continue; }
       // Slutt: watten faller under halve FTP i 3 s (etter minst 20 s)
       let te = ts + 20;
       while (te < v.t1 && (mean(pw, te, te + 3) ?? 0) >= 0.5 * ftp) te += 0.25;
-      // Distanse fra sykkelens fart, skalert så en runde på svart er 200 m (runder i løpet)
-      const inside = p.map((x, i) => i).filter((i) => p[i] > ts && p[i] < te);
+      // 2. Startsted: en sløyfe (start/mål eller 100 m) passert fra 3 s før til 2 s etter watt-starten.
+      // Lav fart der gir under ca 12 m, og sensorene skjuler uansett de første metrene. Ikke lenger etter: en stående
+      // start på 90 m-streken når 100 m-sløyfa etter 3–4 s, og skal ikke tas for en start på 100 m.
+      const near = (x: number) => x >= ts - 3 && x <= ts + 2;
+      const finI = p.findIndex(near);
+      const midI = trackLength === 200 && v.block.mids ? v.block.mids.findIndex((m) => m != null && near(m)) : -1;
+      let startAt: 0 | 90 | 100 | 190 | null = null;
+      if (finI >= 0) { startAt = 0; ts = p[finI]; }
+      else if (midI >= 0) { startAt = 100; ts = v.block.mids![midI]!; }
+      // Til litt etter at watten slipper: man slutter ofte å tråkke rett før streken
+      const inside = p.map((x, i) => i).filter((i) => p[i] >= ts - 0.01 && p[i] < te + 3);
       if (!inside.length) { t = te; continue; }
       const laps = inside.slice(0, -1).map((i) => v.lapDist?.[i]).filter((x): x is number => !!x && x > 150);
       const scale = laps.length ? trackLength / laps.sort((a, b) => a - b)[Math.floor(laps.length / 2)] : 1;
       const dist = (a: number, b: number) => { let d = 0; for (let k = a; k < b; k += 0.1) d += (kmh(k) / 3.6) * Math.min(0.1, b - k); return d * scale; };
       const first = p[inside[0]];
-      const d1 = dist(ts, first);
-      // 2. Startsted
-      const startAt: 0 | 90 | 190 | null = d1 < 5 ? 0 : Math.abs(d1 - 10) < 8 ? 190 : Math.abs(d1 - 110) < 18 ? 90 : null;
+      if (startAt === null) {
+        // Uten sløyfe: forfølgelsesstreken, ut fra distansen til første passering
+        const dp = dist(ts, first);
+        startAt = Math.abs(dp - 10) < 8 ? 190 : Math.abs(dp - 110) < 18 ? 90 : null;
+        if (startAt === null) { t = te; continue; }
+      }
+      const d1 = startAt === 0 ? 0 : startAt === 100 ? trackLength - 100 : dist(ts, first);
       const dTot = d1 + (inside.length - 1) * trackLength + dist(p[inside[inside.length - 1]], te);
       // 3. Distanse og slutt på distansen
       let best: (typeof EVENTS)[number] | null = null, err = Infinity;
       for (const e of EVENTS) {
-        const okStart = e.from === 'line' ? startAt === 0 : startAt === 90 || startAt === 190;
+        // Fra streken: start der distansen ender på start/mål (500 m på 200 m-bane: 100 m-merket)
+        const okStart = e.from === 'line' ? startAt === (trackLength - (e.dist % trackLength)) % trackLength : startAt === 90 || startAt === 190;
         const de = Math.abs(dTot - e.dist);
         if (okStart && de < Math.max(30, 0.03 * e.dist) && de < err) { err = de; best = e; }
       }
@@ -114,8 +137,8 @@ export function findTT(views: BlockView[], ftp: number | null, trackLength = 200
       const avgW = mean(pw, ts, tf);
       // 4. Intensitet
       const intense = avgW !== null && avgW >= (best.kind === 'pursuit' ? 0.95 : 1.3) * ftp;
-      const reasons = [`stående start (toppwatt ${Math.round(peak)} W)`,
-        startAt === 0 ? 'start på start/mål' : `start på forfølgelsesstreken (første passering etter ${trackLength - startAt!} m)`,
+      const reasons = [`${startKmh < 4 ? 'stående start' : `start fra ${Math.round(startKmh)} km/t`} (toppwatt ${Math.round(peak)} W)`,
+        startAt === 0 ? 'start på start/mål' : startAt === 100 ? 'start på 100 m-merket' : `start på forfølgelsesstreken (første passering etter ${trackLength - startAt!} m)`,
         `${Math.round(dTot)} m, slutter på ${best.dist} m`];
       if (intense) reasons.push(`snitt ${Math.round(avgW!)} W (${Math.round((100 * avgW!) / ftp)} % av FTP)`);
       const confidence = Math.min(1, 0.55 + (intense ? 0.25 : 0) + (err < 15 ? 0.2 : 0.1));
@@ -126,16 +149,25 @@ export function findTT(views: BlockView[], ftp: number | null, trackLength = 200
       const seg = (label: string, a: number, b: number, fromM: number, toM: number) => splits.push({ label, fromM, toM, time: b - a, kmh: ((toM - fromM) / (b - a)) * 3.6, w: mean(pw, a, b) });
       if (d0 > 0) seg(`Start (${d0} m)`, ts, first, 0, d0);
       for (let k = 0; k < before.length - 1; k++) seg(`Runde ${k + 1}`, p[before[k]], p[before[k + 1]], d0 + k * trackLength, d0 + (k + 1) * trackLength);
-      seg(`Siste ${Math.round(rem)} m`, p[lastI], tf, coveredAtLast, best.dist);
-      // Per kilometer (interpolert i mellomtidene)
-      const tAt = (m: number) => { let acc = ts; for (const x of splits) { if (m <= x.toM) return acc + ((m - x.fromM) / (x.toM - x.fromM)) * x.time; acc += x.time; } return tf; };
+      if (rem > 0.5) seg(`Siste ${Math.round(rem)} m`, p[lastI], tf, coveredAtLast, best.dist);
+      // Per 100 m, bare der det ligger en sløyfe (start/mål og 100 m). Ingen utregnede mellomtider mellom sløyfene.
+      // Forfølgelse starter og slutter på streken uten sløyfe, så der vises bare rundene.
       const km: TTSplit[] = [];
-      const step = best.dist <= 1000 ? 250 : 1000;
-      for (let m = 0; m < best.dist; m += step) { const a = tAt(m), b = tAt(Math.min(best.dist, m + step)); km.push({ label: `${m}–${Math.min(best.dist, m + step)} m`, fromM: m, toM: Math.min(best.dist, m + step), time: b - a, kmh: ((Math.min(best.dist, m + step) - m) / (b - a)) * 3.6, w: mean(pw, a, b) }); }
+      if ((startAt === 0 || startAt === 100) && v.block.mids) {
+        const iFirst = inside[0];
+        const ev: { t: number; m: number }[] = [];
+        for (let i = 0; i < p.length; i++) ev.push({ t: p[i], m: d0 + (i - iFirst) * trackLength });
+        v.block.mids.forEach((x, k) => { if (x != null) ev.push({ t: x, m: d0 + (k - iFirst) * trackLength + trackLength / 2 }); });
+        const loops = ev.filter((e) => e.m >= 0 && e.m <= best!.dist && e.t >= ts - 0.01 && e.t <= tf + 0.01).sort((a, b) => a.t - b.t);
+        for (let k = 1; k < loops.length; k++) {
+          const a = loops[k - 1], b2 = loops[k];
+          km.push({ label: `${a.m}–${b2.m} m`, fromM: a.m, toM: b2.m, time: b2.t - a.t, kmh: ((b2.m - a.m) / (b2.t - a.t)) * 3.6, w: mean(pw, a.t, b2.t) });
+        }
+      }
 
       out.push({
-        id, block: v.block.index, kind: best.kind, dist: best.dist, event: best.name, startAt: startAt!, ts, tf, time: tf - ts,
-        lapFrom: Math.max(0, inside[0] - 1), lapTo: lastI, avgW, peakW: Math.round(peak), peakCad: cad ? at(cad, peakT) : null,
+        id, block: v.block.index, kind: best.kind, dist: best.dist, event: best.name, startAt: startAt!, startKmh, ts, tf, time: tf - ts,
+        lapFrom: Math.max(0, inside[0] - 1), lapTo: rem > 0.5 ? lastI : lastI - 1, avgW, peakW: Math.round(peak), peakCad: cad ? at(cad, peakT) : null,
         firstPassS: first - ts, firstPassM: d0, splits, km, confidence, reasons,
       });
       t = te + 5;
@@ -166,9 +198,9 @@ export function ttNotes(tt: TT, ftp: number | null): string[] {
     else out.push('Jevnt fordelt gjennom løpet.');
   }
   if (tt.km.length >= 3) {
-    // Første km har startet i seg; sammenlign andre og siste
-    const a = tt.km[1], b = tt.km[tt.km.length - 1];
-    out.push(`${tt.dist <= 1000 ? 'Andre og siste del' : 'Andre og siste km'}: ${n2(a.time)} og ${n2(b.time)} s${b.time > a.time * 1.02 ? '. Fall mot slutten' : ''}.`);
+    // Første 100 m har starten i seg; sammenlign raskeste og siste
+    const fast = tt.km.slice(1).reduce((a, b) => (b.time < a.time ? b : a)), last = tt.km[tt.km.length - 1];
+    if (last !== fast) out.push(`Raskeste 100 m ${fast.label} (${n2(fast.time)} s), siste ${n2(last.time)} s${last.time > fast.time * 1.03 ? '. Fall mot slutten' : ''}.`);
   }
   if (tt.avgW !== null && ftp) out.push(`Snitt ${Math.round(tt.avgW)} W (${Math.round((100 * tt.avgW) / ftp)} % av FTP).`);
   return out;

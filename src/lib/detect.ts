@@ -98,7 +98,7 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
 
     // 1. F200 / flygende runde: klart raskere enn rundene rundt
     for (let j = 0; j < n; j++) {
-      if (b.slowLaps[j]) continue;
+      if (b.slowLaps[j] || used[j]) continue; // runder i et tempoløp er ikke F200
       const around: number[] = [];
       for (let k = Math.max(0, j - 4); k <= Math.min(n - 1, j + 4); k++) if (k !== j && !b.slowLaps[k]) around.push(kmh[k]);
       if (around.length < 2) continue;
@@ -117,8 +117,13 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
     }
 
     // 2. Harde runder, med hull på én runde fylt inn
-    const isHard = kmh.map((x, i) => !used[i] && !b.slowLaps[i] && x >= thr);
-    for (let i = 1; i < n - 1; i++) if (!isHard[i] && !used[i] && isHard[i - 1] && isHard[i + 1]) isHard[i] = true;
+    // Med watt avgjør watten: en hvilerunde holder ofte farten (40 km/t på 150 W), så farten alene slår sammen korte drag.
+    // Hard = over fartsgrensen og minst 85 % av FTP i runden. Et hull på én runde fylles bare når watten der er over
+    // 70 % av FTP (en dupp i draget, ikke en hvilerunde).
+    const lapW = v.power[0] && ftp ? b.lapTimes.map((_, i) => mean(v.power[0], b.passings[i], b.passings[i + 1])) : null;
+    const byW = !!lapW && lapW.filter((w) => w !== null).length >= n * 0.8;
+    const isHard = kmh.map((x, i) => !used[i] && !b.slowLaps[i] && x >= thr && (!byW || (lapW![i] ?? 0) >= HARD_FTP * ftp!));
+    for (let i = 1; i < n - 1; i++) if (!isHard[i] && !used[i] && isHard[i - 1] && isHard[i + 1] && (!byW || (lapW![i] ?? 0) >= 0.7 * ftp!)) isHard[i] = true;
     let i = 0;
     while (i < n) {
       if (!isHard[i]) { i++; continue; }
