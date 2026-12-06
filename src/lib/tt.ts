@@ -12,10 +12,15 @@
  * Et intervall på 3000 m har verken stående start eller slutt nøyaktig på distansen.
  */
 import type { BlockView } from './model';
-import { mean } from './stats';
+import { mean, bestRolling } from './stats';
 
 export type TTKind = '500' | 'kilo' | 'pursuit';
 export interface TTSplit { label: string; fromM: number; toM: number; time: number; kmh: number; w: number | null }
+/**
+ * Delene av løpet, hver for seg: starten (første 5 s), resten fram til første sløyfe, så hver 100 m (eller hver runde
+ * uten 100 m-sløyfe). a og b er tid i bolken. Fart bare der begge ender ligger på en sløyfe (ikke etter 5 s).
+ */
+export interface TTPart { label: string; a: number; b: number; time: number; /** Tid fra start ved slutten av delen. */ at: number; kmh: number | null; w: number | null }
 export interface TT {
   id: string;
   block: number;
@@ -27,6 +32,13 @@ export interface TT {
   startAt: 0 | 90 | 100 | 190;
   /** Farten (km/t) idet watten tok av: 0 = stående. */
   startKmh: number;
+  /** Watt i løpet: høyeste verdi, snitt første 5 og 10 s fra start, beste 5 og 10 s. */
+  w: { peak: number | null; first5: number | null; first10: number | null; best5: number | null; best10: number | null; best5At: number | null; best10At: number | null };
+  parts: TTPart[];
+  /** Starten: største kraft på pedalen (dreiemoment, Nm = watt / vinkelfart) de første 10 s, kadensen da, og snittkadens første 5 s. */
+  start: { torque: number | null; torqueRpm: number | null; torqueAt: number | null; cad5: number | null };
+  /** Brukeren har sagt at dette ikke var et tempoløp (kan angres). */
+  rejected?: boolean;
   /** Start og mål i bolkens tid, og tiden (s). */
   ts: number;
   tf: number;
@@ -124,7 +136,7 @@ export function findTT(views: BlockView[], ftp: number | null, trackLength = 200
         if (okStart && de < Math.max(30, 0.03 * e.dist) && de < err) { err = de; best = e; }
       }
       const id = `tt-${v.block.index}-${inside[0]}`;
-      if (!best || reject.has(id)) { t = te; continue; }
+      if (!best) { t = te; continue; }
       // Distansene regnes fra strekene, ikke fra sykkelens fart: første del er resten av runden fra startstreken
       const d0 = startAt === 0 ? 0 : trackLength - startAt!;
       // Målgang: fra siste passering før mål, resten av distansen med farten i siste runde
@@ -168,11 +180,47 @@ export function findTT(views: BlockView[], ftp: number | null, trackLength = 200
       out.push({
         id, block: v.block.index, kind: best.kind, dist: best.dist, event: best.name, startAt: startAt!, startKmh, ts, tf, time: tf - ts,
         lapFrom: Math.max(0, inside[0] - 1), lapTo: rem > 0.5 ? lastI : lastI - 1, avgW, peakW: Math.round(peak), peakCad: cad ? at(cad, peakT) : null,
-        firstPassS: first - ts, firstPassM: d0, splits, km, confidence, reasons,
+        firstPassS: first - ts, firstPassM: d0, splits, km, confidence, reasons, w: wStats(pw, ts, tf), start: startForce(pw, cad ?? null, ts), parts: partsOf(km.length ? km : splits, ts, pw), rejected: reject.has(id) || undefined,
       });
       t = te + 5;
     }
   }
+  return out;
+}
+
+function wStats(pw: BlockView['power'][number], a: number, b: number): TT['w'] {
+  let peak: number | null = null;
+  for (let k = a; k <= b; k += 0.25) { const w = at(pw, k); if (w !== null && (peak === null || w > peak)) peak = w; }
+  const r = (x: number | null | undefined) => (x == null ? null : Math.round(x));
+  const b5 = bestRolling(pw, 5, a, b), b10 = bestRolling(pw, 10, a, b);
+  return { peak: r(peak), first5: r(mean(pw, a, a + 5)), first10: r(mean(pw, a, a + 10)), best5: r(b5?.v), best10: r(b10?.v), best5At: b5 ? b5.t - 2.5 : null, best10At: b10 ? b10.t - 5 : null };
+}
+
+/** Dreiemoment fra watt og kadens (under 20 rpm er kadensen for usikker). */
+function startForce(pw: BlockView['power'][number], cad: BlockView['cadence'][number] | null, ts: number): TT['start'] {
+  let best: { n: number; rpm: number; t: number } | null = null;
+  if (cad) for (let k = ts; k <= ts + 10; k += 0.25) {
+    const w = at(pw, k), c = at(cad, k);
+    if (w == null || c == null || c < 20) continue;
+    const n = w / ((2 * Math.PI * c) / 60);
+    if (!best || n > best.n) best = { n, rpm: c, t: k - ts };
+  }
+  const c5 = cad ? mean(cad, ts, ts + 5) : null;
+  return { torque: best ? Math.round(best.n) : null, torqueRpm: best ? Math.round(best.rpm) : null, torqueAt: best ? best.t : null, cad5: c5 === null ? null : Math.round(c5) };
+}
+
+/** Delene: start (5 s), resten av første del, så radene (100 m eller runder) etter hverandre fra start. */
+function partsOf(rows: TTSplit[], ts: number, pw: BlockView['power'][number]): TTPart[] {
+  const out: TTPart[] = [];
+  let t = ts;
+  rows.forEach((x, k) => {
+    const a = t, b = t + x.time;
+    if (k === 0 && x.time > 6) {
+      out.push({ label: 'Første 5 s', a, b: a + 5, time: 5, at: 5, kmh: null, w: mean(pw, a, a + 5) });
+      out.push({ label: `5 s – ${x.toM} m`, a: a + 5, b, time: x.time - 5, at: b - ts, kmh: null, w: mean(pw, a + 5, b) });
+    } else out.push({ label: x.label.startsWith('Runde') ? x.label : `${x.fromM} m – ${x.toM} m`, a, b, time: x.time, at: b - ts, kmh: x.kmh, w: x.w });
+    t = b;
+  });
   return out;
 }
 

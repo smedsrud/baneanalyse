@@ -1,5 +1,6 @@
 <script lang="ts" module>
-  export type DayKind = 'f200' | 'interval' | 'tt' | 'sprint' | 'own' | 'other';
+  /** part: deler av ett drag (for eksempel 100 m i et tempoløp), nøytrale og uten forklaring. */
+  export type DayKind = 'f200' | 'interval' | 'tt' | 'sprint' | 'own' | 'other' | 'part';
   export interface DayBlock {
     /** Klokketid for bolkens første passering (epoch ms). */
     startMs: number;
@@ -18,9 +19,9 @@
     key: string;
     label: string;
     /** Venstre akse (watt) eller høyre akse (fart). */
-    /** Venstre akse (watt), høyre (fart), pulsaksen ytterst til høyre, eller W′bal (kJ) ytterst til venstre. */
+    /** Venstre akse (watt), høyre (fart), pulsaksen ytterst til høyre, eller W′bal (kJ) ytterst til venstre. Kraft (Nm) bruker samme akse som W′bal. */
     axis: 'left' | 'right' | 'hr' | 'kj';
-    unit: 'W' | 'km/t' | 'bpm' | 'kJ';
+    unit: 'W' | 'km/t' | 'bpm' | 'kJ' | 'Nm';
     /** Av når grafen åpnes (slås på under grafen). */
     startOff?: boolean;
     color: string;
@@ -39,6 +40,8 @@
     noteRight?: boolean;
   }
   /** Drag som henger sammen (en serie intervaller): fra første til siste, over rundene. */
+  /** Markerte felt over hele grafen (for eksempel beste 5 og 10 s), med etikett øverst. */
+  export interface DayMark { block: number; t0: number; t1: number; label: string; /** Farge og styrke på feltet (0–1). */ color?: string; strength?: number }
   export interface DayGroup { id: string; label: string; b0: number; t0: number; b1: number; t1: number; go: () => void; kind?: 'interval' | 'f200' }
 </script>
 
@@ -51,7 +54,7 @@
    * hverandre og pausene mellom dem klemt sammen. Linjene slås av og på under grafen. Under grafen en stripe med
    * dragene analysen fant, som i energikartet på F200. Trykk på et drag for å åpne det.
    */
-  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track }: {
+  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track, marks = [], lapLabel }: {
     blocks: DayBlock[]; lines: DayLine[]; segs: DaySeg[];
     /** Lagre utsnittet som segment (vises når du har zoomet inn). */
     onsegment?: (sel: DaySel) => void;
@@ -75,6 +78,10 @@
     /** Meter etter start/mål i runden ved en tid i en bolk (null utenfor rundene), og banen: til stedene i banen når du ser på en runde eller to. */
     posAt?: (bi: number, t: number) => number | null;
     track?: TrackConfig;
+    /** Markerte felt over hele grafen. */
+    marks?: DayMark[];
+    /** Tekst etter rundenummeret i rundeboksen (for eksempel rundetid og snittwatt), eller null. bi = bolk i grafen, k = runde i bolken. */
+    lapLabel?: (bi: number, k: number) => string | null;
   } = $props();
   const clipId = `dc${Math.random().toString(36).slice(2, 8)}`;
 
@@ -185,6 +192,12 @@
   // svelte-ignore state_referenced_locally
   let off = $state<Record<string, boolean>>(Object.fromEntries(lines.filter((l) => l.startOff).map((l) => [l.key, true])));
   const shown = $derived(lines.filter((l) => !off[l.key]));
+  /** Slå en linje av eller på. Linjer med ulik enhet på samme akse (W′bal og kraft) vises én om gangen. */
+  function toggle(l: DayLine) {
+    const next = { ...off, [l.key]: !off[l.key] };
+    if (!next[l.key]) for (const o of lines) if (o.axis === l.axis && o.unit !== l.unit) next[o.key] = true;
+    off = next;
+  }
 
   type Pt = { x: number; v: number | null };
   /**
@@ -235,8 +248,10 @@
   /** Aksene: watt fra 0, fart fra 20 km/t (eller lavere hvis du kjørte saktere), toppen rundet opp. */
   function range(side: 'left' | 'right' | 'hr' | 'kj') {
     // Skalaen regnes fra alle linjene på aksen, også de som er slått av, så den ikke hopper når du slår linjer av og på
-    const ls = lines.filter((l) => l.axis === side);
-    if (!ls.length || !shown.some((l) => l.axis === side)) return null;
+    // Ulike enheter på samme akse (W′bal og kraft): skalaen følger den som vises
+    const vis = shown.find((l) => l.axis === side);
+    const ls = lines.filter((l) => l.axis === side && (!vis || l.unit === vis.unit));
+    if (!ls.length || !vis) return null;
     let hi = -Infinity, lo = Infinity;
     for (const l of ls) for (const bl of pts[lines.indexOf(l)]) for (const p of bl) if (p.v !== null) { hi = Math.max(hi, p.v); lo = Math.min(lo, p.v); }
     // W′bal: fra 0 til toppen (batteriets størrelse), 5 kJ om gangen
@@ -253,10 +268,11 @@
       }
       return { min: 0, max: 200, unit: ls[0].unit, color: ls[0].color };
     }
-    // Runde tall på hver rutenett-linje: 50 W eller 5 km/t om gangen
-    const unitStep = side === 'left' ? 50 : 5;
+    // Runde tall på hver rutenett-linje: 50 W, 5 km/t eller 10 Nm om gangen. Kraft (Nm) fra 0.
+    const nm = ls[0].unit === 'Nm';
+    const unitStep = side === 'left' ? 50 : nm ? 10 : 5;
     if (!Number.isFinite(hi)) return { min: 0, max: unitStep * N_GRID, unit: ls[0].unit, color: ls[0].color };
-    const min = side === 'left' ? 0 : Math.max(0, Math.min(20, Math.floor(lo / 10) * 10));
+    const min = side === 'left' || nm ? 0 : Math.max(0, Math.min(20, Math.floor(lo / 10) * 10));
     const g = Math.max(unitStep, Math.ceil((hi - min) / N_GRID / unitStep) * unitStep);
     return { min, max: min + g * N_GRID, unit: ls[0].unit, color: ls[0].color };
   }
@@ -340,8 +356,8 @@
   const placedL = $derived([...placed].sort((a, b) => Number(a.kind === 'own') - Number(b.kind === 'own')).map((s) => ({ ...s, lane: 0 })));
   /** Skjulte drag, til lista under grafen (vis igjen). */
   const hiddenSegs = $derived(segs.filter((s) => hid.has(s.id)));
-  const kinds = $derived([...new Set(placed.map((s) => s.kind))]);
-  const KIND_LABEL: Record<DayKind, string> = { f200: 'F200', interval: 'Intervall / hardt drag', tt: 'Tempoløp', sprint: 'Sprint', own: 'Egne drag', other: 'Rolig bolk' };
+  const kinds = $derived([...new Set(placed.map((s) => s.kind))].filter((k) => k !== 'part'));
+  const KIND_LABEL: Record<DayKind, string> = { f200: 'F200', interval: 'Intervall / hardt drag', tt: 'Tempoløp', sprint: 'Sprint', own: 'Egne drag', other: 'Rolig bolk', part: '' };
 
   const clock = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
   const clockS = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Oslo' });
@@ -417,6 +433,14 @@
       zoom = { f0: Math.max(0, f0), f1: Math.min(1, f1) };
     } else if (zoom) zoom = null;
   }
+  /** Zoom til et tidsrom i en bolk (deler av et drag under grafen, som rundene over). */
+  function zoomTo(bi: number, t0: number, t1: number) {
+    const a = xOf(bi, t0), b = xOf(bi, t1);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+    const f0 = (unzx(a) - padL) / iw, f1 = (unzx(b) - padL) / iw;
+    zoom = { f0: Math.max(0, f0), f1: Math.min(1, f1) };
+  }
+  const openSeg = (s: DaySeg) => (s.kind === 'part' ? zoomTo(s.block, s.t0, s.t1) : s.go());
   /** Utsnittet som vises (zoomet inn): stykket av hver bolk som er synlig, og rundene. */
   const sel = $derived.by((): DaySel | null => {
     if (!zoom) return null;
@@ -437,7 +461,7 @@
       dur: parts.reduce((s, p) => s + p.t1 - p.t0, 0), lapFrom: inside[0]?.n ?? null, lapTo: inside[inside.length - 1]?.n ?? null,
     };
   });
-  const fmt = (v: number, unit: 'W' | 'km/t' | 'bpm' | 'kJ') => unit === 'kJ' ? `${v.toFixed(1).replace('.', ',')} kJ` : unit === 'W' ? `${Math.round(v)} W`
+  const fmt = (v: number, unit: DayLine['unit']) => unit === 'Nm' ? `${Math.round(v)} Nm` : unit === 'kJ' ? `${v.toFixed(1).replace('.', ',')} kJ` : unit === 'W' ? `${Math.round(v)} W`
     : unit === 'bpm' ? `${Math.round(v)} bpm${hrMax ? ` (${Math.round((100 * v) / hrMax)} %)` : ''}`
     : `${v.toFixed(1).replace('.', ',')} km/t`;
   /** Verdien til en linje der markøren står. */
@@ -479,7 +503,7 @@
       {#if axL}<text x={padL - 6} y={y0 - 14} class="unit" text-anchor="end" style:fill={axL.color}>{axL.unit}</text>{/if}
       {#if axR}<text x={padL - (axL ? 40 : 6)} y={y0 - 14} class="unit" text-anchor="end" style:fill={axR.color}>{axR.unit}</text>{/if}
       {#if axH}<text x={W - padR + 6} y={y0 - 14} class="unit" style:fill={axH.color}>{axH.unit}</text>{/if}
-      {#if axK}<text x={W - padR + (axH ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axK.color}>W′ kJ</text>{/if}
+      {#if axK}<text x={W - padR + (axH ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axK.color}>{axK.unit === 'Nm' ? 'Nm' : 'W′ kJ'}</text>{/if}
       <g clip-path="url(#{clipId})">
       {#each groupsP as g (g.id)}
         <g class="grp {g.kind ?? 'interval'}" role="button" tabindex="0" aria-label="Åpne {g.label}" onclick={g.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.go(); } }}>
@@ -497,7 +521,9 @@
       {/each}
       {#each laps as l (l.bi + ':' + l.k)}
         <rect x={l.x0 + 0.5} y={r0} width={Math.max(1, l.x1 - l.x0 - 1)} height={r1 - r0} rx="2" class="lapb" class:cur={!!hover && hover.bi === l.bi && hover.t >= l.t0 && hover.t < l.t1} class:sel={!!lapSel && laps.indexOf(l) >= lapSel[0] && laps.indexOf(l) <= lapSel[1]} />
-        {#if l.x1 - l.x0 > String(l.n).length * 7 + 6}<text x={(l.x0 + l.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn" text-anchor="middle">{l.n}</text>{/if}
+        {@const lx = lapLabel?.(l.bi, l.k)}
+        {@const lt = lx && l.x1 - l.x0 > (String(l.n).length + lx.length + 3) * 6.5 + 8 ? `${l.n} · ${lx}` : String(l.n)}
+        {#if l.x1 - l.x0 > lt.length * 7 + 6 || (lt !== String(l.n) && l.x1 - l.x0 > lt.length * 6.5 + 8)}<text x={(l.x0 + l.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn" text-anchor="middle">{lt}</text>{/if}
       {/each}
       {#if places}
         {#each places.spans as sp, i (i)}
@@ -510,6 +536,15 @@
         {/each}
       {/if}
       {#each gaps as g, i (i)}<rect x={g.x0} y={y0} width={g.x1 - g.x0} height={y1 - y0} class="gap" />{/each}
+      {#each marks as m, i (i)}
+        {@const mx0 = xOf(m.block, m.t0)}
+        {@const mx1 = xOf(m.block, m.t1)}
+        {#if Number.isFinite(mx0) && Number.isFinite(mx1)}
+          <rect x={mx0} y={y0} width={Math.max(1, mx1 - mx0)} height={y1 - y0} class="mark" style:fill={m.color} style:opacity={m.strength ?? 0.08} />
+          <line x1={mx0} x2={mx0} y1={y0} y2={y1} class="markedge" style:stroke={m.color} /><line x1={mx1} x2={mx1} y1={y0} y2={y1} class="markedge" style:stroke={m.color} />
+          <text x={mx0 + 4} y={y0 + 12 + i * 14} class="marklab">{m.label}</text>
+        {/if}
+      {/each}
       {#each placed as s (s.id)}
         <rect x={s.x0} y={y0} width={Math.max(1, s.x1 - s.x0)} height={y1 - y0} class="band {s.kind}" />
         {#if s.note && s.x1 - s.x0 > s.note.length * 6 + 8}<text x={s.noteRight ? s.x1 - 6 : (s.x0 + s.x1) / 2} y={y1 - 6} class="bnote" text-anchor={s.noteRight ? 'end' : 'middle'}>{s.note}</text>{/if}
@@ -530,7 +565,7 @@
       {/each}
 
       {#each placedL as s (s.id)}
-        <g class="seg {s.kind}" role="button" tabindex="0" aria-label="Åpne {s.label}" onclick={s.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); s.go(); } }}>
+        <g class="seg {s.kind}" role="button" tabindex="0" aria-label="{s.kind === 'part' ? 'Vis' : 'Åpne'} {s.label}" onclick={() => openSeg(s)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSeg(s); } }}>
           <rect x={s.x0} y={segY(s.lane)} width={Math.max(3, s.x1 - s.x0)} height={laneH} rx="3" />
           {#if s.x1 - s.x0 > s.label.length * 6.5 + 8}<text x={(s.x0 + s.x1) / 2} y={segY(s.lane) + laneH / 2 + 4} text-anchor="middle">{s.label}</text>{/if}
         </g>
@@ -565,7 +600,7 @@
     </svg>
     <div class="legend">
       {#each lines as l (l.key)}
-        <button type="button" class="tog" class:off={off[l.key]} aria-pressed={!off[l.key]} onclick={() => (off = { ...off, [l.key]: !off[l.key] })} title={off[l.key] ? `Vis ${l.label.toLowerCase()}` : `Skjul ${l.label.toLowerCase()}`}>
+        <button type="button" class="tog" class:off={off[l.key]} aria-pressed={!off[l.key]} onclick={() => toggle(l)} title={off[l.key] ? `Vis ${l.label.toLowerCase()}` : `Skjul ${l.label.toLowerCase()}`}>
           <i class="sw ln" class:dashed={l.dashed} style:border-color={l.color}></i>{l.label}
         </button>
       {/each}
@@ -618,12 +653,17 @@
   .line.dashed { stroke-dasharray: 5 3; }
   .brk { stroke: var(--grid-strong); stroke-width: 1; stroke-dasharray: 2 3; }
   .band { opacity: 0.12; }
+  .mark { fill: var(--text-primary); opacity: 0.08; }
+  .markedge { stroke: var(--text-secondary); stroke-width: 1; opacity: 0.8; }
+  .marklab { font-size: 11px; font-weight: 700; fill: var(--text-primary); }
   .band.f200, .seg.f200 rect, .box.f200 { fill: var(--brand-red); background: var(--brand-red); }
   .band.interval, .seg.interval rect, .box.interval { fill: var(--brand-cyan); background: var(--brand-cyan); }
   .band.sprint, .seg.sprint rect, .box.sprint { fill: var(--series-7); background: var(--series-7); }
   .band.tt, .seg.tt rect, .box.tt { fill: var(--series-3); background: var(--series-3); }
   .band.own, .seg.own rect, .box.own { fill: var(--brand-yellow); background: var(--brand-yellow); }
-  .band.other { opacity: 0; }
+  .band.other, .band.part { opacity: 0; }
+  .seg.part rect { fill: var(--grid-strong); }
+  .seg.part text { fill: var(--text-primary); font-weight: 600; }
   .seg.other rect, .box.other { fill: var(--grid-strong); background: var(--grid-strong); }
   .seg.other text { fill: var(--text-secondary); font-weight: 500; }
   .none { font-size: 11px; font-style: italic; fill: var(--text-secondary); }

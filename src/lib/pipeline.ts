@@ -11,7 +11,7 @@ import { ASKER, radius } from './track';
 import { buildBlockView, fmtTime, type BlockView } from './model';
 import { fineAlign, offsetFromLapPresses, type AlignResult } from './align';
 import { calibrateGears, withBlockCadenceSpeed } from './gear';
-import { lapLaterals, lateralToOffset, FENCE } from './line';
+import { lapLaterals, halfLaterals, lateralToOffset, FENCE } from './line';
 import { TrackGeometry, defaultParams, extraToLateral } from './track3d';
 import { detect, segmentLabel, type Segment } from './detect';
 import { f200Report, intervalReport, type Cause, type IntervalRow, type F200Report } from './analysis';
@@ -114,6 +114,7 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   const lapExtraAll = views.map((v) => (v.lapDist && refDist ? v.lapDist.map((d) => track.length * (d / refDist - 1)) : null));
   const laneRef = (() => { let blue = 0, fence = 0; for (let k = 0; k < 40; k++) { const d = (k / 40) * track.length; blue += tg3.blue(d) / 40; fence += tg3.width(d) / 40; } return { blue, fence }; })();
   const deckAll = views.map((v) => (v.lapDist && refDist ? lapLaterals(v.lapDist, refDist, track.length, toHeight).map((lat) => Math.max(0, lateralToOffset(lat, laneRef.blue, laneRef.fence))) : null));
+  const deckHalfAll = views.map((v) => (v.halfDist && refDist ? halfLaterals(v.halfDist, refDist, track.length, toHeight).map((x) => (x ? x.map((lat) => Math.max(0, lateralToOffset(lat, laneRef.blue, laneRef.fence))) as [number, number] : null)) : null));
   const heightOf = (m: number, deck: number) => tg3.point(tg3.dFromMeters(m), deck).y;
 
   // Stillinger og CdA/Crr-test (trengs for rullemotstanden i F200-analysen)
@@ -126,7 +127,7 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   const crrUse = dragHere?.crr ?? P.profDragCrr ?? CRR_DEFAULT;
 
   // F200
-  const f200Opts = (s: Segment) => ({ ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: mass, crr: crrUse, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], heightOf });
+  const f200Opts = (s: Segment) => ({ ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: mass, crr: crrUse, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], laneDeckHalf: deckHalfAll[s.block], heightOf });
   const f200s: F200Report[] = detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, f200Opts(s)));
   const causeAlt: Record<string, Cause[]> = {};
   if (ride && f200s.length) {

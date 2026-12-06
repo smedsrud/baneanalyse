@@ -29,6 +29,8 @@ export interface BlockView {
   hasRide: boolean;
   /** Integrert distanse (m) per runde fra hjulfart eller kadens, null uten data fra sykkelcomputeren. */
   lapDist: number[] | null;
+  /** Distanse i hver halvdel av runden (start/mål → 100 m, 100 m → mål), når tidtakingen har 100 m-passering (MyLaps). */
+  halfDist: ([number, number] | null)[] | null;
   /** Når rytteren begynte å rulle før første passering (s, ≤ 0), fra kadens/fart. null uten data fra sykkelcomputeren. */
   moveStart: number | null;
   /** Når rytteren sluttet å rulle etter siste passering (s), fra kadens/fart. null uten data eller uten stopp. */
@@ -126,7 +128,7 @@ export function buildBlockView(
 
   if (!ride || ss.length < 2) {
     return {
-      block, t0: 0, t1: last, hasRide: false, lapDist: null, moveStart: null, moveEnd: null,
+      block, t0: 0, t1: last, hasRide: false, lapDist: null, halfDist: null, moveStart: null, moveEnd: null,
       speed: [lapAvg], cadence: [], hr: [], power: [],
       positionAt(t) {
         const i = lapIndexAt(p, t);
@@ -149,6 +151,7 @@ export function buildBlockView(
   const dAt = (t: number) => interp(ts, D, t);
   const Dp = p.map(dAt);
   const lapDist = Dp.slice(1).map((d, i) => d - Dp[i]);
+  const halfDist = block.mids ? lapDist.map((_, i): [number, number] | null => { const m = midAt(i); if (m === null) return null; const dm = dAt(m); return [dm - Dp[i], Dp[i + 1] - dm]; }) : null;
 
   const raw = ss.map((s) => (s.speed === null ? null : s.speed * KMH));
   const norm = ss.map((s) => {
@@ -163,7 +166,7 @@ export function buildBlockView(
   const hasHr = ss.some((s) => s.hr !== null);
 
   return {
-    block, t0, t1, hasRide: true, moveStart, moveEnd, lapDist: ride.speedSource === 'none' ? null : lapDist,
+    block, t0, t1, hasRide: true, moveStart, moveEnd, lapDist: ride.speedSource === 'none' ? null : lapDist, halfDist: ride.speedSource === 'none' ? null : halfDist,
     speed: ride.speedSource === 'none'
       ? [lapAvg]
       : [

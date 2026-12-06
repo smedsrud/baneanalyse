@@ -45,19 +45,33 @@ export function lapLaterals(lapDist: number[], refDist: number, trackLength: num
   return lapDist.map((d) => Math.min(FENCE, toH(trackLength * (d / refDist - 1))));
 }
 
-/** Jevn overgang: interpoler h mellom midtpunktene av rundene. */
-export function dataLateralAt(block: Block, laterals: number[], t: number): number {
+/**
+ * Høyde per halvrunde (start/mål → 100 m og 100 m → mål), med 100 m-passeringen fra MyLaps. Hver halvdel har én sving,
+ * så ekstra meter i halvdelen × 2 tilsvarer ekstra meter for en hel runde i samme høyde.
+ */
+export function halfLaterals(halfDist: ([number, number] | null)[], refDist: number, trackLength: number, toH: (extra: number) => number): ([number, number] | null)[] {
+  const h = (d: number) => Math.min(FENCE, toH(trackLength * ((2 * d) / refDist - 1)));
+  return halfDist.map((x) => (x ? [h(x[0]), h(x[1])] : null));
+}
+
+/** Jevn overgang: interpoler h mellom midtpunktene av rundene, eller av halvrundene når de finnes. */
+export function dataLateralAt(block: Block, laterals: number[], t: number, halves: ([number, number] | null)[] | null = null): number {
   const p = block.passings;
-  const mids = laterals.map((_, i) => (p[i] + p[i + 1]) / 2);
-  if (!mids.length) return 0;
-  if (t <= mids[0]) return laterals[0];
-  for (let i = 1; i < mids.length; i++) {
-    if (t <= mids[i]) {
-      const f = (t - mids[i - 1]) / (mids[i] - mids[i - 1]);
-      return lerp(laterals[i - 1], laterals[i], ss(f));
+  const pts: { t: number; h: number }[] = [];
+  laterals.forEach((h, i) => {
+    const hv = halves?.[i], m = block.mids?.[i];
+    if (hv && m != null && m > p[i] && m < p[i + 1]) { pts.push({ t: (p[i] + m) / 2, h: hv[0] }, { t: (m + p[i + 1]) / 2, h: hv[1] }); }
+    else pts.push({ t: (p[i] + p[i + 1]) / 2, h });
+  });
+  if (!pts.length) return 0;
+  if (t <= pts[0].t) return pts[0].h;
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i].t) {
+      const f = (t - pts[i - 1].t) / (pts[i].t - pts[i - 1].t);
+      return lerp(pts[i - 1].h, pts[i].h, ss(f));
     }
   }
-  return laterals[laterals.length - 1];
+  return pts[pts.length - 1].h;
 }
 
 const ss = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };

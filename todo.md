@@ -127,9 +127,14 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 
 ## Tempoløp (bygget 2.12)
 - [x] Gjenkjenner 500 m, 1 km og forfølgelse 2/3/4 km: stående start, startsted (start/mål eller forfølgelsesstreken 90/190 m), distanse og slutt på distansen, intensitet. Kjøres før F200 og intervaller, så rundene ikke blir intervaller.
-- [x] Bekreft med bryter på kortet og på siden; «Det var ikke et tempoløp» gjør det til vanlig drag. Lagres per trening.
-- [x] Side per løp: tid, mellomtider per runde og km, start, fordeling, W′bal ved mål, CdA i jevne runder.
-- [ ] Testet bare med kunstig 3000 m (ingen ekte stående start i filene ennå). Test med ekte 500 m, kilo og forfølgelse.
+- [x] Bekreft med bryter på kortet og på siden; «Det var ikke et tempoløp» gjør det til ett hardt drag over samme tid (aldri F200, sprint eller del av intervallene). «Vis originalen» på #/funnet og på dragsiden angrer (6.12). Lagres per trening.
+- [x] Side per løp: tid, mellomtider per runde og per 100 m fra sløyfene (ikke utregnet mellom sløyfene, 6.12), start, fordeling, W′bal ved mål, CdA i jevne runder.
+- [x] Ekte 500 m 6.12: start fra 100 m-merket i ca 11 km/t, 40,23 s. Startsted følger distansen, start fra lav fart (< 15 km/t), start må ligge på en sløyfe.
+- [ ] Test med ekte kilo og forfølgelse.
+- [ ] F200 skal ikke være en reservetype: i dag er F200 «klart raskeste runde blant naboene». Gjenkjenning bygger på rundetidene (mest presise måling) med watt lagt oppå; ikke på posisjon ved vantet (ikke til å stole på ennå). Kjennetegn å kreve:
+  - Rundetider: tilløp på 1–3 runder som blir raskere, flygende runde raskest i bolken, tydelig fall i fart etter. Fordelingen 0–100/100–200 m er ikke et krav: andre halvdel kan være raskere eller lik.
+  - Watt: at det finnes en kort maksinnsats (ikke holdt over ca 40 s, skiller fra 500 m og kilo), men ikke hvor i tilløpet eller runden den ligger. Watt på feil sted er nettopp det analysen skal finne som forbedringspotensial, så det kan ikke være et krav for å kalle noe F200.
+  - Når rundetidene alene er tvetydige, avgjør watten hva som ble forsøkt (som en treg runde med stående start i et tempoløp).
 - [ ] Ideell fordeling for forfølgelse (jevn plan fra CP/W′ og CdA), og «tapt tid» per km mot den.
 - [ ] Fellesstart (keirin, matchsprint, scratch, poengløp) som senere utvidelse.
 

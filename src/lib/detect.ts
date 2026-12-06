@@ -1,4 +1,5 @@
 import type { BlockView } from './model';
+import type { Series } from './types';
 import { mean, bestRolling, median } from './stats';
 import { findTT, type TT } from './tt';
 
@@ -24,12 +25,16 @@ export interface Segment {
   flyingLap?: number;
   /** Tempoløp (500 m, kilo, forfølgelse). */
   tt?: TT;
+  /** Hardt drag laget av et avvist tempoløp (id-en til tempoløpet). */
+  fromTT?: string;
 }
 
 export interface Detection {
   segments: Segment[];
   /** Tempoløp funnet (også med i segments). */
   tts: TT[];
+  /** Tempoløp brukeren har avvist: vises som vanlig hardt drag, og kan hentes tilbake («Vis originalen»). */
+  ttsRejected: TT[];
   /** Kort sammendrag, f.eks. "2 intervaller · 1 F200". */
   summary: string;
   ftp: number | null;
@@ -62,13 +67,41 @@ function twoMeans(xs: number[]): [number, number] {
   return [lo, hi];
 }
 
-/** rejectTT: tempoløp brukeren har sagt ikke var tempoløp (id), regnes som vanlige drag. */
+/**
+ * F200-kjennetegn, fra rundetidene (den mest presise målingen), med watt oppå. F200 er ikke en reservetype for
+ * «raskeste runde»: tilløpet og fallet etter må synes. Hvor watten ligger er ikke et krav (feil plassert watt er det
+ * analysen skal finne), bare at det var en kort maksinnsats. Fordelingen 0–100/100–200 m er heller ikke et krav.
+ * Målt 29.11 og 2.12 (6 F200): runden før 1,45–1,78 × flygende tid, runden etter 1,39–1,55 ×, beste 5 s 2,9–3,4 × FTP.
+ * 500 m 6.12: runden før bare 1,09 × (jevn fart gjennom løpet).
+ */
+export function isF200(lapTimes: number[], passings: number[], j: number, pw: Series | null, ftp: number | null): boolean {
+  const lt = lapTimes[j];
+  // Tilløp: runden før er en klart roligere akselerasjonsrunde, og runden før den er roligere igjen (når de finnes i bolken).
+  // Første runde i bolken: tilløpet lå før første passering, og da avgjør watten alene.
+  if (j >= 1 && lapTimes[j - 1] < 1.25 * lt) return false;
+  if (j >= 2 && lapTimes[j - 2] <= lapTimes[j - 1]) return false;
+  // Fall etter: runden etter er klart roligere (eller bolken slutter)
+  if (j + 1 < lapTimes.length && lapTimes[j + 1] < 1.2 * lt) return false;
+  // Watt: en kort maksinnsats et sted i tilløpet eller den flygende runden
+  if (pw && ftp) {
+    const a = passings[Math.max(0, j - 1)] - 15, z = passings[j + 1];
+    let best = 0;
+    for (let t = a; t + 5 <= z; t += 0.5) best = Math.max(best, mean(pw, t, t + 5) ?? 0);
+    if (best > 0 && best < 1.8 * ftp) return false;
+  }
+  return true;
+}
+
+/**
+ * rejectTT: tempoløp brukeren har sagt ikke var tempoløp (id). De blir et hardt drag over samme tid, aldri F200 eller
+ * del av en intervallserie: F200 er ikke en reservetype, den må gjenkjennes på egne kjennetegn.
+ */
 export function detect(views: BlockView[], trackLength: number, ftpIn?: number, rejectTT: Set<string> = new Set()): Detection {
   const laps: LapInfo[] = [];
   for (const v of views) v.block.lapTimes.forEach((lt, i) => laps.push({ block: v.block.index, i, kmh: (trackLength / lt) * 3.6, stop: v.block.slowLaps[i] }));
   const moving = laps.filter((l) => !l.stop).map((l) => l.kmh);
   const segments: Segment[] = [];
-  if (moving.length < 3) return { segments, tts: [], summary: 'For få runder til å gjenkjenne noe', ftp: ftpIn ?? null, thresholdKmh: null };
+  if (moving.length < 3) return { segments, tts: [], ttsRejected: [], summary: 'For få runder til å gjenkjenne noe', ftp: ftpIn ?? null, thresholdKmh: null };
 
   const [easy, hard] = twoMeans(moving);
   const hasHard = hard / easy >= 1.15;
@@ -83,14 +116,15 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
   }
 
   // 0. Tempoløp: stående start, starter og slutter på konkurransedistansen. Rundene deres brukes ikke til noe annet.
-  const tts = findTT(views, ftp, trackLength, rejectTT);
+  const found = findTT(views, ftp, trackLength, rejectTT);
+  const tts = found.filter((x) => !x.rejected), ttsRejected = found.filter((x) => x.rejected);
   for (const tt of tts) segments.push({ id: tt.id, type: 'tt', block: tt.block, lapFrom: tt.lapFrom, lapTo: tt.lapTo, t0: tt.ts, t1: tt.tf, n: 0, tt });
 
   for (const v of views) {
     const b = v.block, n = b.lapTimes.length;
     const kmh = b.lapTimes.map((lt) => (trackLength / lt) * 3.6);
     const used = new Array(n).fill(false);
-    for (const tt of tts) if (tt.block === b.index) for (let k = tt.lapFrom; k <= tt.lapTo + 1 && k < n; k++) used[k] = true;
+    for (const tt of found) if (tt.block === b.index) for (let k = tt.lapFrom; k <= tt.lapTo + 1 && k < n; k++) used[k] = true;
     const segOf = (type: SegmentType, from: number, to: number, extra: Partial<Segment> = {}): Segment => ({
       id: `${type}-${b.index}-${from}`, type, block: b.index, lapFrom: from, lapTo: to,
       t0: b.passings[from], t1: b.passings[to + 1], n: 0, ...extra,
@@ -105,7 +139,8 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
       // Må være klart raskere enn rundene rundt, raskest i nabolaget, og raskere enn harde runder generelt
       // Raskest innen ±2 runder (to F200 kan ligge tett), uansett hvor mange runder som følger etter
       const flying = kmh[j] >= 1.25 * median(around) && kmh[j] === Math.max(...kmh.slice(Math.max(0, j - 2), j + 3)) && hasHard && kmh[j] >= 1.1 * hard;
-      if (flying) {
+      if (!flying || !isF200(b.lapTimes, b.passings, j, v.power[0] ?? null, ftp)) continue;
+      {
         // Tilløpet: opptil 3 runder før, men aldri inn i forrige F200
         let from = Math.max(0, j - 3);
         while (from < j && used[from]) from++;
@@ -152,7 +187,8 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
         if (m !== null && m > limit) {
           const lap = Math.max(0, b.passings.findIndex((p) => p > t + 2.5) - 1);
           const inF200 = segments.some((s) => s.block === b.index && (s.type === 'f200' || s.type === 'tt') && (s.type === 'tt' ? t + 5 >= s.t0 && t <= s.t1 : lap >= s.lapFrom && lap <= s.lapTo));
-          if (!inF200) segments.push({ ...segOf('sprint', lap, lap), t0: t, t1: t + 5 });
+          const inTT = found.some((x) => x.block === b.index && t + 5 >= x.ts && t <= x.tf); // også avviste: draget er ett drag
+          if (!inF200 && !inTT) segments.push({ ...segOf('sprint', lap, lap), t0: t, t1: t + 5 });
           t += 20;
         } else t += 1;
       }
@@ -163,6 +199,8 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
   const efforts = segments.filter((s) => s.type === 'interval').sort((a, b) => a.block - b.block || a.lapFrom - b.lapFrom);
   if (efforts.length === 1) efforts[0].type = 'tempo';
   efforts.forEach((s, k) => { s.n = k + 1; s.id = `${s.type}-${s.block}-${s.lapFrom}`; });
+  // Avviste tempoløp: eget hardt drag over samme tid (ikke med i intervallene)
+  for (const tt of ttsRejected) segments.push({ id: `tempo-${tt.block}-${tt.lapFrom}-tt`, type: 'tempo', block: tt.block, lapFrom: tt.lapFrom, lapTo: tt.lapTo, t0: tt.ts, t1: tt.tf, n: 0, fromTT: tt.id });
   let f = 0, sp = 0;
   for (const s of segments) { if (s.type === 'f200') s.n = ++f; if (s.type === 'sprint') s.n = ++sp; }
 
@@ -192,12 +230,12 @@ export function detect(views: BlockView[], trackLength: number, ftpIn?: number, 
   const count = (t: SegmentType) => all.filter((s) => s.type === t).length;
   if (count('tt')) parts.push(all.filter((x) => x.type === 'tt').map((x) => x.tt!.event).join(', '));
   if (count('interval')) parts.push(`${count('interval')} intervaller`);
-  if (count('tempo')) parts.push('1 hardt drag');
+  if (count('tempo')) parts.push(`${count('tempo')} ${count('tempo') > 1 ? 'harde drag' : 'hardt drag'}`);
   if (count('f200')) parts.push(`${count('f200')} F200`);
   if (count('sprint')) parts.push(`${count('sprint')} sprint${count('sprint') > 1 ? 'er' : ''}`);
   const summary = parts.length ? parts.join(' · ') : 'Rolig trening';
 
-  return { segments: all, tts, summary, ftp, thresholdKmh: hasHard ? thr : null };
+  return { segments: all, tts, ttsRejected, summary, ftp, thresholdKmh: hasHard ? thr : null };
 }
 
 export function segmentLabel(s: Segment): string {

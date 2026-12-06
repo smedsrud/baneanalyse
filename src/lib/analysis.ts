@@ -279,6 +279,8 @@ export interface F200Options {
   cadOpt?: number | null;
   /** Snitthøyde per runde i bolken, meter fra svart langs dekket (fra rundelengden). */
   laneDeck?: number[] | null;
+  /** Snitthøyde per halvrunde (start/mål → 100 m, 100 m → mål), når tidtakingen har 100 m-passering. */
+  laneDeckHalf?: ([number, number] | null)[] | null;
   /** Loddrett høyde (m) i banen ved meter etter start/mål og meter fra svart langs dekket. */
   heightOf?: ((metersAfterStart: number, deck: number) => number) | null;
 }
@@ -303,12 +305,21 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     const lane = o.laneDeck, hOf = o.heightOf;
     if (!lane || !hOf || seg.flyingLap == null) return o.profile;
     const jj = seg.flyingLap, LL = track.length;
-    const deckOfLap = (x: number) => lane[Math.max(seg.lapFrom, Math.min(jj - 1, jj - Math.ceil(x / LL)))] ?? 0;
-    // Jevn overgang (±15 m) rundt start/mål mellom rundene
+    // x = meter før start på 200-en. Runde jj − ceil(x/L), og i den halvrunden (0–100 m eller 100–200 m) når den finnes.
+    const halves = o.laneDeckHalf ?? null;
+    const deckOfLap = (x: number) => {
+      const k = Math.max(seg.lapFrom, Math.min(jj - 1, jj - Math.ceil(x / LL)));
+      const hv = halves?.[k];
+      if (!hv) return lane[k] ?? 0;
+      const m = (((-x) % LL) + LL) % LL; // meter etter start/mål i runden
+      return m < LL / 2 ? hv[0] : hv[1];
+    };
+    // Jevn overgang (±15 m) ved hvert skifte: start/mål mellom rundene, og 100 m mellom halvrundene
+    const step = halves ? LL / 2 : LL;
     const deckAt = (x: number) => {
-      const r = ((x % LL) + LL) % LL, near = Math.min(r, LL - r);
+      const r = ((x % step) + step) % step, near = Math.min(r, step - r);
       if (near >= 15) return deckOfLap(x);
-      const k = Math.round(x / LL) * LL, a = deckOfLap(k + 1), b = deckOfLap(k - 1), f = (x - (k - 15)) / 30;
+      const k = Math.round(x / step) * step, a = deckOfLap(k + 1), b = deckOfLap(k - 1), f = (x - (k - 15)) / 30;
       return b + (a - b) * Math.min(1, Math.max(0, f));
     };
     // Tabell per halve meter (modellen slår opp høyden svært mange ganger)

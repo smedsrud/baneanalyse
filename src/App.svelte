@@ -8,7 +8,7 @@
   import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
   import { calibrateGears, withBlockCadenceSpeed, gearInches } from './lib/gear';
   import { withSimulatedHr } from './lib/fake';
-  import { lapLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
+  import { lapLaterals, halfLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
   import { f200Report, intervalReport, type Cause, type IntervalRow } from './lib/analysis';
@@ -29,7 +29,7 @@
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, setMeta, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
-  import { ttNotes, type TT } from './lib/tt';
+  import { ttNotes, type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
   import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
@@ -68,7 +68,7 @@
   import { TESTS, KIND_LABEL, testDef, checkTest, type TestId, type SessionMeta } from './lib/tests';
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
-  import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup } from './lib/components/DayChart.svelte';
+  import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup, type DayMark } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
   const track = ASKER;
@@ -640,6 +640,74 @@
     ttMarks = next;
     try { localStorage.setItem(ttKey, JSON.stringify(next)); } catch { /* ingen lagring */ }
   }
+  /** Grafen på tempoløpssiden: bare løpet, med snittwatt (stiplet), beste 5 og 10 s (tykke streker) og delene under. */
+  const ttChart = $derived.by(() => {
+    const t = curTT;
+    if (!t) return null;
+    const pc = partChart([{ block: t.block, a: t.ts, b: t.tf }]);
+    const bar = (a: number, len: number, v: number) => [{ t: [a, a + len], v: [v, null] as (number | null)[] }];
+    // Tempoløp: kraft (Nm) til venstre der farten ellers står, W′bal og puls til høyre. Farten er av (slås på under grafen,
+    // og tar da plassen til kraften: én enhet per akse).
+    const lines: DayLine[] = pc.lines.map((l) => (l.key === 'wb' ? { ...l, startOff: false } : l.axis === 'right' ? { ...l, startOff: true } : l));
+    // Kraft på pedalen: watt / vinkelfart, snitt per omdreining (pedalene sender ett tall per omdreining). Under 20 rpm er kadensen for usikker.
+    const v = views[t.block], pwS = v?.power[0], cadS = v?.cadence[0];
+    if (pwS && cadS) {
+      const tt: number[] = [], vv: (number | null)[] = [];
+      for (let i = 0; i < pwS.t.length; i++) {
+        const x = pwS.t[i];
+        if (x < t.ts - 1 || x > t.tf + 1) continue;
+        const w = pwS.v[i], c = valueAt(cadS, x);
+        tt.push(x); vv.push(w != null && c != null && c >= 20 ? w / ((2 * Math.PI * c) / 60) : null);
+      }
+      lines.push({ key: 'nm', label: 'Kraft (Nm, snitt per omdreining)', axis: 'right', unit: 'Nm', color: 'var(--series-2)', data: [{ t: tt, v: vv }] });
+    }
+    if (t.avgW !== null) lines.push({ key: 'tavg', label: `Snitt ${Math.round(t.avgW)} W`, axis: 'left', unit: 'W', color: COLORS.power, step: true, dashed: true, data: bar(t.ts, t.time, t.avgW) });
+    const marks: DayMark[] = [];
+    if (t.w.best10 !== null && t.w.best10At !== null) marks.push({ block: 0, t0: t.w.best10At, t1: t.w.best10At + 10, label: `Beste 10 s · ${t.w.best10} W`, color: COLORS.power, strength: 0.12 });
+    if (t.w.best5 !== null && t.w.best5At !== null) marks.push({ block: 0, t0: t.w.best5At, t1: t.w.best5At + 5, label: `Beste 5 s · ${t.w.best5} W`, color: COLORS.power, strength: 0.3 });
+    const segs: DaySeg[] = t.parts.map((x, k) => ({ id: `tp${k}`, block: 0, t0: x.a, t1: x.b, label: x.label, kind: 'part', go: () => {}, note: x.w === null ? undefined : `${Math.round(x.w)} W` }));
+    return { ...pc, lines, segs, marks };
+  });
+  /** Rundeboksene på tempoløpssiden: rundetid og snittwatt for hele runder i løpet. */
+  const ttLapLabel = (_bi: number, k: number): string | null => {
+    const t = curTT, b = t ? timing?.blocks[t.block] : null;
+    if (!t || !b) return null;
+    const a = b.passings[k], z = b.passings[k + 1];
+    if (a === undefined || z === undefined || a < t.ts - 0.01 || z > t.tf + 0.01) return null;
+    const w = mean(views[t.block]?.power[0], a, z);
+    return `${nb2(z - a)} s${w !== null ? ` · ${Math.round(w)} W` : ''}`;
+  };
+  /** Utvekslingen i bolken med tempoløpet. */
+  const ttGear = $derived.by(() => (curTT ? gearOf(curTT.block) : null));
+  /** Vurdering av delene: hvor toppfarten kom, om den holdt, og hvor watten falt. Bare målte tall. */
+  const ttRead = $derived.by((): string[] => {
+    const t = curTT;
+    if (!t) return [];
+    const out: string[] = [];
+    const sp = t.parts.filter((x) => x.kmh !== null);
+    if (sp.length >= 2) {
+      const top = sp.reduce((m, x) => (x.kmh! > m.kmh! ? x : m)), last = sp[sp.length - 1];
+      out.push(top === last ? `Toppfarten kom på siste del, ${last.label} (${nb2(last.kmh!, 1)} km/t).`
+        : `Toppfart ${nb2(top.kmh!, 1)} km/t på ${top.label}. ${last.kmh! >= top.kmh! - 0.5 ? 'Holdt den til mål.' : `Siste del ${nb2(top.kmh! - last.kmh!, 1)} km/t lavere.`}`);
+    }
+    const lastW = t.parts[t.parts.length - 1]?.w;
+    if (lastW != null && t.avgW && lastW < 0.85 * t.avgW) out.push(`Watten på siste del var ${Math.round((100 * lastW) / t.avgW)} % av snittet.`);
+    const st = t.parts[0], f = t.start;
+    if (st?.label === 'Første 5 s' && t.w.peak !== null) out.push(`Starten: ${st.w === null ? '–' : Math.round(st.w)} W de første 5 s, toppwatt ${t.w.peak} W${t.peakCad ? ` ved ${Math.round(t.peakCad)} rpm` : ''}.`);
+    if (f.torque !== null && f.torqueAt !== null) out.push(`Største kraft ${f.torque} Nm (snitt over en omdreining) ved ${f.torqueRpm} rpm, ${nb2(f.torqueAt, 1)} s etter start.`);
+    // Lav kadens i starten: watt = kraft × tråkkfart, så watten er lav selv med full kraft
+    if (f.cad5 !== null && f.cad5 < 60 && st?.label === 'Første 5 s') out.push(`Første 5 s er begrenset av kadensen (snitt ${f.cad5} rpm), ikke av kraften.`);
+    // Platå: beste 5 og 10 s nesten like
+    if (t.w.best5 !== null && t.w.best10 !== null && t.w.best10At !== null && t.w.best10 >= 0.97 * t.w.best5) {
+      const cad = views[t.block]?.cadence[0];
+      const c0 = cad ? valueAt(cad, t.w.best10At) : null, c1 = cad ? valueAt(cad, t.w.best10At + 10) : null;
+      const top5 = curveTrack[5]?.w;
+      out.push(`Beste 5 s og 10 s er nesten like: et platå på ca ${t.w.best10} W${c0 !== null && c1 !== null ? ` mens kadensen gikk fra ${Math.round(c0)} til ${Math.round(c1)} rpm` : ''}.${top5 && t.w.best5 < 0.9 * top5 ? ` Din beste 5 s er ${Math.round(top5)} W.` : ''}`);
+    }
+    return out;
+  });
+  /** Angre «Det var ikke et tempoløp»: tilbake til slik analysen fant det. */
+  function unrejectTT(id: string) { markTT(id, null); nav(`#/tempo/${encodeURIComponent(id)}`); }
   /** «3:34,876» eller «1:05,123» eller «34,210» */
   const fmtTT = (x: number) => { const m = Math.floor(x / 60), r = x - 60 * m; return (m ? `${m}:${r.toFixed(3).padStart(6, '0')}` : r.toFixed(3)).replace('.', ','); };
   /** Tempoløp som rader i funnoversikten. */
@@ -732,8 +800,9 @@
   const cadNow = $derived(view?.cadence[0] ? valueAt(view.cadence[0], cursor) : null);
   const hrNow = $derived(view?.hr[0] ? valueAt(view.hr[0], cursor) : null);
   const laterals = $derived(view?.lapDist && refDist ? lapLaterals(view.lapDist, refDist, track.length, toHeight) : null);
-  /** Høyde i banen fra distanse per runde (0 uten data fra sykkelcomputeren). */
-  const lineAt = (t: number) => (laterals && block ? dataLateralAt(block, laterals, t) : 0);
+  const halfLats = $derived(view?.halfDist && refDist ? halfLaterals(view.halfDist, refDist, track.length, toHeight) : null);
+  /** Høyde i banen fra distanse per runde, eller per halvrunde med 100 m-passering (0 uten data fra sykkelcomputeren). */
+  const lineAt = (t: number) => (laterals && block ? dataLateralAt(block, laterals, t, halfLats) : 0);
   /** Høyde i banen ved tid t, også i rullestarten og etter siste passering. */
   function latAt(t: number, p = view?.positionAt(t) ?? null): number {
     // Rullestart før første passering: sikkerhetssonen, så opp på banen og til linjen ved start/mål
@@ -3042,6 +3111,7 @@
             hidden={dayHidden} onlyDrag={dayOnly} ononly={(v) => saveHidden(dayHidden, v)}
             onhide={(id, h) => saveHidden(h ? [...new Set([...dayHidden, id])] : dayHidden.filter((x) => x !== id), dayOnly)}
             ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} />
+        {#if detection?.ttsRejected.length}<p class="serie">{#each detection.ttsRejected as r (r.id)}<button class="lnk" onclick={() => unrejectTT(r.id)}>Vis originalen: {r.event}</button>{/each}</p>{/if}
         {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
 
         </div>
@@ -3298,12 +3368,14 @@
       {:else if screen.name === 'tt'}
         {#if curTT}
           {@const t = curTT}
-          {@const notes = ttNotes(t, detection?.ftp ?? null)}
           {@const wb = wbalViews[t.block] ? valueAt(wbalViews[t.block]!, t.tf) : null}
           {@const lapC = lapsCda.filter((x) => x.block === t.block && x.lap - 1 >= t.lapFrom && x.lap - 1 <= t.lapTo)}
-          <div class="insight">
+          {@const bestLap = t.splits.filter((x) => x.label.startsWith('Runde') && x.w !== null).reduce<TTSplit | null>((m, x) => (!m || x.w! > m.w! ? x : m), null)}
+          {@const wv = (x: number | null) => (x === null ? '–' : x)}
+          <div class="insight wide">
             <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : t.startAt === 100 ? '100 m-merket' : `forfølgelsesstreken (${t.startAt} m)`}</p>
             <h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>
+            {#if ttGear}<p class="ttgear"><b>{nb2(gearInches(ttGear.mpr), 1)} in</b> · {ttGear.estimated ? 'ca ' : ''}{ttGear.front}/{ttGear.rear} · {nb2(ttGear.mpr)} m per tråkk</p>{/if}
             <div class="ttconf">
               <label class="ttsw big">
                 <input type="checkbox" role="switch" checked={ttMarks[t.id] === 'yes'} onchange={(e) => markTT(t.id, (e.currentTarget as HTMLInputElement).checked ? 'yes' : null)} />
@@ -3312,23 +3384,39 @@
               <button class="linkbtn" onclick={() => { markTT(t.id, 'no'); nav('#/funnet'); }}>Det var ikke et tempoløp</button>
             </div>
             <p class="gnote">Gjenkjent fra {t.reasons.join(', ')}.</p>
-            <ul class="fcards">
-              {#each notes as n, k (k)}<li class="fcard"><div class="fco"><small class="ttnote">{n}</small></div></li>{/each}
-              {#if wb !== null && wSizeKj}<li class="fcard"><div class="fco"><small class="ttnote">W′bal ved mål: {Math.round((100 * wb) / wSizeKj)} % ({nb2(wb, 1)} kJ).{wb / wSizeKj > 0.25 ? ' Krefter igjen?' : ''}</small></div></li>{/if}
-              {#if lapC.length >= 3}
-                {@const cda = [...lapC.map((x) => x.cda)].sort((a, b) => a - b)[Math.floor(lapC.length / 2)]}
-                <li class="fcard"><div class="fco"><small class="ttnote">CdA i de jevne rundene ca {nb2(cda)}.{bestStance && cda - bestStance.cda > 0.012 ? ` I din raskeste stilling (${nb2(bestStance.cda)}) ville samme watt gitt ca ${nb2((speedAt(t.avgW ?? 0, bestStance.cda, riderKg + bikeKg, crrUse) * 3.6 - (t.dist / t.time) * 3.6), 1)} km/t mer.` : ''}</small></div></li>
-              {/if}
-            </ul>
+            <div class="kpis ttk">
+              <div><span>Snitt</span><b>{t.avgW === null ? '–' : Math.round(t.avgW)}</b><small>W</small></div>
+              <div><span>Toppwatt</span><b>{wv(t.w.peak)}</b><small>W</small></div>
+              <div><span>Første 5 s</span><b>{wv(t.w.first5)}</b><small>W</small></div>
+              <div><span>Beste 5 s</span><b>{wv(t.w.best5)}</b><small>W</small></div>
+              <div><span>Beste 10 s</span><b>{wv(t.w.best10)}</b><small>W</small></div>
+              {#if bestLap}<div><span>Beste runde</span><b>{Math.round(bestLap.w!)}</b><small>W · {bestLap.label.toLowerCase()}</small></div>{/if}
+              {#if wb !== null && wSizeKj}<div><span>W′bal ved mål</span><b>{Math.round((100 * wb) / wSizeKj)}</b><small>% · {nb2(wb, 1)} kJ</small></div>{/if}
+            </div>
+            {#if ttChart}<DayChart blocks={ttChart.blocks} lines={ttChart.lines} posAt={ttChart.posAt} {track} segs={ttChart.segs} marks={ttChart.marks} lapLabel={ttLapLabel} hrMax={hrMaxUse} wholeLabel="Vis hele løpet" />{/if}
             <div class="tablewrap ttt">
               <table>
-                <thead><tr><th>Del</th><th>Tid</th><th>km/t</th><th>Watt</th></tr></thead>
+                <thead><tr><th>Del</th><th>Tid</th><th>km/t</th><th>Watt</th><th>Av snitt</th><th>Endring</th><th>Fra start</th></tr></thead>
                 <tbody>
-                  {#each t.km as x (x.label)}<tr class="ttkm"><td>{x.label}</td><td>{nb2(x.time)}</td><td>{nb2(x.kmh, 1)}</td><td>{x.w === null ? '–' : Math.round(x.w)}</td></tr>{/each}
-                  {#each t.splits as x (x.label)}<tr><td>{x.label}</td><td>{nb2(x.time)}</td><td>{nb2(x.kmh, 1)}</td><td>{x.w === null ? '–' : Math.round(x.w)}</td></tr>{/each}
+                  {#each t.parts as x, k (k)}
+                    {@const prev = t.parts.slice(0, k).reverse().find((y) => y.kmh !== null)}
+                    <tr class="ttkm"><td>{x.label}</td><td>{nb2(x.time)}</td><td>{x.kmh === null ? '–' : nb2(x.kmh, 1)}</td>
+                      <td>{x.w === null ? '–' : Math.round(x.w)}</td><td>{x.w !== null && t.avgW ? `${Math.round((100 * x.w) / t.avgW)} %` : '–'}</td>
+                      <td>{x.kmh !== null && prev?.kmh != null ? `${Math.abs(x.kmh - prev.kmh) < 0.05 ? '±' : x.kmh > prev.kmh ? '+' : '−'}${nb2(Math.abs(x.kmh - prev.kmh), 1)}` : '–'}</td><td>{nb2(x.at)}</td></tr>
+                  {/each}
+                  {#if t.km.length}{#each t.splits.filter((x) => x.label.startsWith('Runde')) as x (x.label)}<tr><td>{x.label}</td><td>{nb2(x.time)}</td><td>{nb2(x.kmh, 1)}</td><td>{x.w === null ? '–' : Math.round(x.w)}</td><td>{x.w !== null && t.avgW ? `${Math.round((100 * x.w) / t.avgW)} %` : '–'}</td><td></td><td></td></tr>{/each}{/if}
                 </tbody>
               </table>
             </div>
+            {#if ttRead.length || lapC.length >= 3}
+              <ul class="ttan">
+                {#each ttRead as n, k (k)}<li>{n}</li>{/each}
+                {#if lapC.length >= 3}
+                  {@const cda = [...lapC.map((x) => x.cda)].sort((a, b) => a - b)[Math.floor(lapC.length / 2)]}
+                  <li>CdA i de jevne rundene ca {nb2(cda)}.{bestStance && cda - bestStance.cda > 0.012 ? ` I din raskeste stilling (${nb2(bestStance.cda)}) ville samme watt gitt ca ${nb2((speedAt(t.avgW ?? 0, bestStance.cda, riderKg + bikeKg, crrUse) * 3.6 - (t.dist / t.time) * 3.6), 1)} km/t mer.` : ''}</li>
+                {/if}
+              </ul>
+            {/if}
             <button class="btn-primary playbtn" onclick={() => { focus = null; cursor = Math.max(0, t.ts - 5); blockIdx === t.block || selectBlock(t.block); cursor = Math.max(0, t.ts - 5); nav(`#/spill/${t.block}`); }}><span aria-hidden="true">▶</span> Spill av på banen</button>
           </div>
         {:else}
@@ -3346,6 +3434,7 @@
               <h1 class="hubh">{segmentLabel(x.segment)}</h1>
               {#if !isTrackless(x.segment)}<button class="hubbtn" onclick={() => play(x.segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>{/if}
             </div>
+            {#if x.segment.fromTT}{@const orig = detection?.ttsRejected.find((y) => y.id === x.segment.fromTT)}{#if orig}<p class="serie"><button class="lnk" onclick={() => unrejectTT(orig.id)}>Vis originalen: {orig.event}</button></p>{/if}{/if}
             {#if sr}
               <p class="serie">
                 <button class="lnk" onclick={() => nav(`#/serie/${encodeURIComponent(sr.id)}`)}>{sr.label}</button>
@@ -3680,6 +3769,7 @@
   .linkbtn:hover { background: none; color: var(--text-primary); }
   /* Nøkkelfunn: konklusjon først, alle F200 i en stripe, så det vi så, nummerert */
   .insight { max-width: 680px; margin: 0 auto; }
+  .insight.wide { max-width: none; }
   .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
   .ih { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
   .ih em { font-style: italic; font-weight: 900; }
@@ -3753,7 +3843,9 @@
   .ttsw.big { flex-direction: row; gap: 10px; padding: 10px 14px; font-size: 14px; color: var(--text-primary); }
   .ttconf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; }
   .ttnote { font-size: 15px !important; color: var(--text-primary) !important; }
-  .ttt { margin-top: 14px; }
+  .ttt { margin-top: 14px; max-width: 100%; overflow-x: auto; }
+  .insight.wide { min-width: 0; }
+  @media (max-width: 560px) { .ttt table { font-size: 13px; } .ttt th, .ttt td { padding: 6px 5px; white-space: nowrap; } }
   .ttt table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   .ttt th, .ttt td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
   .ttt th:first-child, .ttt td:first-child { text-align: left; }
@@ -3909,6 +4001,10 @@
   .hubname:hover { text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 6px; }
   .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hub.own .kpis { margin-top: 14px; }
+  .kpis.ttk { margin-top: 20px; }
+  .ttgear { margin: 4px 0 14px; color: var(--text-secondary); font-size: 15px; }
+  .ttgear b { color: var(--text-primary); }
+  .ttan { margin: 14px 0 18px; padding-left: 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
   .lnk.rnd { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
   .lnk.rnd:hover { color: var(--brand-cyan); }
   .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
