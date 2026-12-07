@@ -60,13 +60,14 @@
   import { rememberName } from './lib/segnames';
   import { powerEfforts } from './lib/powerEfforts';
   import { loadWhere, saveWhere, placeName, type Where } from './lib/where';
-  import { favKey, curvesOf, favSeriesKey, type FavF200, type FavSeries } from './lib/favorites';
+  import { curvesOf, type FavF200, type FavSeries } from './lib/favorites';
   import { favStore, type Fav } from './lib/favs.svelte';
-  import FavCompare from './lib/components/FavCompare.svelte';
+  import FavLists from './lib/components/FavLists.svelte';
   import CdaChart from './lib/components/CdaChart.svelte';
   import CdaScale from './lib/components/CdaScale.svelte';
   import PickDialog from './lib/components/PickDialog.svelte';
   import ModelPage, { type ModelCard, type ModelEvent } from './lib/components/ModelPage.svelte';
+  import { modelStore, modelImpact, modelBand, MODEL_META, MODEL_KEYS, type ModelKey, type ModelNow, type Ref } from './lib/modelLog.svelte';
   import { TESTS, KIND_LABEL, testDef, checkTest, type TestId, type SessionMeta } from './lib/tests';
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
@@ -551,9 +552,6 @@
       series: { noTrack: isTrackless(f0.segment), avgW, dropW: f0.avgW && l.avgW ? ((l.avgW - f0.avgW) / f0.avgW) * 100 : null,
         rows: sr.rows.map((x) => ({ dur: x.duration, avgW: x.avgW, wIn: x.wIn, wOut: x.wOut, hrIn: x.hrStart, hrOut: x.hrEnd })) } });
   }
-  let favSerDel = $state<FavSeries | null>(null);
-  /** Favoritt som venter på bekreftet fjerning (fra tabellen). */
-  let favDel = $state<FavF200 | null>(null);
   /** Grupperaden for F200 på dagssiden: fra første til siste F200, til siden for dagens F200. */
   const f200Group = $derived.by((): DayGroup[] => {
     if (f200s.length < 2) return [];
@@ -1395,7 +1393,7 @@
       timing: { name: rec.timing.name, data: rec.timing.data },
       ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
       settings: { riderKg: weightAt(weightLog, rec.startMs, riderKgSet), bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
-      profile: (() => { const md = modelAt(rec.startMs); return { cpFit: md.cp != null ? { cp: md.cp, wPrime: md.wp ?? cpFit?.wPrime ?? 20000 } : cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: md.crr ?? profDrag?.test.crr ?? null, profBestCda: md.cda ?? cdaUse, profMaxHr: md.maxHr ?? profMaxHr?.v ?? null }; })(),
+      profile: (() => { const md = modelStore.at(rec.startMs); return { cpFit: md.cp != null ? { cp: md.cp, wPrime: md.wp ?? cpFit?.wPrime ?? 20000 } : cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: md.crr ?? profDrag?.test.crr ?? null, profBestCda: md.cda ?? cdaUse, profMaxHr: md.maxHr ?? profMaxHr?.v ?? null }; })(),
       ttMarks: $state.snapshot(choices.tt(rec.id)), segFix: $state.snapshot(choices.segFix(rec.id)), notInSeries: $state.snapshot(choices.notInSeries(rec.id)),
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
@@ -1604,53 +1602,16 @@
     const days = profIn.filter((x) => x.summary.kind === 'track' && x.summary.stances.length);
     return { n: days.filter((x) => Math.min(...x.summary.stances.map((s) => s.cda)) > best * 1.15).length, of: days.length };
   });
-  /**
-   * Modellloggen: et øyeblikksbilde av de personlige tallene i modellen, sammenlignet med forrige. Endringer lagres som
-   * hendelser med gammel og ny verdi, kilde og tidspunkt. Vekt har egen historikk (weightLog) og hentes derfra.
-   */
-  type ModelKey = 'cda' | 'crr' | 'cp' | 'wp' | 'ftp' | 'maxHr';
-  interface ModelLogEntry { ms: number; /** Når verdien gjaldt fra (datoen i dataene som ga den), ellers ms. */ at?: number; key: ModelKey; from: number | null; to: number | null; src: string; sid?: string; day?: string; user?: boolean }
-  /**
-   * Verdiene modellen regner med (lagret). Anslagene under oppdateres med hver trening, men verdien i bruk byttes først
-   * når forskjellen betyr noe (modelMatters). Små endringer i samme retning samler seg, fordi anslaget sammenlignes med
-   * verdien i bruk og ikke med forrige anslag.
-   */
-  let modelUse = $state<Partial<Record<ModelKey, number | null>>>((() => { try { return JSON.parse(localStorage.getItem('tp.modelSnap') ?? '{}'); } catch { return {}; } })());
+  /** Modellen (verdiene i bruk og loggen): se modelLog.svelte.ts. */
+  const modelUse = $derived(modelStore.use);
   /** CP og W′ i bruk. */
   const cpFit = $derived(modelUse.cp != null && cpEst ? { cp: modelUse.cp, wPrime: modelUse.wp ?? cpEst.wPrime, kind: cpEst.kind } : cpEst);
   /** Beste stilling (CdA) i bruk. */
   const cdaUse = $derived(modelUse.cda ?? stanceGs[0]?.cda ?? null);
-  /**
-   * Terskler: en endring tas i bruk når den gir minst 5 W på 50 km/t (CdA, Crr; ca 0,02 s på F200), 5 W (CP, FTP),
-   * 1 kJ (W′) eller 2 bpm (makspuls). Tall du setter selv, og bekreftede tester, tas alltid i bruk.
-   */
-  function modelMatters(k: ModelKey, a: number, b: number, user: boolean): boolean {
-    if (user) return Math.abs(a - b) > 1e-9;
-    const m = riderKgSet + bikeKg;
-    if (k === 'cda') return Math.abs(wattAt(50, a, m, crrUse) - wattAt(50, b, m, crrUse)) >= 5;
-    if (k === 'crr') return Math.abs(wattAt(50, cdaUse ?? 0.28, m, a) - wattAt(50, cdaUse ?? 0.28, m, b)) >= 5;
-    if (k === 'wp') return Math.abs(a - b) >= 1000;
-    if (k === 'maxHr') return Math.abs(a - b) >= 2;
-    return Math.abs(a - b) >= 5;
-  }
-  let modelLog = $state<ModelLogEntry[]>((() => { try { return JSON.parse(localStorage.getItem('tp.modelLog') ?? '[]'); } catch { return []; } })());
-  /**
-   * Modellen slik den var på en dato, fra loggen: siste verdi som gjaldt på datoen. Eldre enn loggen: første kjente
-   * verdi (det tidligste vi vet), ikke dagens. Treninger analyseres med modellen for sin dato, så en ny modell ikke
-   * endrer gamle treninger i det stille. Tall du setter selv (FTP, makspuls, W′ i Innstillinger) gjelder som før.
-   */
-  function modelAt(ms: number): Partial<Record<ModelKey, number | null>> {
-    const out: Partial<Record<ModelKey, number | null>> = {};
-    const when = (e: ModelLogEntry) => e.at ?? e.ms;
-    const log = [...modelLog].sort((a, b) => when(a) - when(b));
-    for (const k of ['cda', 'crr', 'cp', 'wp', 'ftp', 'maxHr'] as ModelKey[]) {
-      const es = log.filter((e) => e.key === k);
-      if (es.length) out[k] = (es.filter((e) => when(e) <= ms).at(-1) ?? es[0]).to;
-    }
-    return out;
-  }
+  /** Referansen tersklene og båndene regnes på. */
+  const modelRef = $derived<Ref>({ m: riderKgSet + bikeKg, crr: crrUse, cda: cdaUse });
   /** Modellen for treningen som er åpen (dens dato), og verdiene analysen av den bruker. */
-  const dayModel = $derived(dayStartMs ? modelAt(dayStartMs) : {});
+  const dayModel = $derived(dayStartMs ? modelStore.at(dayStartMs) : {});
   const cpDay = $derived(dayModel.cp != null ? { cp: dayModel.cp, wPrime: dayModel.wp ?? cpFit?.wPrime ?? 20000, kind: cpFit?.kind ?? ('track' as const) } : cpFit);
   const crrDay = $derived.by(() => AF?.crrUse ?? dayModel.crr ?? crrUse);
   const cdaDay = $derived(dayModel.cda ?? cdaUse);
@@ -1679,100 +1640,31 @@
       wp: { v: cpEst?.wPrime ?? null, src: 'Wattkurven', sid: undefined, day: undefined, user: false, se: cpEst?.wSe ?? null, ms: cpRenewMs },
       ftp: { v: ftpSet ?? trackFtp, src: ftpSet !== null ? 'Satt i Innstillinger' : 'Fra fila', sid: undefined, day: undefined, user: ftpSet !== null, se: null, ms: null },
       maxHr: { v: maxHrSet ?? profMaxHr?.v ?? null, src: maxHrSet ? 'Satt i Innstillinger' : 'Høyeste målt', sid: maxHrSet ? undefined : profMaxHr?.from.sid, day: maxHrSet ? undefined : profMaxHr?.from.day, user: !!maxHrSet, se: null, ms: null },
-    } satisfies Record<ModelKey, { v: number | null; src: string; sid?: string; day?: string; user: boolean; se: number | null; ms: number | null }>;
+    } satisfies Record<ModelKey, ModelNow>;
   });
   $effect(() => {
     if (!profReady || !sessionsReady) return;
     const now = modelNow;
-    const snap = { ...untrack(() => modelUse) };
-    const add: ModelLogEntry[] = [];
-    for (const k of Object.keys(now) as ModelKey[]) {
-      const a = snap[k] ?? null, b = now[k].v;
-      // Byttes når forskjellen betyr noe og (for anslag med usikkerhet) ligger utenfor båndet (±1,96 standardfeil)
-      const se = now[k].se;
-      if (b === null || (a !== null && (!untrack(() => modelMatters(k, a, b, now[k].user)) || (!now[k].user && se !== null && Math.abs(a - b) <= 1.96 * se)))) continue;
-      add.push({ ms: Date.now(), at: now[k].ms ?? undefined, key: k, from: a, to: b, src: now[k].src, sid: now[k].sid, day: now[k].day, user: now[k].user });
-      snap[k] = b;
-    }
-    if (!add.length) return;
-    // Endrer du samme tall flere ganger samme dag, gjelder bare den siste: den erstatter dagens forrige endring av
-    // tallet (og beholder verdien den startet fra)
-    const day = (ms: number) => localDate(ms);
-    const next = [...untrack(() => modelLog)];
-    for (const e of add) {
-      const i = next.findLastIndex((x) => x.key === e.key && x.user && e.user && day(x.ms) === day(e.ms));
-      if (i < 0) { next.push(e); continue; }
-      // Tilbake til der dagen startet: ingen endring å logge
-      if (next[i].from === e.to) next.splice(i, 1); else next[i] = { ...e, from: next[i].from };
-    }
-    modelLog = next;
-    modelUse = snap;
-    try { localStorage.setItem('tp.modelLog', JSON.stringify(next)); localStorage.setItem('tp.modelSnap', JSON.stringify(snap)); } catch { /* ingen lagring */ }
+    untrack(() => modelStore.update(now, modelRef));
   });
-  const MODEL_META: Record<ModelKey | 'kg', { label: string; color: string; uses: string; fmt: (v: number) => string; unit: string }> = {
-    kg: { label: 'Vekt', color: 'var(--series-3)', uses: 'CdA, Crr, fartsendring, F200-modellen og W/kg', fmt: (v) => nb2(v, 1), unit: 'kg' },
-    cda: { label: 'CdA', color: 'var(--series-1)', uses: '«Kunne spart» i intervaller og tempoløp, fartene i CdA/Crr-testen', fmt: (v) => nb2(v, 3), unit: '' },
-    crr: { label: 'Crr', color: 'var(--series-2)', uses: 'All CdA, F200-modellen og watt for en gitt fart', fmt: (v) => crrTxt(v), unit: '' },
-    cp: { label: 'CP', color: 'var(--series-7)', uses: 'W′bal, intervaller og F200 (W′ brukt)', fmt: (v) => String(Math.round(v)), unit: 'W' },
-    wp: { label: 'W′', color: 'var(--series-7)', uses: 'W′bal, intervaller og F200 (W′ brukt)', fmt: (v) => nb2(v / 1000, 1), unit: 'kJ' },
-    ftp: { label: 'FTP', color: 'var(--brand-cyan)', uses: 'Hva som regnes som drag, og hvilke runder som gir CdA', fmt: (v) => String(Math.round(v)), unit: 'W' },
-    maxHr: { label: 'Makspuls', color: 'var(--series-8)', uses: 'Pulsaksen i grafene', fmt: (v) => String(Math.round(v)), unit: 'bpm' },
-  };
-  /** Utslag av en endring på faste referanser (alt annet som nå). */
-  function modelImpact(key: ModelKey | 'kg', a: number | null, b: number): string[] {
-    if (a === null) return [];
-    const m = riderKgSet + bikeKg, crr = modelNow.crr.v ?? CRR_DEFAULT, cda = modelNow.cda.v ?? 0.28;
-    const w50 = (c: number, cr: number, mm: number) => Math.round(wattAt(50, c, mm, cr));
-    const v300 = (c: number, cr: number, mm: number) => nb2(speedAt(300, c, mm, cr) * 3.6, 1);
-    if (key === 'cda') return [`50 km/t: ${w50(a, crr, m)} → ${w50(b, crr, m)} W`, `300 W: ${v300(a, crr, m)} → ${v300(b, crr, m)} km/t`];
-    if (key === 'crr') return [`50 km/t: ${w50(cda, a, m)} → ${w50(cda, b, m)} W`, `300 W: ${v300(cda, a, m)} → ${v300(cda, b, m)} km/t`];
-    if (key === 'kg') {
-      const cp = modelNow.cp.v, ke = (kg: number) => nb2((0.5 * (kg + bikeKg) * ROT * (60 / 3.6) ** 2) / 1000, 1);
-      return [`Energi til 60 km/t: ${ke(a)} → ${ke(b)} kJ`, `50 km/t: ${nb2(wattAt(50, cda, a + bikeKg, crr), 1)} → ${nb2(wattAt(50, cda, b + bikeKg, crr), 1)} W`, ...(cp ? [`CP: ${nb2(cp / a, 2)} → ${nb2(cp / b, 2)} W/kg`] : [])];
-    }
-    const wp = modelNow.wp.v, cp = modelNow.cp.v;
-    const empty = (c: number, w: number) => Math.round(w / (0.2 * c));
-    if (key === 'cp' && wp) return [`Tom på 120 % av CP: ${empty(a, wp)} → ${empty(b, wp)} s`];
-    if (key === 'wp' && cp) return [`Tom på 120 % av CP: ${empty(cp, a)} → ${empty(cp, b)} s`];
-    return [];
-  }
+  const impactRef = $derived({ m: riderKgSet + bikeKg, bikeKg, crr: modelNow.crr.v, cda: modelNow.cda.v, cp: modelNow.cp.v, wp: modelNow.wp.v });
   const modelEvents = $derived<ModelEvent[]>([
-    ...modelLog.map((e) => {
+    ...modelStore.log.map((e) => {
       const mt = MODEL_META[e.key];
       const f = (v: number | null) => (v === null ? '–' : `${mt.fmt(v)}${mt.unit ? ` ${mt.unit}` : ''}`);
-      return { ms: e.ms, key: e.key, label: mt.label, from: e.from === null ? null : f(e.from), to: f(e.to), src: e.from === null ? `${e.src}, første verdi` : e.src, sid: e.sid, day: e.day, impact: e.to === null ? [] : modelImpact(e.key, e.from, e.to), color: mt.color, user: !!e.user };
+      return { ms: e.ms, key: e.key, label: mt.label, from: e.from === null ? null : f(e.from), to: f(e.to), src: e.from === null ? `${e.src}, første verdi` : e.src, sid: e.sid, day: e.day, impact: e.to === null ? [] : modelImpact(e.key, e.from, e.to, impactRef), color: mt.color, user: !!e.user };
     }),
-    ...weightLog.map((e, i) => ({ user: true, ms: e.ms || (modelLog[0]?.ms ?? Date.now()), key: 'kg', label: 'Vekt', from: i ? `${nb2(weightLog[i - 1].kg, 1)} kg` : null, to: `${nb2(e.kg, 1)} kg`, src: i ? 'Satt i Innstillinger, gjelder fra denne dagen' : 'Satt i Innstillinger, første verdi', impact: i ? modelImpact('kg', weightLog[i - 1].kg, e.kg) : [], color: MODEL_META.kg.color })),
+    ...weightLog.map((e, i) => ({ user: true, ms: e.ms || (modelStore.log[0]?.ms ?? Date.now()), key: 'kg', label: 'Vekt', from: i ? `${nb2(weightLog[i - 1].kg, 1)} kg` : null, to: `${nb2(e.kg, 1)} kg`, src: i ? 'Satt i Innstillinger, gjelder fra denne dagen' : 'Satt i Innstillinger, første verdi', impact: i ? modelImpact('kg', weightLog[i - 1].kg, e.kg, impactRef) : [], color: MODEL_META.kg.color })),
   ]);
   const modelCards = $derived<ModelCard[]>([
     { key: 'kg', label: 'Vekt', value: nb2(riderKgSet, 1), unit: 'kg', src: 'Innstillinger', own: true, uses: MODEL_META.kg.uses, hist: weightLog.map((e) => e.kg), color: MODEL_META.kg.color },
-    ...(['cda', 'crr', 'cp', 'wp', 'ftp', 'maxHr'] as ModelKey[]).map((k) => {
+    ...MODEL_KEYS.map((k) => {
       const mt = MODEL_META[k], n = modelNow[k], v = modelUse[k] ?? n.v;
       const own = v !== null && !(k === 'crr' && !profDragAll);
-      const band = modelBand(k, n.v, n.se, n.ms);
-      return { band: band ? `${band.text} · ${band.sure ? 'sikker' : 'trolig'}` : undefined, key: k, label: mt.label, value: v === null ? '–' : mt.fmt(v), unit: v === null ? '' : mt.unit, src: n.src, own, uses: mt.uses, hist: modelLog.filter((e) => e.key === k && e.to !== null).map((e) => e.to!), color: mt.color };
+      const band = modelBand(k, n.v, n.se, n.ms, modelRef);
+      return { band: band ? `${band.text} · ${band.sure ? 'sikker' : 'trolig'}` : undefined, key: k, label: mt.label, value: v === null ? '–' : mt.fmt(v), unit: v === null ? '' : mt.unit, src: n.src, own, uses: mt.uses, hist: modelStore.log.filter((e) => e.key === k && e.to !== null).map((e) => e.to!), color: mt.color };
     }),
   ]);
-  /** Usikkerheten i et anslag som tekst (± halve båndet) og om det er sikkert nok til å bety lite for utregningene. */
-  /**
-   * Alder i båndet: usikkerheten vokser med tiden siden forrige bekreftende måling, lineært til en antatt endring ved
-   * levetiden (CdA 0,01 på 6 mnd, CP 5 % og W′ 10 % på 8 uker). Brukes i visningen og i «sikker/trolig», ikke i byttet.
-   */
-  function agedSe(k: ModelKey, v: number, se: number, ms: number | null): number {
-    if (ms === null) return se;
-    const age = Math.max(0, (Date.now() - ms) / 864e5);
-    const drift = k === 'cda' ? (0.01 * age) / 182 : k === 'cp' ? (0.05 * v * age) / 56 : k === 'wp' ? (0.1 * v * age) / 56 : 0;
-    return Math.sqrt(se * se + (drift / 1.96) ** 2);
-  }
-  function modelBand(k: ModelKey, v: number | null, se0: number | null, ms: number | null = null): { text: string; sure: boolean } | null {
-    if (v === null || se0 === null) return null;
-    const se = agedSe(k, v, se0, ms);
-    const h = 1.96 * se, m = riderKgSet + bikeKg;
-    if (k === 'cda') return { text: `± ${nb2(h, 3)}`, sure: wattAt(50, v + h, m, crrUse) - wattAt(50, v, m, crrUse) < 5 };
-    if (k === 'cp') return { text: `± ${Math.round(h)} W`, sure: h < 5 };
-    if (k === 'wp') return { text: `± ${nb2(h / 1000, 1)} kJ`, sure: h < 1000 };
-    return null;
-  }
   /**
    * Status per test: siste gjennomføring (koblet av deg, eller funnet i dataene), og om den er innenfor levetiden.
    * Funnet: CdA/Crr-test som er bekreftet, posisjonstest (tre tydelige stillinger), CP fra wattkurven og beste 5 s.
@@ -2405,9 +2297,7 @@
     {#if groupBy === 'fav' && (favs.length || favSeries.length || favAny.length)}
       <p class="favlnk"><button class="lnk" onclick={() => nav('#/favoritter')}>Sammenlign favoritter</button></p>
       {@const favRows = feedRows.flatMap((d) => d.rows!).filter((r) => r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id))}
-      {#if favs.length}{@render favTable()}{/if}
-      {#if favSeries.length}<h2 class="favh">Intervallserier</h2>{@render favSeriesTable()}{/if}
-      {#if favAny.length}{@render favAnyList()}{/if}
+      <FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} />
       {#if favRows.length}<ul class="fcards favcards">{#each favRows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>{/if}
     {:else if groupBy === 'type' && feedRows.length > 1}
       {@const allRows = feedRows.filter((d) => !onlyTrack || !d.noTrack).flatMap((d) => d.rows!)}
@@ -2459,39 +2349,6 @@
   </div>
 {/snippet}
 
-{#snippet favAnyList()}
-  {#each [['tt', 'Tempoløp'], ['drag', 'Drag'], ['own', 'Egne drag'], ['ritt', 'Ritt']] as [k, title] (k)}
-    {@const list = favAny.filter((f) => f.kind === k).sort((a, b) => b.dayMs - a.dayMs)}
-    {#if list.length}
-      <h2 class="favh">{title}</h2>
-      <ul class="favany">
-        {#each list as f (f.sid + f.id)}<li><button class="lnk" onclick={() => inSession(f.sid, () => nav(f.href))}>{f.label}</button><span>{f.now}</span><small>{dayName(f.dayMs)}</small></li>{/each}
-      </ul>
-    {/if}
-  {/each}
-{/snippet}
-
-{#snippet favPage()}
-  <div class="hub own">
-    <div class="hubtop"><h1 class="hubh">Favoritter</h1></div>
-    {#if favSeries.length}
-      <h2 class="favh">Intervallserier</h2>
-      {@render favSeriesTable()}
-    {/if}
-    {#if favAny.length}{@render favAnyList()}{/if}
-    {#if favs.length}
-      <h2 class="favh">F200</h2>
-      <div class="kpis">
-        <div><span>F200</span><b>{favs.length}</b><small>{new Set(favs.map((f) => f.sid)).size} {new Set(favs.map((f) => f.sid)).size === 1 ? 'dag' : 'dager'}</small></div>
-        <div><span>Beste tid</span><b>{fmtLap(Math.min(...favs.map((f) => f.lapTime)))}</b><small>s</small></div>
-        {#if favs.some((f) => f.score !== null)}<div><span>Beste utførelse</span><b>{Math.max(...favs.map((f) => f.score ?? 0))}</b><small>% av ideell innsats</small></div>{/if}
-      </div>
-      <FavCompare {favs} dayLabel={dayName} />
-      {@render favTable()}
-    {/if}
-  </div>
-{/snippet}
-
 {#snippet note(id: string)}
   <label class="notes"><span>Notater</span><textarea rows="2" value={notes.get(curSid, id)} oninput={(e) => notes.set(curSid, id, (e.currentTarget as HTMLTextAreaElement).value)}></textarea></label>
 {/snippet}
@@ -2517,48 +2374,6 @@
   <div class="hub own">
     <Calendar days={onlyTrack ? calDays.filter((x) => x.kind === 'track') : calDays} onopen={(sid) => inSession(sid, () => nav('#/funnet'))} />
   </div>
-{/snippet}
-
-{#snippet favSeriesTable()}
-  <div class="tw">
-    <table>
-      <thead><tr><th>Dag</th><th>Serie</th><th>Bane</th><th>Snittwatt</th><th>Siste mot første</th><th>Watt inn → ut</th><th>Puls inn → ut</th><th></th></tr></thead>
-      <tbody>
-        {#each [...favSeries].sort((a, b) => b.dayMs - a.dayMs) as f (favSeriesKey(f))}
-          {@const wi = f.rows.map((x) => x.wIn).filter((x): x is number => x !== null)}
-          {@const wo = f.rows.map((x) => x.wOut).filter((x): x is number => x !== null)}
-          {@const hi = f.rows.map((x) => x.hrIn).filter((x): x is number => x !== null)}
-          {@const ho = f.rows.map((x) => x.hrOut).filter((x): x is number => x !== null)}
-          {@const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null)}
-          <tr onclick={() => inSession(f.sid, () => nav(`#/serie/${encodeURIComponent(f.seriesId)}`))}>
-            <td>{dayName(f.dayMs)}</td><td>{f.label}</td><td>{whereMap[f.sid]?.label ?? (f.noTrack ? NO_TRACK : 'Asker')}</td>
-            <td>{f.avgW !== null ? Math.round(f.avgW) : '–'}</td>
-            <td>{f.dropW !== null ? `${f.dropW >= 0 ? '+' : '−'}${Math.abs(f.dropW).toFixed(1)} %` : '–'}</td>
-            <td>{avg(wi) ?? '–'} → {avg(wo) ?? '–'}</td><td>{avg(hi) ?? '–'} → {avg(ho) ?? '–'}</td>
-            <td class="favc"><button class="favb on" onclick={(e) => { e.stopPropagation(); favSerDel = f; }} aria-label="Fjern som favoritt" title="Fjern som favoritt"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-{/snippet}
-
-{#snippet favTable()}
-<div class="tw">
-  <table>
-    <thead><tr><th>Dag</th><th>F200</th><th>Tid</th><th>km/t</th><th>Utførelse</th><th>Toppfart</th><th>Toppwatt</th><th>Gir</th><th></th></tr></thead>
-    <tbody>
-      {#each [...favs].sort((a, b) => a.lapTime - b.lapTime) as f (favKey(f))}
-        <tr class:cur={f.sid === curSid} onclick={() => inSession(f.sid, () => nav(`#/f200/${encodeURIComponent(f.segId)}`))}>
-          <td>{dayName(f.dayMs)}</td><td>{f.label}</td><td>{fmtLap(f.lapTime)}</td><td>{f.kmh.toFixed(1)}</td>
-          <td>{f.score ?? '–'}{f.score !== null ? ' %' : ''}</td><td>{f.topKmh?.toFixed(1) ?? '–'}</td><td>{f.peakW !== null ? Math.round(f.peakW) : '–'}</td>
-          <td>{f.teeth ?? (f.gearInches ? `${f.gearInches.toFixed(1)} in` : '–')}</td>
-          <td class="favc"><button class="favb on" onclick={(e) => { e.stopPropagation(); favDel = f; }} aria-label="Fjern som favoritt" title="Fjern som favoritt"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-</div>
 {/snippet}
 
 {#snippet fcard(r: MultiRow, sub: string)}
@@ -2956,7 +2771,10 @@
         {@render insightBody()}
 
       {:else if screen.name === 'favs'}
-        {@render favPage()}
+        <div class="hub own">
+          <div class="hubtop"><h1 class="hubh">Favoritter</h1></div>
+          <FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} page />
+        </div>
 
       {:else if screen.name === 'cal'}
         {@render calPage()}
@@ -3618,16 +3436,6 @@
   {/key}
 {/if}
 
-{#if favSerDel}
-  {@const f = favSerDel}
-  <ConfirmDialog title="Fjerne {f.label} {dayName(f.dayMs)} fra favoritter?" ok="Fjern"
-    onok={() => { favStore.remove(f.sid, f.seriesId); favSerDel = null; }} oncancel={() => (favSerDel = null)} />
-{/if}
-{#if favDel}
-  {@const f = favDel}
-  <ConfirmDialog title="Fjerne {f.label} {dayName(f.dayMs)} fra favoritter?" ok="Fjern"
-    onok={() => { favStore.remove(f.sid, f.segId); favDel = null; }} oncancel={() => (favDel = null)} />
-{/if}
 {#if kindPick}
   {@const sid = kindPick.sid}
   <PickDialog title="Type trening" options={KIND_OPTIONS.map(([value, label]) => ({ value, label }))} current={kindValue(sessions.find((x) => x.id === sid)?.meta)}
@@ -3663,7 +3471,6 @@
 
 
   /* Oversikt: knutepunkt med én flis per type drag */
-  .hub { display: flex; flex-direction: column; gap: 6px; }
   .report { max-width: 1100px; margin: 0 auto; display: grid; gap: 18px; }
   .rsec { padding: 14px 4px; border-bottom: 1px solid var(--grid); background: var(--surface-0, var(--bg, transparent)); }
   .rhead { display: grid; gap: 6px; }
@@ -3932,10 +3739,6 @@
   .notes span { font-size: 12px; color: var(--text-secondary); }
   .notes textarea { font: inherit; font-size: 14px; color: var(--text-primary); background: transparent; border: 1px solid var(--grid-strong); border-radius: 10px; padding: 8px 10px; resize: vertical; field-sizing: content; min-height: 2.6em; }
   .notes textarea:focus { outline: none; border-color: var(--text-secondary); }
-  .favany { list-style: none; margin: 0 0 14px; padding: 0; }
-  .favany li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
-  .favany span { font-variant-numeric: tabular-nums; }
-  .favany small { color: var(--text-secondary); margin-left: auto; }
   .hubbtn.fav.on svg, .favb.on svg { fill: currentColor; }
   .favc { width: 28px; padding-right: 0; }
   .favb { padding: 2px; border: 0; background: none; color: var(--text-secondary); line-height: 0; cursor: pointer; }
@@ -3952,7 +3755,6 @@
   .favcards { margin-top: 16px; }
   .favlnk { margin: 0 0 8px; }
   .favhl { color: var(--text-primary); font-weight: 800; }
-  .favh { margin: 18px 0 4px; font-size: 16px; font-weight: 800; }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
@@ -3963,16 +3765,11 @@
   .lenb button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
   .lenb button:hover { border-color: var(--text-secondary); }
   .lenb button:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
-  .lnk { all: unset; cursor: pointer; color: var(--brand-cyan); font-weight: 600; }
-  .lnk:hover { text-decoration: underline; }
-  .hubtop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
     background: transparent; color: var(--text-primary); cursor: pointer; }
   .hubbtn svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
   .hubbtn:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }
   .hubbtn:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
-  .hubh { margin: 4px 0 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
-  .hubh b { font-style: italic; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-top: 14px; }
   .tile { position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: end; gap: 2px 10px; text-align: left;
     padding: 16px 44px 16px 18px; border-radius: 16px; border: 1px solid var(--grid-strong); background: var(--surface-1);
@@ -4048,7 +3845,6 @@
   .cmp { margin-top: 12px; border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; }
   .cmp summary { cursor: pointer; font-weight: 600; font-size: 14px; }
   .cmp :global(.panel) { border: 0; padding: 8px 0 0; }
-  .tw { overflow-x: auto; margin-top: 8px; }
   .cmp tr.bestrow { background: var(--highlight); font-weight: 600; }
   .cmp td.fast { font-weight: 700; }
 
@@ -4056,11 +3852,6 @@
   .ihero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
   .ihero .time b { font-size: 44px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; }
   .playbtn { display: inline-flex; gap: 8px; align-items: center; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .kpis div { display: flex; flex-direction: column; }
-  .kpis span { font-size: 12px; color: var(--text-secondary); }
-  .kpis b { font-size: 22px; font-variant-numeric: tabular-nums; }
-  .kpis small { color: var(--text-secondary); font-size: 12px; }
 
   /* Avspilling: banen i fullskjerm, alt annet i skuffen */
   .screen.play { padding: 0; max-width: none; }

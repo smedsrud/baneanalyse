@@ -105,3 +105,18 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 @media (orientation: landscape) and (max-height: 500px) {
   :root { --bar-h: 40px; }
 }
+
+/* Felles for sidene (App og sidekomponentene): toppen av siden, nøkkeltall, lenker og tabeller som ruller */
+.hub { display: flex; flex-direction: column; gap: 6px; }
+.hubtop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hubh { margin: 4px 0 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
+.hubh b { font-style: italic; }
+.lnk { all: unset; cursor: pointer; color: var(--brand-cyan); font-weight: 600; }
+.lnk:hover { text-decoration: underline; }
+.favh { margin: 18px 0 4px; font-size: 16px; font-weight: 800; }
+.tw { overflow-x: auto; margin-top: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpis div { display: flex; flex-direction: column; }
+.kpis span { font-size: 12px; color: var(--text-secondary); }
+.kpis b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.kpis small { color: var(--text-secondary); font-size: 12px; }

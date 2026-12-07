@@ -86,6 +86,13 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [ ] Samle F200-visningen i færre faner.
 - [ ] Gjennomgå resten av den utfyllende teksten, fortsatt teknisk.
 
+## Oppdeling av App.svelte (startet 7.12, tunge steg, tas når det er kapasitet)
+Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favoritter, valg per trening), modellen i `modelLog.svelte.ts`, favorittene i `FavLists.svelte`, felles sidestiler i `app.css`. App.svelte er ca 4000 linjer.
+- [ ] Profilsiden som egen komponent (størst av de enkle: ca 120 linjer markup, mange beregninger i App som må følge med eller sendes inn).
+- [ ] Innstillinger som egen komponent.
+- [ ] Dagen, dragsidene (F200, intervall, serie, tempoløp, eget drag) og avspillingen som egne komponenter. Størst og mest risiko.
+- [ ] Etter hvert steg: sammenlign sidetekster og skjermbilder før/etter (to versjoner av appen side om side), som for modellen og favorittene.
+
 ## Intervallsett: aktiv eller passiv pause
 - [ ] Et intervallsett (serie) får metadata om pausen mellom dragene: **aktiv pause** (tråkker videre, rolig) eller **passiv pause** (står/ruller uten å tråkke). Kan gjettes fra watten i pausen (for eksempel snitt over/under ca 30 % av FTP) og rettes av deg på seriesiden.
 - [ ] Sammenlign intervallsett med aktiv og passiv pause mot hverandre (på tvers av dager): fall fra første til siste drag, watt inn/ut, puls inn (restitusjon) og jevnhet. Svarer på om aktiv eller passiv pause «lønner seg».

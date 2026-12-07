@@ -288,7 +288,7 @@
 
   section { border-top: 1px solid var(--grid); padding-top: 12px; }
   h3 { margin: 0 0 8px; font-size: 15px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin-bottom: 0; }
   .kpis div { display: flex; flex-direction: column; }
   .kpis span { font-size: 12px; color: var(--text-secondary); }
   .kpis b { font-size: 22px; font-variant-numeric: tabular-nums; }
