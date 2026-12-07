@@ -1,0 +1,81 @@
+<svg width="100%" viewBox="0 0 720 860" role="img" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+<title>Baneanalyse under panseret: fra filer til analyse, profil og modell (7.12.2026)</title>
+<desc>Filene leses og grupperes per dag og lagres i nettleseren. Hver trening analyseres: synk, fart og utveksling, posisjon og høyde i banen, gjenkjenning av drag og rapporter. Analysen bruker modellen slik den var på treningens dato. Et sammendrag lagres og brukes av feeden og profilen. Profilen gir anslag for modellen; endringer over tersklene logges med dato, og loggen gir modellen for hver dato.</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  <style>
+    .b { fill: #f4f3f0; stroke: #8a8a8a; stroke-width: 0.6; }
+    .k { fill: #fbfaf8; stroke: #b5b5b5; stroke-width: 0.6; stroke-dasharray: 4 3; }
+    .t { font-size: 13.5px; fill: #1a1a1a; text-anchor: middle; dominant-baseline: central; }
+    .s { font-size: 10.5px; fill: #6b6b6b; text-anchor: middle; dominant-baseline: central; }
+    .h { font-size: 12px; fill: #4a4a4a; font-weight: 600; }
+    .l { fill: none; stroke: #878787; stroke-width: 1; }
+    .x { fill: none; stroke: #D85A30; stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .n { font-size: 11px; fill: #D85A30; }
+  </style>
+</defs>
+
+<!-- 1 Inn -->
+<text class="h" x="16" y="22">1 · Filene inn</text>
+<g><rect class="b" x="16" y="34" width="150" height="56" rx="8"/><text class="t" x="91" y="52">Tidtaking</text><text class="s" x="91" y="68">MyLaps/Sporthive CSV</text><text class="s" x="91" y="81">VinkSite CSV/FIT</text></g>
+<g><rect class="b" x="16" y="100" width="150" height="56" rx="8"/><text class="t" x="91" y="118">Sykkelcomputer</text><text class="s" x="91" y="134">FIT: Karoo, Zwift …</text><text class="s" x="91" y="147">watt, kadens, fart, puls</text></g>
+<path class="l" d="M166 62 L196 62 L196 95"/><path class="l" d="M166 128 L196 128 L196 95"/><path class="l" d="M196 95 L212 95" marker-end="url(#arrow)"/>
+<g><rect class="b" x="214" y="66" width="150" height="58" rx="8"/><text class="t" x="289" y="84">Lesing</text><text class="s" x="289" y="100">egen tråd (worker)</text><text class="s" x="289" y="113">rundetider, 100 m, målinger</text></g>
+<path class="l" d="M364 95 L384 95" marker-end="url(#arrow)"/>
+<g><rect class="b" x="386" y="66" width="150" height="58" rx="8"/><text class="t" x="461" y="84">Gruppering</text><text class="s" x="461" y="100">bane og sykkel som</text><text class="s" x="461" y="113">overlapper i tid = én dag</text></g>
+<path class="l" d="M536 95 L556 95" marker-end="url(#arrow)"/>
+<g><rect class="b" x="558" y="66" width="146" height="58" rx="8"/><text class="t" x="631" y="84">Lagring</text><text class="s" x="631" y="100">filene i nettleseren</text><text class="s" x="631" y="113">(IndexedDB), aldri sendt</text></g>
+
+<!-- 2 Analyse -->
+<path class="l" d="M631 124 L631 150 L360 150 L360 172" marker-end="url(#arrow)"/>
+<rect class="k" x="16" y="174" width="688" height="230" rx="12"/>
+<text class="h" x="32" y="196">2 · Analysen av én trening</text>
+<text class="s" x="560" y="196">i køen ved opplasting, og på nytt når treningen åpnes</text>
+
+<g><rect class="b" x="32" y="212" width="122" height="66" rx="8"/><text class="t" x="93" y="230">Synk</text><text class="s" x="93" y="247">klokkene i takt:</text><text class="s" x="93" y="260">lap-trykk, så rundene</text></g>
+<path class="l" d="M154 245 L166 245" marker-end="url(#arrow)"/>
+<g><rect class="b" x="168" y="212" width="122" height="66" rx="8"/><text class="t" x="229" y="230">Fart og gir</text><text class="s" x="229" y="247">utveksling fra kadens</text><text class="s" x="229" y="260">og rundetider</text></g>
+<path class="l" d="M290 245 L302 245" marker-end="url(#arrow)"/>
+<g><rect class="b" x="304" y="212" width="122" height="66" rx="8"/><text class="t" x="365" y="230">Posisjon</text><text class="s" x="365" y="247">meter i runden,</text><text class="s" x="365" y="260">høyde per halvrunde</text></g>
+<path class="l" d="M426 245 L438 245" marker-end="url(#arrow)"/>
+<g><rect class="b" x="440" y="212" width="122" height="66" rx="8"/><text class="t" x="501" y="230">Gjenkjenning</text><text class="s" x="501" y="247">tempoløp, F200, drag;</text><text class="s" x="501" y="260">rundetider + watt</text></g>
+<path class="l" d="M562 245 L574 245" marker-end="url(#arrow)"/>
+<g><rect class="b" x="576" y="212" width="116" height="66" rx="8"/><text class="t" x="634" y="230">Rapporter</text><text class="s" x="634" y="247">F200 mot ideell,</text><text class="s" x="634" y="260">W′bal, CdA, intervaller</text></g>
+
+<!-- Innganger til analysen -->
+<g><rect class="b" x="32" y="300" width="210" height="88" rx="8"/><text class="t" x="137" y="318">Modellen på datoen</text><text class="s" x="137" y="336">CdA, Crr, CP, W′, makspuls slik</text><text class="s" x="137" y="349">de var den dagen (fra loggen),</text><text class="s" x="137" y="362">vekt per dato, faste konstanter</text><text class="s" x="137" y="375">(lufttetthet, drivverk)</text></g>
+<g><rect class="b" x="258" y="300" width="210" height="88" rx="8"/><text class="t" x="363" y="318">Dine valg</text><text class="s" x="363" y="336">bekreftet eller avvist tempoløp,</text><text class="s" x="363" y="349">rettet start og slutt, egne drag,</text><text class="s" x="363" y="362">type (trening, test, ritt), notater</text><text class="s" x="363" y="375">(på enheten, med i backupen)</text></g>
+<path class="l" d="M137 300 L137 290 L634 290 L634 280" marker-end="url(#arrow)"/>
+<path class="l" d="M363 300 L363 290"/>
+<path class="l" d="M501 290 L501 280" marker-end="url(#arrow)"/>
+<g><rect class="b" x="484" y="300" width="208" height="88" rx="8"/><text class="t" x="588" y="318">I minnet mens den er åpen</text><text class="s" x="588" y="336">grafer, dragsider og avspilling</text><text class="s" x="588" y="349">bruker hele analysen.</text><text class="s" x="588" y="362">Den regnes når treningen åpnes</text><text class="s" x="588" y="375">(F200-modellen tar mest tid)</text></g>
+
+<!-- 3 Sammendrag -->
+<path class="l" d="M360 404 L360 426" marker-end="url(#arrow)"/>
+<g><rect class="b" x="170" y="428" width="380" height="70" rx="8"/><text class="t" x="360" y="446">3 · Sammendrag, lagres med treningen</text><text class="s" x="360" y="464">funnene til feeden, wattkurve og Nm per varighet, stillinger (CdA),</text><text class="s" x="360" y="478">F200-tider, sprinter, makspuls, FTP fra fila, modellversjon</text></g>
+<path class="l" d="M170 463 L120 463 L120 520" marker-end="url(#arrow)"/>
+<path class="l" d="M550 463 L600 463 L600 520" marker-end="url(#arrow)"/>
+<g><rect class="b" x="30" y="522" width="180" height="58" rx="8"/><text class="t" x="120" y="540">Feed og kalender</text><text class="s" x="120" y="556">viser sammendragene,</text><text class="s" x="120" y="569">uten ny analyse</text></g>
+
+<!-- 4 Profil og modell -->
+<g><rect class="b" x="510" y="522" width="180" height="58" rx="8"/><text class="t" x="600" y="540">4 · Profilen</text><text class="s" x="600" y="556">alle sammendrag: wattkurve,</text><text class="s" x="600" y="569">stillinger, tester, makspuls</text></g>
+<path class="l" d="M600 580 L600 606" marker-end="url(#arrow)"/>
+<g><rect class="b" x="510" y="608" width="180" height="70" rx="8"/><text class="t" x="600" y="626">Anslag for modellen</text><text class="s" x="600" y="643">CP og W′ fra kurven, CdA fra</text><text class="s" x="600" y="656">stillinger (median), Crr fra</text><text class="s" x="600" y="669">test, med usikkerhetsbånd</text></g>
+<path class="l" d="M510 643 L462 643" marker-end="url(#arrow)"/>
+<g><rect class="b" x="270" y="608" width="190" height="70" rx="8"/><text class="t" x="365" y="626">Terskel</text><text class="s" x="365" y="643">byttes bare når det betyr noe</text><text class="s" x="365" y="656">(5 W på 50 km/t, 1 kJ …)</text><text class="s" x="365" y="669">og ligger utenfor båndet</text></g>
+<path class="l" d="M270 643 L222 643" marker-end="url(#arrow)"/>
+<g><rect class="b" x="30" y="608" width="190" height="70" rx="8"/><text class="t" x="125" y="626">Modellloggen</text><text class="s" x="125" y="643">hver endring med dato, fra og til,</text><text class="s" x="125" y="656">og kilde. Vises på modellsiden</text><text class="s" x="125" y="669">(versjon 1.0, 1.1 …)</text></g>
+
+<!-- Tilbake til analysen -->
+<path class="x" d="M30 643 L10 643 L10 344 L30 344" marker-end="url(#arrow)"/>
+<text class="n" x="18" y="700">loggen gir modellen for hver dato: nye endringer gjelder fra datoen de kom,</text>
+<text class="n" x="18" y="715">så gamle treninger endres ikke i det stille</text>
+
+<!-- Til slutt: backup -->
+<rect class="k" x="16" y="740" width="688" height="80" rx="12"/>
+<text class="h" x="32" y="762">Alt ligger på enheten</text>
+<text class="s" x="360" y="782" style="text-anchor:middle">Filene og sammendragene i IndexedDB · valg, notater, favoritter, vekt og modellogg i localStorage</text>
+<text class="s" x="360" y="798" style="text-anchor:middle">Backup = én JSON-fil med alt · ingen server, ingen konto · bare startpunktet for turer ute sendes til OpenStreetMap</text>
+
+<text class="s" x="704" y="844" style="text-anchor:end">Oppdatert 7.12.2026</text>
+</svg>
