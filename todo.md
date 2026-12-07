@@ -124,6 +124,11 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [ ] Temperatur i hallen (lufttetthet, i dag fast 1,2), helst lagret per trening.
 - [x] Ingen antakelse om svart strek: med klinge og omkrets satt regnes utviklingen fysisk (klinge/tannhjul × omkrets), rundene brukes bare til å finne tannhjulet. Stillinger og CdA bruker faktisk distanse per runde.
 - [ ] Mål hjulomkretsen med rulletest (se «Kadens- og omkretstest»). Leverandøren oppgir 2096 mm og egen måling er 2095 mm, så omkretsen regnes som riktig. Antall tenner og banelengde (UCI, 200 m) er sikre. Dataene fra 29.11 og 2.12 gir likevel kadensdistanse under 200 m per runde, så feilen ligger i kadensen eller tidsgrunnlaget, ikke i hjuldiameteren (se funnet om Wahoo-pedalene).
+- [ ] **Forutsetninger og feil grunnlag på profilsiden** (7.12): all analyse hviler på tall brukeren selv har satt: masse (rytter + sykkel + utstyr), hjulomkrets, Crr/dekk og trykk, gir, FTP, temperatur i hallen. Feil masse flytter CdA, ideell F200 og «tapt tid» uten at noe ser galt ut. Profilsiden skal derfor:
+  - Vise en egen blokk «Grunnlaget analysen bruker» med verdi, kilde (målt / satt av deg / antatt) og når den sist ble endret, og si rett ut at feil grunnlag gir feil analyse.
+  - Vise hvor mye resultatene endrer seg ved feil i grunnlaget (f.eks. ±1 kg, ±0,0005 Crr, ±1 % omkrets; se følsomhetstabellen under «Neste steg for lista»), så brukeren ser hva som er viktigst å få riktig.
+  - Advare når tall er utdaterte eller mistenkelige: vekt eldre enn X uker, masse som ikke stemmer med CdA-spredningen mellom økter, omkrets som avviker fra rulletest, Crr/dekk uendret mens kadensdistansen avviker.
+  - Hver analyse (F200, tempoløp, CdA) merker hvilket grunnlag den brukte, så gamle resultater kan regnes om når grunnlaget rettes.
 
 ## Tempoløp (bygget 2.12)
 - [x] Gjenkjenner 500 m, 1 km og forfølgelse 2/3/4 km: stående start, startsted (start/mål eller forfølgelsesstreken 90/190 m), distanse og slutt på distansen, intensitet. Kjøres før F200 og intervaller, så rundene ikke blir intervaller.
@@ -138,6 +143,19 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
   - Når rundetidene alene er tvetydige, avgjør watten hva som ble forsøkt (som en treg runde med stående start i et tempoløp).
 - [ ] Ideell fordeling for forfølgelse (jevn plan fra CP/W′ og CdA), og «tapt tid» per km mot den.
 - [ ] Fellesstart (keirin, matchsprint, scratch, poengløp) som senere utvidelse.
+
+## Gjenkjenning: omskriving (skissert 7.12, ikke startet)
+Bakgrunn: `detect()` er én lang funksjon i fast rekkefølge (tempoløp → F200 → harde drag → sprint → fyll) med delt `used[]`. `SegmentType` er flat, og `'f200'` er hardkodet bredt (App.svelte 175 treff, analysis.ts 33, pipeline.ts 26; `overview.ts` kjenner bare `'f200' | 'interval'`). Nye typer (3000 m, 4000 m, kilo, match sprint, derny, poengløp) vil krangle om rundene, og alt som ikke er intervall havner i F200-sporet.
+- [ ] **Steg 1: gjenkjennere + megler.** Hver type får sin egen gjenkjenner som leverer kandidater: `{type, block, lapFrom, lapTo, t0, t1, tillit 0–1, hvorfor}`. Ingen gjenkjenner endrer andres runder. Et eget meglersteg velger (eier rundene, høyest tillit vinner, ikke-overlappende) og beholder de tapende som alternativer. `findTT` og `isF200` flyttes dit nesten uendret.
+- [ ] **Steg 2: familie i stedet for typenavn.** Hvert segment får en familie: `standing` (tempoløp, stående start mot klokka), `flying` (F200 og flygende del av andre løp), `effort` (intervall, hardt drag), `race` (flere ryttere: match, derny, poengløp, scratch, keirin), `fill` (oppvarming, pause, nedkjøring). Analyse, oversikt og visning velger på familie. `f200Report` blir «flygende-analyse» som kan brukes på siste 200 m i et løp.
+- [ ] **Steg 3: valget som egen mekanisme.** `rejectTT` og `segFix` samles til «dette er egentlig en X» (lagres per trening). Når to kandidater ligger tett i tillit, eller ingen når terskelen, vises «Hva var dette?» med de to–tre beste, og analysen venter på svaret. Ikke gjett stille.
+- [ ] **Sikkerhetsnett før omskrivingen:** en test (`tests.ts`) som kjører dagens gjenkjenning mot kjente økter (29.11, 2.12, 4.12, 6.12 og andre med fasit) og lagrer typer og runder. Etter hvert steg skal resultatet være likt, eller endringen forklares.
+- [ ] **Flere ryttere på banen** (match sprint, derny, gruppetrening): data fra én transponder skiller dem ikke sikkert.
+  - Match sprint ligner F200: to rolige runder, et strategisk midtparti som varierer, og en rask spurt på slutten. F200 er mer strukturert (jevn akselerasjon), men de kan ligne hverandre nok til at appen ikke skal avgjøre alene. Bruker velger når analysen er usikker.
+  - Derny: kan skilles på CdA (lav CdA gjennom lange drag, lang jevn fart på lav watt).
+  - Generelt: svært lav CdA (utenfor det rytteren har vist alene) tyder på at flere lå på banen. Hallen er innendørs uten vind, så lavere luftmotstand kommer bare av at andre ryttere gir rygg (drafting). Bruk det som signal om at økta er gruppe/drafting og vis valget, ikke som sikker gjenkjenning. Må sjekkes mot rytterens egen CdA-profil og mot feil grunnlag (se «Forutsetninger og feil grunnlag på profilsiden» under): feil masse eller Crr gir også feil CdA.
+  - CdA og F200-modellen (ideal.ts) skal ikke brukes på segmenter merket som løp, bare på flygende-delen hvis brukeren bekrefter at den var alene.
+- [ ] Nye typer legges til som en gjenkjenner hver (3000 m og 4000 m forfølgelse følger `findTT`-logikken; kilo mangler test med ekte løp), uten å endre de eksisterende.
 
 ## Forslag til utvidelse senere
 - [ ] Sammenligne med andres filer (annen rytter): egen funksjon, ikke blandet inn i egne økter. Appen er personlig; filnavn er for svakt til å kjenne igjen rytter (VinkSite kan endre navnene). Ingen rytterprofiler før det trengs.
