@@ -53,7 +53,22 @@ export interface PipeInput {
 
 const nb2 = (x: number, d = 2) => x.toFixed(d).replace('.', ',');
 
+/**
+ * Analysen av én trening, med alle mellomresultatene: den eneste. Køen bruker sammendraget (analyseTraining),
+ * appen bruker alt (grafer, dragsider, avspilling). sync: synken appen har funnet eller du har justert (ellers finnes
+ * den her). causeAltKnown: synk-sjekken av F200 fra det lagrede sammendraget, så den ikke regnes på nytt.
+ */
+export interface FullInput extends PipeInput {
+  sync?: { align: AlignResult | null; offsetMs: number } | null;
+  causeAltKnown?: Record<string, Cause[]> | null;
+}
+export type Analysis = ReturnType<typeof analyseFull>;
+
 export function analyseTraining(inp: PipeInput): SessionSummary {
+  return analyseFull(inp).summary;
+}
+
+export function analyseFull(inp: FullInput) {
   const { sid, timing, settings: S, profile: P, ttMarks, segFix } = inp;
   const rawRide = inp.ride;
   const track = ASKER;
@@ -68,7 +83,8 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
 
   // Synk mot tidtakingen
   let align: AlignResult | null = null, offsetMs = 0;
-  if (rawRide && timing.blocks.length) {
+  if (inp.sync) { align = inp.sync.align; offsetMs = inp.sync.offsetMs; }
+  else if (rawRide && timing.blocks.length) {
     const presses = offsetFromLapPresses(timing.blocks, rawRide);
     const center = presses ?? 0;
     const a = fineAlign(timing.blocks, rawRide, center, presses !== null ? 5000 : 30000);
@@ -84,7 +100,7 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   const ftpIn = S.ftpSet ?? (noTrack ? P.cpFit?.cp ?? P.trackFtp ?? ride?.ftp : ride?.ftp ?? P.cpFit?.cp);
   const reject = new Set(Object.entries(ttMarks).filter(([, v]) => v === 'no').map(([k]) => k));
   const detection = views.length || noTrack ? detect(views, track.length, ftpIn ?? undefined, reject) : null;
-  if (!detection) return summarize('track', rawRide, timing.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? 0);
+  if (!detection) return { align, offsetMs, gears, ride, views, noTrack, detection: null, summary: summarize('track', rawRide, timing.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? 0) } as const;
 
   // W′bal
   const cp = detection.ftp ?? null;
@@ -130,7 +146,8 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   const f200Opts = (s: Segment) => ({ ftp: detection.ftp, lapExtra: lapExtraAll[s.block], wbal: wbalViews[s.block], wbalSize: wSizeKj, massKg: mass, crr: crrUse, hrSimulated: !!ride?.hrSimulated, pmax: ridePmax, profile, mmp: rideMmp, mpr: gears?.[s.block]?.mpr ?? null, cadOpt: cadFit?.cadOpt ?? null, laneDeck: deckAll[s.block], laneDeckHalf: deckHalfAll[s.block], heightOf });
   const f200s: F200Report[] = detection.segments.filter((s) => s.type === 'f200').map((s) => f200Report(views[s.block], s, track, f200Opts(s)));
   const causeAlt: Record<string, Cause[]> = {};
-  if (ride && f200s.length) {
+  if (inp.causeAltKnown && f200s.every((r) => inp.causeAltKnown![r.segment.id])) Object.assign(causeAlt, inp.causeAltKnown);
+  else if (ride && f200s.length) {
     const topCause = (r: F200Report) => [...r.phases].filter((p) => (p.lossS ?? 0) > 0.04 && p.cause).sort((a, b) => (b.lossS ?? 0) - (a.lossS ?? 0))[0]?.cause ?? null;
     for (const r of f200s) { const c = topCause(r); causeAlt[r.segment.id] = c ? [c] : []; }
     for (const d of [-500, 500]) {
@@ -331,7 +348,15 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
   // Sammendraget
   const feed = { kicker: detection.summary ?? '', ftp: detection.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };
   const startMs = timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0;
-  return summarize('track', rawRide, startMs, stancesNow,
+  const summary = summarize('track', rawRide, startMs, stancesNow,
     f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
     { crr: crrUse, massKg: mass, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, mv: MODEL_VERSION });
+  return {
+    align, offsetMs, gears, ride, views, noTrack, detection, summary,
+    cp, wMinKj, wSizeKj, balAll, wbalViews, cadFit, rideMmp, ridePmax, segsAll,
+    refDist, lapExtraAll, deckAll, deckHalfAll, steadyNow, dragNow, dragHere, crrUse,
+    f200s, causeAlt, bestF200, findings, intervals, rideOnly, tracklessEfforts, tracklessRows, allIntervalRows,
+    series, lapsCda, stancesNow, bestStance, intervalAero, hrMaxUse, hrBase,
+    ovRows, ttRows, seriesRows, f200SumRow, tracklessFeed, singleRows, sessionA,
+  };
 }
