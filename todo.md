@@ -90,6 +90,13 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [ ] Et intervallsett (serie) får metadata om pausen mellom dragene: **aktiv pause** (tråkker videre, rolig) eller **passiv pause** (står/ruller uten å tråkke). Kan gjettes fra watten i pausen (for eksempel snitt over/under ca 30 % av FTP) og rettes av deg på seriesiden.
 - [ ] Sammenlign intervallsett med aktiv og passiv pause mot hverandre (på tvers av dager): fall fra første til siste drag, watt inn/ut, puls inn (restitusjon) og jevnhet. Svarer på om aktiv eller passiv pause «lønner seg».
 
+## Feeden: likt innhold for alle dager (skrevet 7.12)
+- [ ] «Åpen trening» er den som sist ble åpnet og ligger analysert i minnet. Feeden viser den dagen live, mens de andre dagene vises fra sammendraget som ble lagret. Fire ting står bare under den åpne dagen: CdA/Crr-test funnet, stillinger (CdA) med bekreft-bryter (de andre dagene har stillinger fra sammendraget), bolker uten sensordata, og «ingen lap-trykk» (synk mot klokka). Feeden ser dermed ulik ut avhengig av hvilken dag som sist ble åpnet.
+- [ ] Forslag: lagre disse varslene i sammendraget (sensorhull, lap-trykk mangler, CdA/Crr-test funnet), så alle dager viser det samme, og «åpen» bare betyr at dagen er rask å gå inn på. Krever ny modellversjon for sammendraget (eldre dager får varslene først når de oppdateres).
+
+## Spørsmål
+- [ ] Skal rolige bolker og drag kunne spilles av på banen? I dag går «Annet» (sprinter, rolige bolker) rett til avspilling.
+
 ## Feilhåndtering (neste runde)
 - [ ] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (F200-panelet har «dette mangler» nå, intervall og resten mangler).
 - [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.

@@ -4,7 +4,7 @@
   import { fmtTime } from '../model';
   import Checks from './Checks.svelte';
 
-  let { report, onjump, cda = {}, wbal = {} }: { report: IntervalReport; onjump?: (s: Segment) => void; cda?: Record<string, number | null>; wbal?: Record<string, [number | null, number | null]> } = $props();
+  let { report, onjump, onremove, cda = {}, wbal = {} }: { report: IntervalReport; onjump?: (s: Segment) => void; onremove?: (s: Segment) => void; cda?: Record<string, number | null>; wbal?: Record<string, [number | null, number | null]> } = $props();
   const hasWbal = $derived(report.rows.some((x) => wbal[x.segment.id]?.[0] != null));
   const kj = (x: number | null | undefined) => (x == null ? '–' : x.toFixed(1).replace('.', ','));
   const hasCda = $derived(report.rows.some((x) => cda[x.segment.id] != null));
@@ -69,7 +69,7 @@
             {#if hasWbal}<td>{kj(wbal[x.segment.id]?.[0])} → {kj(wbal[x.segment.id]?.[1])}</td>{/if}
             {#if hasCda}<td>{cda[x.segment.id] != null ? cda[x.segment.id]!.toFixed(3).replace('.', ',') : '–'}</td>{/if}
             <td>{x.restBefore === null ? '–' : fmtTime(x.restBefore)}</td>
-            <td>{#if onjump && x.laps}<button onclick={() => onjump(x.segment)}>Vis</button>{/if}</td>
+            <td>{#if onjump && x.laps}<button onclick={() => onjump(x.segment)}>Vis</button>{/if}{#if onremove}<button onclick={() => onremove(x.segment)} title="Ta ut av serien">Ta ut</button>{/if}</td>
           </tr>
         {/each}
       </tbody>
@@ -99,4 +99,5 @@
   .spark rect.fast { fill: var(--brand-cyan); opacity: 1; }
   .muted { color: var(--text-secondary); font-size: 12px; margin: 6px 0; }
   button { padding: 2px 8px; }
+  button + button { margin-left: 4px; }
 </style>

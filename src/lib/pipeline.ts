@@ -49,6 +49,8 @@ export interface PipeInput {
   /** Brukerens valg for treningen: tempoløp bekreftet/avvist, og start/slutt rettet på drag. */
   ttMarks: Record<string, 'yes' | 'no'>;
   segFix: Record<string, { t0: number; t1: number }>;
+  /** Drag du har tatt ut av serien sin. */
+  notInSeries?: string[];
 }
 
 const nb2 = (x: number, d = 2) => x.toFixed(d).replace('.', ',');
@@ -70,6 +72,7 @@ export function analyseTraining(inp: PipeInput): SessionSummary {
 
 export function analyseFull(inp: FullInput) {
   const { sid, timing, settings: S, profile: P, ttMarks, segFix } = inp;
+  const inSeries = (x: { segment: { id: string } }) => !inp.notInSeries?.includes(x.segment.id);
   const rawRide = inp.ride;
   const track = ASKER;
   const tg3 = new TrackGeometry(track, defaultParams(track));
@@ -225,7 +228,7 @@ export function analyseFull(inp: FullInput) {
   const series: { id: string; label: string; rows: IntervalRow[] }[] = [];
   {
     const abs = (b: number, t: number) => dayBlockStart(b) / 1000 + t;
-    const rows = [...allIntervalRows].sort((a, b) => abs(a.segment.block, a.segment.t0) - abs(b.segment.block, b.segment.t0));
+    const rows = allIntervalRows.filter(inSeries).sort((a, b) => abs(a.segment.block, a.segment.t0) - abs(b.segment.block, b.segment.t0));
     let cur: IntervalRow[] = [];
     const flush = () => {
       if (cur.length >= 2) {
@@ -293,7 +296,7 @@ export function analyseFull(inp: FullInput) {
     id: t.id, kind: 'tt' as const, type: t.event, label: t.event, now: `${fmtTT(t.time)} s`, potential: null, gainText: null,
     finding: ttNotes(t, detection.ftp ?? null).slice(1, 3).join(' '), href: `#/tempo/${encodeURIComponent(t.id)}`, focusId: null, best: false, sid,
   }));
-  const sessionA = analyseSession(f200s, intervals);
+  const sessionA = analyseSession(f200s, intervals && { ...intervals, rows: intervals.rows.filter(inSeries) });
   const seriesRows = sessionA.series.filter((x) => x.rows.length >= 2).map((x) => {
     const ws = x.rows.map((r) => r.avgW).filter((w): w is number => w !== null);
     const t = x.trendPct;
@@ -343,7 +346,8 @@ export function analyseFull(inp: FullInput) {
     const finding = aero && bestStance ? `${r.finding} Kjørt med CdA ${nb2(aero.cda)}; i din raskeste stilling (${nb2(bestStance.cda)}) ca ${nb2(aero.savedS, 1)} s raskere på samme watt.` : r.finding;
     return { id: r.id, kind: r.kind, type: r.type, label: r.label, now: r.now, potential: r.potential, gainText: r.gainText, finding, href: r.href, focusId: r.focus?.kind === 'loss' ? r.focus.id : null, best: r.id === bestF200, sid, cause: r.cause, causeAlt: r.kind === 'f200' && (causeAlt[r.id]?.length ?? 0) > 1 ? causeAlt[r.id] : undefined, hrNote: r.kind === 'f200' ? hrWarn(f200s.find((x) => x.segment.id === r.id)?.hrStart ?? null, r.cause) : hrWarn(intervals?.rows.find((x) => x.segment.id === r.id)?.hrStart ?? null, undefined, hrBase, { pct: 80, over: 15 }) };
   };
-  const singleRows = [...ttRows, ...ovRows.filter((r) => r.kind === 'f200').map(toRow), ...f200SumRow, ...seriesRows, ...ovRows.filter((r) => r.kind === 'interval' && !seriesRows.some((x) => x.reps.includes(r.id))).map(toRow), ...tracklessFeed];
+  // Harde drag (enkeltdrag utenfor serier) står på dagen, ikke i feeden
+  const singleRows = [...ttRows, ...ovRows.filter((r) => r.kind === 'f200').map(toRow), ...f200SumRow, ...seriesRows, ...ovRows.filter((r) => r.kind === 'interval' && r.type !== 'Tempo' && !seriesRows.some((x) => x.reps.includes(r.id))).map(toRow), ...tracklessFeed];
 
   // Sammendraget
   const feed = { kicker: detection.summary ?? '', ftp: detection.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };

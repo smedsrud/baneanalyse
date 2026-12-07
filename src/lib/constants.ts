@@ -31,7 +31,9 @@ export const TAU_F_DEFAULT = 20;
  * Den globale modellen: lik for alle brukere. Ny versjon når formler, konstanter eller terskler endres, med en linje
  * om hva som er endret og hva det gjør med tallene. De personlige tallene (vekt, CdA, Crr, CP …) logges for seg.
  */
-export const MODEL_VERSION = '1.1';
+export const MODEL_VERSION = '1.2';
+/** Minst så mange jevne runder i en stilling før feeden kaller det godt grunnlag for CdA (som i posisjonstesten: 8 runder). */
+export const CDA_NOTE_MIN_LAPS = 8;
 export const MODEL_CHANGES: { v: string; date: string; title: string; text: string }[] = [
   {
     v: '1.0', date: '2026-12-06', title: 'Første versjon',
@@ -40,5 +42,9 @@ export const MODEL_CHANGES: { v: string; date: string; title: string; text: stri
   {
     v: '1.1', date: '2026-12-07', title: 'Gjenkjenning og høyde i banen',
     text: 'F200 krever tilløp og fall i rundetidene og en kort maksinnsats, ikke bare raskeste runde. 500 m gjenkjennes fra 100 m-merket og fra lav fart. Intervaller skilles med watt, så hvilerunder i høy fart ikke slår sammen drag. Høyden i banen regnes per halvrunde med 100 m-passeringen. Treninger regnes med modellen som gjaldt på sin dato.',
+  },
+  {
+    v: '1.2', date: '2026-12-07', title: 'Ryddigere feed',
+    text: 'Harde drag (enkeltdrag utenfor serier) står på dagen, ikke i feeden. Godt grunnlag for CdA i feeden krever minst 8 jevne runder i stillingen, som i posisjonstesten. Endrer du samme tall flere ganger samme dag, logges bare den siste endringen.',
   },
 ];

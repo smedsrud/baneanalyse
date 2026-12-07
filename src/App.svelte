@@ -31,7 +31,7 @@
   const NO_TRACK = 'Ingen bane';
   import { type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES } from './lib/constants';
+  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
   import { stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, SHOW_DURS, durLabel, powerCurve, torqueCurve, latestDragTest, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
@@ -290,7 +290,7 @@
       sid: curSid ?? '', timing, ride: rawRide,
       settings: { riderKg, bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
       profile: { cpFit: cpDay ? { cp: cpDay.cp, wPrime: cpDay.wPrime } : null, trackFtp, profDragCrr: dayModel.crr ?? profDrag?.test.crr ?? null, profBestCda: cdaDay, profMaxHr: dayModel.maxHr ?? profMaxHr?.v ?? null },
-      ttMarks: Object.fromEntries(JSON.parse(anaMarks)), segFix, sync: { align, offsetMs }, causeAltKnown: untrack(knownCauseAlt),
+      ttMarks: Object.fromEntries(JSON.parse(anaMarks)), segFix, notInSeries: choices.notInSeries(curSid), sync: { align, offsetMs }, causeAltKnown: untrack(knownCauseAlt),
     });
   });
   /** Analysen når den fant noe å analysere (med bane eller sykkeldata). */
@@ -567,6 +567,15 @@
   /** Puls inn → ut for et intervall, til grafen. */
   const hrInOut = (x: IntervalRow) => (x.hrStart !== null && x.hrEnd !== null ? `${Math.round(x.hrStart)} → ${Math.round(x.hrEnd)} bpm` : undefined);
   const seriesOf = (id: string) => series.find((sr) => sr.rows.some((x) => x.segment.id === id)) ?? null;
+  /** Ta et drag ut av serien (eller legg det tilbake). Serien får nytt id når første drag tas ut, så siden følger med. */
+  function setInSeries(id: string, keep: boolean) {
+    const sr = curSeries, ids = choices.notInSeries(curSid);
+    choices.setNotInSeries(curSid, keep ? ids.filter((x) => x !== id) : [...ids, id]);
+    void settle().then(() => {
+      if (sr) { const rest = sr.rows.find((x) => x.segment.id !== id); const nsr = rest ? seriesOf(rest.segment.id) : null; nav(nsr ? `#/serie/${encodeURIComponent(nsr.id)}` : '#/funnet'); }
+      void updateSummary();
+    });
+  }
   const curSeries = $derived(screen.name === 'series' ? series.find((sr) => sr.id === screen.id) ?? null : null);
   const seriesReport = $derived(!curSeries || !detection ? null
     : curSeries.rows.some((x) => isTrackless(x.segment)) ? tracklessReport(curSeries.rows)
@@ -1387,7 +1396,7 @@
       ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
       settings: { riderKg: weightAt(weightLog, rec.startMs, riderKgSet), bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
       profile: (() => { const md = modelAt(rec.startMs); return { cpFit: md.cp != null ? { cp: md.cp, wPrime: md.wp ?? cpFit?.wPrime ?? 20000 } : cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: md.crr ?? profDrag?.test.crr ?? null, profBestCda: md.cda ?? cdaUse, profMaxHr: md.maxHr ?? profMaxHr?.v ?? null }; })(),
-      ttMarks: $state.snapshot(choices.tt(rec.id)), segFix: $state.snapshot(choices.segFix(rec.id)),
+      ttMarks: $state.snapshot(choices.tt(rec.id)), segFix: $state.snapshot(choices.segFix(rec.id)), notInSeries: $state.snapshot(choices.notInSeries(rec.id)),
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
   }
@@ -1686,7 +1695,16 @@
       snap[k] = b;
     }
     if (!add.length) return;
-    const next = [...untrack(() => modelLog), ...add];
+    // Endrer du samme tall flere ganger samme dag, gjelder bare den siste: den erstatter dagens forrige endring av
+    // tallet (og beholder verdien den startet fra)
+    const day = (ms: number) => localDate(ms);
+    const next = [...untrack(() => modelLog)];
+    for (const e of add) {
+      const i = next.findLastIndex((x) => x.key === e.key && x.user && e.user && day(x.ms) === day(e.ms));
+      if (i < 0) { next.push(e); continue; }
+      // Tilbake til der dagen startet: ingen endring å logge
+      if (next[i].from === e.to) next.splice(i, 1); else next[i] = { ...e, from: next[i].from };
+    }
     modelLog = next;
     modelUse = snap;
     try { localStorage.setItem('tp.modelLog', JSON.stringify(next)); localStorage.setItem('tp.modelSnap', JSON.stringify(snap)); } catch { /* ingen lagring */ }
@@ -2227,6 +2245,15 @@
     if (!ride?.hrSimulated && (views.some((v) => has(v.hr[0])) || ro.some((r) => r.samples.some((x) => x.hr !== null && x.hr > 0)))) out.push({ key: 'hr', label: 'Puls', axis: 'hr', unit: 'bpm', color: COLORS.hr, data: [...views.map((v) => v.hr[0] ?? none), ...ro.map((r) => rideOnlySeries(r, (x) => x.hr))] });
     return out;
   });
+  /** Fargen på et eget segment, ut fra navnet du har valgt (samme farger som analysen bruker). Ellers egen farge. */
+  function ownKind(label: string): DaySeg['kind'] {
+    const l = label.toLowerCase();
+    if (/500 m|kilometer|\bkilo\b|forfølgelse|pursuit|temporitt|time trial/.test(l)) return 'tt';
+    if (/flying 200|\bf200\b/.test(l)) return 'f200';
+    if (/sprint|standing start|flying start|start/.test(l)) return 'sprint';
+    if (/intervall|interval|terskel|vo2|tempo|kapasitet|over-under|tabata/.test(l)) return 'interval';
+    return 'own';
+  }
   const daySegs = $derived.by((): DaySeg[] => {
     const out: DaySeg[] = [];
     for (const s of efforts) {
@@ -2248,7 +2275,7 @@
       const p = timing!.blocks[i].passings;
       out.push({ id: `rolig${i}`, block: i, t0: p[0], t1: p[p.length - 1], label: 'Rolig', kind: 'other', go: () => playBlock(i) });
     }
-    for (const m of ownMarks) out.push({ id: m.id, block: m.block, t0: m.a, t1: m.b, label: m.label || 'Drag', kind: 'own', go: () => nav(`#/merket/${encodeURIComponent(m.id)}`) });
+    for (const m of ownMarks) out.push({ id: m.id, block: m.block, t0: m.a, t1: m.b, label: m.label || 'Drag', kind: ownKind(m.label), own: true, go: () => nav(`#/merket/${encodeURIComponent(m.id)}`) });
     return out;
   });
   const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo') && !detection?.tts.some((t) => t.block === i)) : []);
@@ -2291,9 +2318,11 @@
   </span>
 {/snippet}
 
-{#snippet stanceNote(list: Stance[], sid: string | null, ok: boolean)}
+{#snippet stanceNote(all: Stance[], sid: string | null, ok: boolean)}
+  {@const list = all.filter((x) => x.laps >= CDA_NOTE_MIN_LAPS)}
   {@const open = () => (sid ? inSession(sid, () => nav('#/cda')) : nav('#/cda'))}
   {@const multi = new Set(list.map((x) => x.block)).size > 1}
+  {#if list.length}
   <aside class="cfg" aria-label="Godt grunnlag for CdA-utregning">
     <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg></span>
     <div class="cfgb">
@@ -2306,6 +2335,7 @@
       {#if ok}<button class="cfgl" onclick={() => nav('#/profil')}>Brukes i profilen ›</button>{/if}
     </div>
   </aside>
+  {/if}
 {/snippet}
 
 {#snippet viewTools()}
@@ -2696,7 +2726,7 @@
     <ul class="fcards">{@render pcard('Rullemotstand (Crr)', crrTxt(crrUse), crrSrc ? 'test' : 'none',
       crrSrc ? `CdA/Crr-test, ${crrSrc.day}. Brukes i stillingene og F200-modellen.` : 'Standard for tre med høyt dekktrykk. Kjør en CdA/Crr-test for ditt eget tall (se under).', crrSrc?.sid ?? null)}</ul>
     {#if sprintCda.length}
-      <ul class="fcards">{@render pcard('Sprintstilling (F200)', `CdA ${nb2(sprintCda[0].cdA!)}`, 'data', `${sprintCda[0].label}, ${sprintCda[0].from.day}. Tilpasset så watten gir tiden på 200 m.`, sprintCda[0].from.sid)}</ul>
+      <ul class="fcards">{@render pcard('Sprintstilling', `CdA ${nb2(sprintCda[0].cdA!)}`, 'data', `${sprintCda[0].label}, ${sprintCda[0].from.day}. Tilpasset så watten gir tiden på 200 m.`, sprintCda[0].from.sid)}</ul>
     {/if}
 
     <h2 class="gh">Tester</h2>
@@ -3267,7 +3297,7 @@
               {#if bestLap}<div><span>Beste runde</span><b>{Math.round(bestLap.w!)}</b><small>W · {bestLap.label.toLowerCase()}</small></div>{/if}
               {#if wb !== null && wSizeKj}<div><span>W′bal ved mål</span><b>{Math.round((100 * wb) / wSizeKj)}</b><small>% · {nb2(wb, 1)} kJ</small></div>{/if}
             </div>
-            {#if ttChart}<DayChart blocks={ttChart.blocks} lines={ttChart.lines} posAt={ttChart.posAt} {track} segs={ttChart.segs} marks={ttChart.marks} lapLabel={ttLapLabel} distAt={(_bi, x) => { const b = timing?.blocks[t.block], v = views[t.block]; return b && v && x >= t.ts && x <= t.tf ? Math.min(t.dist, Math.round(ttCovered(t, b.passings, v, track.length, x))) : null; }} hrMax={hrMaxUse} wholeLabel="Vis hele løpet" />{/if}
+            {#if ttChart}<DayChart blocks={ttChart.blocks} lines={ttChart.lines} posAt={ttChart.posAt} {track} segs={ttChart.segs} marks={ttChart.marks} lapLabel={ttLapLabel} placeLaps={1} distAt={(_bi, x) => { const b = timing?.blocks[t.block], v = views[t.block]; return b && v && x >= t.ts && x <= t.tf ? Math.min(t.dist, Math.round(ttCovered(t, b.passings, v, track.length, x))) : null; }} hrMax={hrMaxUse} wholeLabel="Vis hele løpet" />{/if}
             <div class="tablewrap ttt">
               <table>
                 <thead><tr><th>Del</th><th>Tid</th><th>km/t</th><th>Watt</th><th>Av snitt</th><th>Endring</th><th>Fra start</th></tr></thead>
@@ -3311,6 +3341,7 @@
             </div>
             {@render note(x.segment.id)}
             {#if x.segment.fromTT}{@const orig = detection?.ttsRejected.find((y) => y.id === x.segment.fromTT)}{#if orig}<p class="serie"><button class="lnk" onclick={() => unrejectTT(orig.id)}>Vis originalen: {orig.event}</button></p>{/if}{/if}
+            {#if choices.notInSeries(curSid).includes(x.segment.id)}<p class="serie"><button class="lnk" onclick={() => setInSeries(x.segment.id, true)}>Legg tilbake i serien</button></p>{/if}
             {#if sr}
               <p class="serie">
                 <button class="lnk" onclick={() => nav(`#/serie/${encodeURIComponent(sr.id)}`)}>{sr.label}</button>
@@ -3372,6 +3403,7 @@
           {@const wAvg = sr.rows.some((x) => x.avgW !== null) ? sr.rows.reduce((a, x) => a + (x.avgW ?? 0) * x.duration, 0) / sr.rows.reduce((a, x) => a + (x.avgW !== null ? x.duration : 0), 0) : null}
           {@const kAvg = sr.rows.reduce((a, x) => a + x.kmh * x.duration, 0) / sr.rows.reduce((a, x) => a + x.duration, 0)}
           <div class="hub own">
+            {#if dayStartMs}<p class="kicker"><button class="cfgl" onclick={() => nav('#/funnet')}>{dayName(dayStartMs)} ›</button></p>{/if}
             <div class="hubtop">
               <h1 class="hubh">{sr.label}</h1>
               {#if !isTrackless(sr.rows[0].segment)}<button class="hubbtn" onclick={() => play(sr.rows[0].segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>{/if}
@@ -3388,7 +3420,7 @@
             </div>
             <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis hele serien" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
               segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
-            <IntervalPanel report={seriesReport} onjump={play} cda={cdaBySeg} wbal={wbalBySeg} />
+            <IntervalPanel report={seriesReport} onjump={play} onremove={(sg) => setInSeries(sg.id, false)} cda={cdaBySeg} wbal={wbalBySeg} />
           </div>
         {:else}
           <p class="muted">Fant ikke denne serien i treningen.</p>

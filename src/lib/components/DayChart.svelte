@@ -38,6 +38,8 @@
     noteTop?: string;
     /** Tallet nederst til høyre i feltet i stedet for midt på (der linjene ofte ligger lavt midt i draget). */
     noteRight?: boolean;
+    /** Eget segment (merket av deg): fargen følger typen, og et lite hjørne viser at det er ditt. Kan slettes. */
+    own?: boolean;
   }
   /** Drag som henger sammen (en serie intervaller): fra første til siste, over rundene. */
   /** Markerte felt over hele grafen (for eksempel beste 5 og 10 s), med etikett øverst. */
@@ -55,7 +57,7 @@
    * hverandre og pausene mellom dem klemt sammen. Linjene slås av og på under grafen. Under grafen en stripe med
    * dragene analysen fant, som i energikartet på F200. Trykk på et drag for å åpne det.
    */
-  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track, marks = [], lapLabel, distAt }: {
+  let { blocks, lines, segs, hrMax = null, onsegment, hidden = [], onlyDrag = false, onhide, ondelete, ononly, links, groups = [], wholeLabel = 'Vis hele dagen', posAt, track, marks = [], lapLabel, distAt, placeLaps = 2 }: {
     blocks: DayBlock[]; lines: DayLine[]; segs: DaySeg[];
     /** Lagre utsnittet som segment (vises når du har zoomet inn). */
     onsegment?: (sel: DaySel) => void;
@@ -85,6 +87,8 @@
     lapLabel?: (bi: number, k: number) => string | null;
     /** Meter fra start ved tid t (for eksempel i et tempoløp), vist når du holder over grafen. */
     distAt?: (bi: number, t: number) => number | null;
+    /** Vis stedene i banen (svinger, streker) når høyst så mange runder er synlige (2; tempoløpet viser hele løpet). */
+    placeLaps?: number;
   } = $props();
   const clipId = `dc${Math.random().toString(36).slice(2, 8)}`;
 
@@ -373,11 +377,16 @@
   const places = $derived.by(() => {
     if (!posAt || !track) return null;
     const vis = laps.filter((l) => l.x1 > padL + 2 && l.x0 < W - padR - 2);
-    if (!vis.length || vis.length > 2) return null;
+    if (!vis.length || vis.length > placeLaps) return null;
     const spans: { x0: number; x1: number; name: string }[] = [];
     const marks: { x: number; label: string }[] = [];
     // Pursuit-linjen på oppløpssiden (over halve runden) er «front», den på langsiden bak er «back»
     const lines = [...track.pursuit.map((m) => ({ m, label: m > track.length / 2 ? 'pursuit front' : 'pursuit back' })), { m: 100, label: '100 m' }];
+    // 200 m-bane: start/mål og midt i svingene (40 og 140 m). Andre baner har andre mål i svingene.
+    if (track.length === 200) {
+      const bend = (track.length - 2 * track.straight) / 2, mid = track.straight - track.finishAt + bend / 2;
+      lines.push({ m: 0, label: 'start/mål' }, { m: Math.round(mid), label: 'midt i sving' }, { m: Math.round(mid + track.length / 2), label: 'midt i sving' });
+    }
     let prevM: number | null = null, prevName = '';
     for (let x = padL; x <= W - padR; x += 1) {
       const a = at(x);
@@ -393,11 +402,20 @@
       }
       prevM = mm;
     }
-    return { spans, marks };
+    // Streker tett i tett (pursuit og start/mål ligger 10 m fra hverandre) får én felles etikett
+    const labels: { x: number; text: string }[] = [];
+    for (const mk of [...marks].sort((a, b) => a.x - b.x)) {
+      const last = labels[labels.length - 1];
+      if (last && mk.x - last.x < 34) last.text += ` · ${mk.label}`; else labels.push({ x: mk.x, text: mk.label });
+    }
+    // Bare etiketter det er plass til (ca 5,5 px per tegn); strekene står uansett
+    const fit: typeof labels = [];
+    for (const lb of labels) { const prev = fit[fit.length - 1]; if (!prev || lb.x > prev.x + prev.text.length * 5.5 + 10) fit.push(lb); }
+    return { spans, marks, labels: fit };
   });
   const groupsP = $derived(groups.map((g) => ({ ...g, x0: xOf(g.b0, g.t0), x1: xOf(g.b1, g.t1) })).filter((g) => Number.isFinite(g.x0) && Number.isFinite(g.x1) && g.x1 - g.x0 > 1));
   /** Alle drag på én linje i stripen; egne drag tegnes sist, så de ligger oppå et drag de overlapper. */
-  const placedL = $derived([...placed].sort((a, b) => Number(a.kind === 'own') - Number(b.kind === 'own')).map((s) => ({ ...s, lane: 0 })));
+  const placedL = $derived([...placed].sort((a, b) => Number(!!a.own) - Number(!!b.own)).map((s) => ({ ...s, lane: 0 })));
   /** Skjulte drag, til lista under grafen (vis igjen). */
   const hiddenSegs = $derived(segs.filter((s) => hid.has(s.id)));
   const kinds = $derived([...new Set(placed.map((s) => s.kind))].filter((k) => k !== 'part'));
@@ -574,10 +592,8 @@
           {#if i > 0}<line x1={sp.x0} x2={sp.x0} y1={p0} y2={p1} class="psep" />{/if}
           {#if sp.x1 - sp.x0 > sp.name.length * 6 + 6}<text x={(sp.x0 + sp.x1) / 2} y={p1 - 3} class="pname" text-anchor="middle">{sp.name}</text>{/if}
         {/each}
-        {#each places.marks as mk, i (i)}
-          <line x1={mk.x} x2={mk.x} y1={y0} y2={y1} class="pmark" />
-          <text x={mk.x + 3} y={y0 + 10} class="plab">{mk.label}</text>
-        {/each}
+        {#each places.marks as mk, i (i)}<line x1={mk.x} x2={mk.x} y1={y0} y2={y1} class="pmark" />{/each}
+        {#each places.labels as lb, i (i)}<text x={lb.x + 3} y={y0 - 3} class="plab">{lb.text}</text>{/each}
       {/if}
       {#each gaps as g, i (i)}<rect x={g.x0} y={y0} width={g.x1 - g.x0} height={y1 - y0} class="gap" />{/each}
       {#each marks as m, i (i)}
@@ -614,10 +630,12 @@
         <g class="seg {s.kind}" role="button" tabindex="0" aria-label="{s.kind === 'part' ? 'Vis' : 'Åpne'} {s.label}" onclick={() => openSeg(s)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSeg(s); } }}>
           <rect x={s.x0} y={segY(s.lane)} width={Math.max(3, s.x1 - s.x0)} height={laneH} rx="3" />
           {#if s.x1 - s.x0 > s.label.length * 6.5 + 8}<text x={(s.x0 + s.x1) / 2} y={segY(s.lane) + laneH / 2 + 4} text-anchor="middle">{s.label}</text>{/if}
+          {#if s.own && s.x1 - s.x0 > 12}<path d="M{s.x1 - 8} {segY(s.lane)} L{s.x1} {segY(s.lane)} L{s.x1} {segY(s.lane) + 8} Z" class="ownmark" />{/if}
         </g>
-        {#if onhide}
+        <!-- «Rolig» som noe annet ligger oppå, får ikke eget skjul-øye (det ville stått ved siden av det andre) -->
+        {#if onhide && !(s.kind === 'other' && placedL.some((o) => o !== s && o.kind !== 'other' && o.x0 < s.x1 && o.x1 > s.x0))}
           {@const cx = (s.x0 + s.x1) / 2}
-          {@const own = s.kind === 'own' && !!ondelete}
+          {@const own = !!s.own && !!ondelete}
           <g class="act" role="button" tabindex="0" aria-label="Skjul {s.label}" transform="translate({own ? cx - 11 : cx} {actY(s.lane)})"
             onclick={() => onhide?.(s.id, true)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onhide?.(s.id, true); } }}>
             <title>Skjul {s.label}</title>
@@ -716,6 +734,7 @@
   .seg.part text { fill: var(--text-primary); font-weight: 600; }
   .seg.other rect, .box.other { fill: var(--grid-strong); background: var(--grid-strong); }
   .seg.other text { fill: var(--text-secondary); font-weight: 500; }
+  .ownmark { fill: rgb(255 255 255 / 0.9); pointer-events: none; }
   .none { font-size: 11px; font-style: italic; fill: var(--text-secondary); }
   .seg { cursor: pointer; }
   .seg rect { stroke: var(--surface-1); stroke-width: 2; }
