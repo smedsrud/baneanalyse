@@ -48,6 +48,8 @@
   import { buildReport } from './lib/report';
   import { reportFindings, type Finding } from './lib/findings';
   import { analyseFull } from './lib/pipeline';
+  import { notes } from './lib/notes.svelte';
+  import { choices, type SegFix, type Mark } from './lib/choices.svelte';
   import { analyseSession, type SessionAnalysis } from './lib/session';
   import type { WorkJob, WorkResult, ReadJob, ReadResult } from './lib/analyse.worker';
   import ExportBar from './lib/components/ExportBar.svelte';
@@ -58,7 +60,8 @@
   import { rememberName } from './lib/segnames';
   import { powerEfforts } from './lib/powerEfforts';
   import { loadWhere, saveWhere, placeName, type Where } from './lib/where';
-  import { loadFavs, saveFavs, favKey, curvesOf, loadFavSeries, saveFavSeries, favSeriesKey, loadFavAny, saveFavAny, type FavF200, type FavSeries, type FavAny } from './lib/favorites';
+  import { favKey, curvesOf, favSeriesKey, type FavF200, type FavSeries } from './lib/favorites';
+  import { favStore, type Fav } from './lib/favs.svelte';
   import FavCompare from './lib/components/FavCompare.svelte';
   import CdaChart from './lib/components/CdaChart.svelte';
   import CdaScale from './lib/components/CdaScale.svelte';
@@ -148,9 +151,8 @@
   }
   /** Skjermen avspillingen ble åpnet fra, for tilbakeknappen. */
   let playFrom = $state('#/funnet');
-  /** Egne drag (se under): start, slutt og hva det var, per bolk. */
-  interface Mark { id: string; block: number; a: number; b: number; label: string }
-  let ownMarks = $state<Mark[]>([]);
+  /** Egne drag i treningen som er åpen (choices, på treningens id). */
+  const ownMarks = $derived.by(() => choices.marks(curSid));
   /** Ett nivå opp i treet: treningen → type → drag → avspilling. */
   const parent = $derived.by(() =>
     screen.name === 'play' ? playFrom
@@ -338,15 +340,13 @@
    * Dragene fra gjenkjenningen, med start og slutt du har rettet på intervaller og harde drag (lagres per trening).
    * Rundene i draget (lapFrom–lapTo) regnes på nytt: hele runder som ligger innenfor.
    */
-  let segFix = $state<Record<string, { t0: number; t1: number }>>({});
+  /** Start og slutt du har rettet på drag i treningen som er åpen (choices, på treningens id). */
+  const segFix = $derived.by(() => choices.segFix(curSid));
   /** Treningen uten bane har ingen bolker: start og nøkkel fra sykkelfila. */
   const dayStartMs = $derived(timing?.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? null);
   /** Vekten som gjaldt dagen som er lastet (eller nå, uten trening). */
   const riderKg = $derived(weightAt(weightLog, dayStartMs ?? Date.now(), riderKgSet));
-  const sessKey = $derived(timing ? `${timing.name}|${timing.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? ''}` : '');
-  const segFixKey = $derived(timing ? `tp.segFix.${sessKey}` : '');
-  $effect(() => { if (!segFixKey) return; try { segFix = JSON.parse(localStorage.getItem(segFixKey) ?? '{}'); } catch { segFix = {}; } });
-  function saveSegFix(next: Record<string, { t0: number; t1: number }>) { segFix = next; try { localStorage.setItem(segFixKey, JSON.stringify(next)); } catch { /* ingen lagring */ } void settle().then(updateSummary); }
+  function saveSegFix(next: SegFix) { choices.setSegFix(curSid, next); void settle().then(updateSummary); }
   const segsAll = $derived.by(() => AF?.segsAll ?? []);
   const efforts = $derived(segsAll.filter((s) => ['interval', 'tempo', 'f200', 'sprint'].includes(s.type)));
 
@@ -515,59 +515,41 @@
   let roundSeries = $state((() => { try { return localStorage.getItem('tp.roundSeries') !== '0'; } catch { return true; } })());
   function setRoundSeries(v: boolean) { roundSeries = v; try { localStorage.setItem('tp.roundSeries', v ? '1' : '0'); } catch { /* ingen lagring */ } }
   const series = $derived.by(() => AF?.series ?? []);
-  /** Favoritt-F200 på tvers av dager. */
-  let favs = $state<FavF200[]>(loadFavs());
-  /** Notater per drag eller serie («sid|id» → tekst), på enheten. */
-  let notes = $state<Record<string, string>>((() => { try { return JSON.parse(localStorage.getItem('tp.notes') ?? '{}'); } catch { return {}; } })());
-  function setNote(id: string, text: string) {
-    if (!curSid) return;
-    const k = `${curSid}|${id}`, next = { ...notes };
-    if (text.trim()) next[k] = text; else delete next[k];
-    notes = next;
-    try { localStorage.setItem('tp.notes', JSON.stringify(next)); } catch { /* ingen lagring */ }
+  /**
+   * Favorittene (én liste i favStore, alle typer). Tabellene og F200-sammenligningen leser utdrag: F200 med tider og
+   * kurver, serier med dragene, og resten (tempoløp, drag, egne drag, ritt …).
+   */
+  const favs = $derived(favStore.list.filter((f) => f.kind === 'f200' && f.f200).map((f): FavF200 => ({ sid: f.sid, segId: f.id, dayMs: f.dayMs, label: f.label, ...f.f200! })));
+  const favSeries = $derived(favStore.list.filter((f) => f.kind === 'serie' && f.series).map((f): FavSeries => ({ sid: f.sid, seriesId: f.id, dayMs: f.dayMs, label: f.label, ...f.series! })));
+  const favAny = $derived(favStore.list.filter((f) => f.kind !== 'f200' && f.kind !== 'serie'));
+  const isFavAny = (id: string, sid = curSid) => favStore.has(sid, id);
+  function toggleFavAny(f: Omit<Fav, 'sid' | 'dayMs'>) {
+    if (curSid) favStore.toggle({ ...f, sid: curSid, dayMs: dayStartMs ?? 0 });
   }
-  /** Favoritter av alle andre typer (tempoløp, drag, egne drag, ritt). */
-  let favAny = $state<FavAny[]>(loadFavAny());
-  const isFavAny = (id: string, sid = curSid) => !!sid && favAny.some((f) => f.sid === sid && f.id === id);
-  function toggleFavAny(f: Omit<FavAny, 'sid' | 'dayMs'>) {
-    if (!curSid) return;
-    const next = isFavAny(f.id) ? favAny.filter((x) => !(x.sid === curSid && x.id === f.id)) : [...favAny, { ...f, sid: curSid, dayMs: dayStartMs ?? 0 }];
-    favAny = next; saveFavAny(next);
-  }
-  const isFav = (segId: string) => !!curSid && favs.some((f) => f.sid === curSid && f.segId === segId);
+  const isFav = (segId: string) => favStore.has(curSid, segId);
   function toggleFav(r: (typeof f200s)[number]) {
     if (!curSid || !timing) return;
-    const k = favKey({ sid: curSid, segId: r.segment.id });
-    const next = favs.some((f) => favKey(f) === k) ? favs.filter((f) => favKey(f) !== k)
-      : [...favs, { sid: curSid, segId: r.segment.id, dayMs: dayStartMs ?? 0, label: segmentLabel(r.segment), lapTime: r.lapTime, kmh: r.kmh, score: r.scoreTotal, gearInches: r.gearInches, teeth: teethOf(r.segment.block), peakW: r.peakW, topKmh: r.topKmh, ...curvesOf(r) }];
-    favs = next; saveFavs(next);
+    favStore.toggle({ sid: curSid, id: r.segment.id, kind: 'f200', dayMs: dayStartMs ?? 0, label: segmentLabel(r.segment), now: `${fmtLap(r.lapTime)} s`, href: `#/f200/${encodeURIComponent(r.segment.id)}`,
+      f200: { lapTime: r.lapTime, kmh: r.kmh, score: r.scoreTotal, gearInches: r.gearInches, teeth: teethOf(r.segment.block), peakW: r.peakW, topKmh: r.topKmh, ...curvesOf(r) } });
   }
   // Favoritter lagret før kurvene fantes: fyll dem inn når treningen er åpen
   $effect(() => {
     if (!curSid || !f200s.length) return;
-    let changed = false;
-    const next = favs.map((f) => {
-      if (f.sid !== curSid || (f.wattAlong && f.kmhAlong)) return f;
-      const r = f200s.find((x) => x.segment.id === f.segId);
-      if (!r || !r.wattCurve) return f;
-      changed = true;
-      return { ...f, ...curvesOf(r) };
-    });
-    if (changed) { favs = next; saveFavs(next); }
+    for (const f of untrack(() => favStore.list)) {
+      if (f.sid !== curSid || f.kind !== 'f200' || !f.f200 || (f.f200.wattAlong && f.f200.kmhAlong)) continue;
+      const r = f200s.find((x) => x.segment.id === f.id);
+      if (r?.wattCurve) favStore.update(f.sid, f.id, (x) => ({ ...x, f200: { ...x.f200!, ...curvesOf(r) } }));
+    }
   });
-  /** Favoritt-intervallserier på tvers av dager. */
-  let favSeries = $state<FavSeries[]>(loadFavSeries());
-  const isFavSeries = (id: string) => !!curSid && favSeries.some((f) => f.sid === curSid && f.seriesId === id);
+  const isFavSeries = (id: string) => favStore.has(curSid, id);
   function toggleFavSeries(sr: (typeof series)[number]) {
     if (!curSid) return;
-    const k = favSeriesKey({ sid: curSid, seriesId: sr.id });
-    if (favSeries.some((f) => favSeriesKey(f) === k)) { favSeries = favSeries.filter((f) => favSeriesKey(f) !== k); saveFavSeries(favSeries); return; }
     const ws = sr.rows.map((x) => x.avgW).filter((w): w is number => w !== null);
     const f0 = sr.rows[0], l = sr.rows[sr.rows.length - 1];
-    favSeries = [...favSeries, { sid: curSid, seriesId: sr.id, dayMs: dayStartMs ?? 0, label: sr.label, noTrack: isTrackless(f0.segment),
-      avgW: ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : null, dropW: f0.avgW && l.avgW ? ((l.avgW - f0.avgW) / f0.avgW) * 100 : null,
-      rows: sr.rows.map((x) => ({ dur: x.duration, avgW: x.avgW, wIn: x.wIn, wOut: x.wOut, hrIn: x.hrStart, hrOut: x.hrEnd })) }];
-    saveFavSeries(favSeries);
+    const avgW = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : null;
+    favStore.toggle({ sid: curSid, id: sr.id, kind: 'serie', dayMs: dayStartMs ?? 0, label: sr.label, now: avgW !== null ? `snitt ${Math.round(avgW)} W` : '', href: `#/serie/${encodeURIComponent(sr.id)}`,
+      series: { noTrack: isTrackless(f0.segment), avgW, dropW: f0.avgW && l.avgW ? ((l.avgW - f0.avgW) / f0.avgW) * 100 : null,
+        rows: sr.rows.map((x) => ({ dur: x.duration, avgW: x.avgW, wIn: x.wIn, wOut: x.wOut, hrIn: x.hrStart, hrOut: x.hrEnd })) } });
   }
   let favSerDel = $state<FavSeries | null>(null);
   /** Favoritt som venter på bekreftet fjerning (fra tabellen). */
@@ -610,14 +592,11 @@
   const ovRows = $derived.by(() => AF?.ovRows ?? []);
   const hasOverview = $derived(ovRows.length > 0 || (detection?.tts.length ?? 0) > 0);
   /** Tempoløp: bekreftet ('yes') eller avvist ('no') av brukeren, per trening. Avviste regnes som vanlige drag. */
-  let ttMarks = $state<Record<string, 'yes' | 'no'>>({});
-  const ttKey = $derived(timing ? `tp.tt.${sessKey}` : '');
-  $effect(() => { if (!ttKey) return; try { ttMarks = JSON.parse(localStorage.getItem(ttKey) ?? '{}'); } catch { ttMarks = {}; } });
+  const ttMarks = $derived.by(() => choices.tt(curSid));
   function markTT(id: string, v: 'yes' | 'no' | null) {
     const next = { ...ttMarks };
     if (v) next[id] = v; else delete next[id];
-    ttMarks = next;
-    try { localStorage.setItem(ttKey, JSON.stringify(next)); } catch { /* ingen lagring */ }
+    choices.setTT(curSid, next);
     // Valget endrer funnene: sammendraget (feeden) oppdateres
     void settle().then(updateSummary);
   }
@@ -687,13 +666,9 @@
     }
     return out;
   });
-  /** Er tempoløpet bekreftet? For den åpne treningen fra tilstanden, ellers fra lagringen (samme nøkkel som ttKey). */
-  function ttYes(sid: string | undefined, id: string): boolean {
-    if (!sid || sid === curSid) return ttMarks[id] === 'yes';
-    const x = sessions.find((y) => y.id === sid);
-    if (!x) return false;
-    try { return JSON.parse(localStorage.getItem(`tp.tt.${x.timing.name}|${x.startMs}`) ?? '{}')[id] === 'yes'; } catch { return false; }
-  }
+  /** Er tempoløpet bekreftet (i hvilken som helst trening)? */
+  const ttYes = (sid: string | undefined, id: string) => choices.tt(sid || curSid)[id] === 'yes';
+
   /** Angre «Det var ikke et tempoløp»: tilbake til slik analysen fant det. */
   function unrejectTT(id: string) { markTT(id, null); nav(`#/tempo/${encodeURIComponent(id)}`); }
   /** «3:34,876» eller «1:05,123» eller «34,210» */
@@ -1205,7 +1180,7 @@
     } catch { /* lagring utilgjengelig */ }
   }
   async function refreshSessions() {
-    try { sessions = await listSessions(); usageInfo = await storageUsage(); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
+    try { sessions = await listSessions(); choices.migrate(sessions); usageInfo = await storageUsage(); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
     sessionsReady = true;
   }
   /** Åpnes appen på en adresse inne i en trening (#/funnet, #/f200/… osv.), lastes treningen inn igjen i stedet for å vise skjemaet. */
@@ -1405,16 +1380,14 @@
   function analyseInWorker(rec: StoredSession): Promise<WorkResult> {
     const w = getWorker();
     const id = ++workSeq;
-    // Valg du har gjort på treningen tidligere (tempoløp, rettede drag), med samme nøkkel som når den er åpen
-    const key = `${rec.timing.name}|${rec.startMs}`;
-    const read = <T,>(k: string): T => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {} as T; } };
+    // Valg du har gjort på treningen tidligere (tempoløp, rettede drag), på treningens id
     const job: WorkJob = {
       type: 'analyse', id, sid: rec.id,
       timing: { name: rec.timing.name, data: rec.timing.data },
       ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
       settings: { riderKg: weightAt(weightLog, rec.startMs, riderKgSet), bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
       profile: (() => { const md = modelAt(rec.startMs); return { cpFit: md.cp != null ? { cp: md.cp, wPrime: md.wp ?? cpFit?.wPrime ?? 20000 } : cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: md.crr ?? profDrag?.test.crr ?? null, profBestCda: md.cda ?? cdaUse, profMaxHr: md.maxHr ?? profMaxHr?.v ?? null }; })(),
-      ttMarks: read(`tp.tt.${key}`), segFix: read(`tp.segFix.${key}`),
+      ttMarks: $state.snapshot(choices.tt(rec.id)), segFix: $state.snapshot(choices.segFix(rec.id)),
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
   }
@@ -2095,23 +2068,13 @@
   const nDrag = $derived.by(() => f200s.length + (intervals?.rows.length ?? 0) + sprints.length + (detection?.tts.length ?? 0) + tracklessEfforts.length);
 
   /** Egne drag: felt rytteren har merket selv (start, slutt og hva det var), lagret på enheten per trening. */
-  const marksKey = $derived(timing ? `tp.ownMarks.${sessKey}` : '');
-  $effect(() => { if (!marksKey) return; try { ownMarks = JSON.parse(localStorage.getItem(marksKey) ?? '[]'); } catch { ownMarks = []; } });
-  /** Drag som er skjult i dagsgrafen, og «vis bare drag», per trening (lagres i nettleseren). */
-  let dayHidden = $state<string[]>([]);
-  let dayOnly = $state(false);
-  const hideKey = $derived(marksKey ? marksKey.replace('tp.ownMarks.', 'tp.dayHidden.') : '');
-  $effect(() => {
-    if (!hideKey) return;
-    try { const v = JSON.parse(localStorage.getItem(hideKey) ?? '{}'); dayHidden = Array.isArray(v.ids) ? v.ids : []; dayOnly = !!v.only; } catch { dayHidden = []; dayOnly = false; }
-  });
-  function saveHidden(ids: string[], only: boolean) {
-    dayHidden = ids; dayOnly = only;
-    try { localStorage.setItem(hideKey, JSON.stringify({ ids, only })); } catch { /* ingen lagring */ }
-  }
+  /** Drag som er skjult i dagsgrafen, og «vis bare drag», per trening. */
+  const dayHidden = $derived.by(() => choices.hidden(curSid).ids);
+  const dayOnly = $derived.by(() => choices.hidden(curSid).only);
+  function saveHidden(ids: string[], only: boolean) { choices.setHidden(curSid, { ids, only }); }
   /** Eget drag som venter på bekreftet sletting. */
   let delMark = $state<Mark | null>(null);
-  function saveMarks(m: Mark[]) { ownMarks = m; try { localStorage.setItem(marksKey, JSON.stringify(m)); } catch { /* ingen lagring */ } }
+  function saveMarks(m: Mark[]) { choices.setMarks(curSid, m); }
   /** Tall for et felt i en bolk. */
   function markStats(bi: number, a: number, b: number) {
     const v = views[bi], blk = timing?.blocks[bi];
@@ -2500,7 +2463,7 @@
 {/snippet}
 
 {#snippet note(id: string)}
-  <label class="notes"><span>Notater</span><textarea rows="2" value={notes[`${curSid}|${id}`] ?? ''} oninput={(e) => setNote(id, (e.currentTarget as HTMLTextAreaElement).value)}></textarea></label>
+  <label class="notes"><span>Notater</span><textarea rows="2" value={notes.get(curSid, id)} oninput={(e) => notes.set(curSid, id, (e.currentTarget as HTMLTextAreaElement).value)}></textarea></label>
 {/snippet}
 
 {#snippet star(on: boolean, toggle: () => void)}
@@ -2604,7 +2567,7 @@
   {:else}
   <li class="fcard">
     <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
-      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if (r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id)) || isFavAny(r.id, r.sid)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if notes[`${r.sid}|${r.id}`]}<svg class="fnote" viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="Notat"><title>{notes[`${r.sid}|${r.id}`]}</title><path d="M6 3.5h9l3.5 3.5v13.5H6z M15 3.5V7h3.5 M8.5 11h7 M8.5 14.5h7 M8.5 18h4" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
+      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if favStore.has(r.sid, r.id)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if notes.get(r.sid, r.id)}<svg class="fnote" viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="Notat"><title>{notes.get(r.sid, r.id)}</title><path d="M6 3.5h9l3.5 3.5v13.5H6z M15 3.5V7h3.5 M8.5 11h7 M8.5 14.5h7 M8.5 18h4" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
       {#if r.cause}
         {@const alts = (r.causeAlt ?? []).filter((c) => c !== r.cause && (c === 'krefter') !== (r.cause === 'krefter'))}
@@ -3626,12 +3589,12 @@
 {#if favSerDel}
   {@const f = favSerDel}
   <ConfirmDialog title="Fjerne {f.label} {dayName(f.dayMs)} fra favoritter?" ok="Fjern"
-    onok={() => { favSeries = favSeries.filter((x) => favSeriesKey(x) !== favSeriesKey(f)); saveFavSeries(favSeries); favSerDel = null; }} oncancel={() => (favSerDel = null)} />
+    onok={() => { favStore.remove(f.sid, f.seriesId); favSerDel = null; }} oncancel={() => (favSerDel = null)} />
 {/if}
 {#if favDel}
   {@const f = favDel}
   <ConfirmDialog title="Fjerne {f.label} {dayName(f.dayMs)} fra favoritter?" ok="Fjern"
-    onok={() => { favs = favs.filter((x) => favKey(x) !== favKey(f)); saveFavs(favs); favDel = null; }} oncancel={() => (favDel = null)} />
+    onok={() => { favStore.remove(f.sid, f.segId); favDel = null; }} oncancel={() => (favDel = null)} />
 {/if}
 {#if kindPick}
   {@const sid = kindPick.sid}

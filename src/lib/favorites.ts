@@ -20,14 +20,7 @@ export interface FavF200 {
   wattAlong?: [number, number][];
   kmhAlong?: [number, number][];
 }
-const KEY = 'tp.favF200';
 
-export function loadFavs(): FavF200[] {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-}
-export function saveFavs(list: FavF200[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* ingen lagring */ }
-}
 export const favKey = (f: { sid: string; segId: string }) => `${f.sid}|${f.segId}`;
 
 /** Kurvene fra en F200-analyse, tynnet til hver 4. meter så lagringen holder seg liten. */
@@ -52,24 +45,5 @@ export interface FavSeries {
   dropW: number | null;
   rows: { dur: number; avgW: number | null; wIn: number | null; wOut: number | null; hrIn: number | null; hrOut: number | null }[];
 }
-const KEY_S = 'tp.favSeries';
-export function loadFavSeries(): FavSeries[] {
-  try { const v = JSON.parse(localStorage.getItem(KEY_S) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-}
-export function saveFavSeries(list: FavSeries[]) {
-  try { localStorage.setItem(KEY_S, JSON.stringify(list)); } catch { /* ingen lagring */ }
-}
 export const favSeriesKey = (f: { sid: string; seriesId: string }) => `${f.sid}|${f.seriesId}`;
 
-/**
- * Favoritt for alle andre typer (tempoløp, drag, egne drag, ritt): bare det som trengs for å vise og åpne den.
- * F200 og intervallserier har egne lister med tall til sammenligning.
- */
-export interface FavAny { sid: string; id: string; kind: 'tt' | 'drag' | 'own' | 'ritt'; dayMs: number; label: string; now: string; href: string }
-const KEY_A = 'tp.favAny';
-export function loadFavAny(): FavAny[] {
-  try { const v = JSON.parse(localStorage.getItem(KEY_A) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-}
-export function saveFavAny(list: FavAny[]) {
-  try { localStorage.setItem(KEY_A, JSON.stringify(list)); } catch { /* ingen lagring */ }
-}
