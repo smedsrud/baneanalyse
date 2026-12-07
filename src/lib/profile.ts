@@ -251,8 +251,8 @@ export interface SessionSummary {
   curve: Record<number, number>;
   /** Beste snittkraft (Nm) over hver varighet. Mangler i eldre sammendrag. */
   nm?: Record<number, number>;
-  /** Analyseversjonen sammendraget ble laget med (mangler = 1). */
-  av?: number;
+  /** Modellversjonen sammendraget ble laget med (mangler = 1.0). */
+  mv?: string;
   maxHr: number | null;
   ftpFile: number | null;
   /** Stillinger funnet i rolige strekk (bane). */
@@ -279,7 +279,7 @@ export interface SessionSummary {
 /** Funnene for én dag i feeden. rows er funnradene fra appen (lagret som de er). */
 export interface FeedSummary { kicker: string; ftp: number | null; nF200: number; rows: unknown[] }
 
-export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound' | 'av'> = {}): SessionSummary {
+export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound' | 'mv'> = {}): SessionSummary {
   const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
   return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, nm: ride ? torqueCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], ...extra };
@@ -322,8 +322,10 @@ export interface ProfileInput { sid: string; day: string; file: string; summary:
 /** Beste verdi per varighet de siste 90 dagene (eller fra alle, hvis ingen nyere), bane og inne hver for seg. */
 export function bestCurve(list: ProfileInput[], kind: 'track' | 'indoor', days = 90, field: 'curve' | 'nm' = 'curve') {
   const items = list.filter((x) => x.summary.kind === kind);
-  const newest = Math.max(0, ...items.map((x) => x.summary.startMs));
-  const recent = items.filter((x) => newest - x.summary.startMs <= days * 864e5);
+  // Bare gyldige datoer: én trening uten dato skal ikke gjøre «nyeste» ugyldig og slik tømme hele kurven
+  const items2 = items.filter((x) => Number.isFinite(x.summary.startMs));
+  const newest = Math.max(0, ...items2.map((x) => x.summary.startMs));
+  const recent = items2.filter((x) => newest - x.summary.startMs <= days * 864e5);
   const out: Record<number, { w: number; from: ProfileInput }> = {};
   for (const x of recent) for (const d of DURATIONS) { const w = x.summary[field]?.[d]; if (w && (!out[d] || w > out[d].w)) out[d] = { w, from: x }; }
   return out;

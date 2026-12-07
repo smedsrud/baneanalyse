@@ -31,15 +31,14 @@ export const TAU_F_DEFAULT = 20;
  * Den globale modellen: lik for alle brukere. Ny versjon når formler, konstanter eller terskler endres, med en linje
  * om hva som er endret og hva det gjør med tallene. De personlige tallene (vekt, CdA, Crr, CP …) logges for seg.
  */
-export const MODEL_VERSION = '1.0';
-/**
- * Versjonen av analysekoden (gjenkjenning, synk, F200-modellen). Lagres med sammendraget til hver trening. Øk når en
- * endring i koden gir andre funn for samme filer. 2: F200-kjennetegn, 500 m fra 100 m-merket, drag skilt med watt (6.12).
- */
-export const ANALYSIS_VERSION = 2;
+export const MODEL_VERSION = '1.1';
 export const MODEL_CHANGES: { v: string; date: string; title: string; text: string }[] = [
   {
     v: '1.0', date: '2026-12-06', title: 'Første versjon',
     text: 'Kraftbalanse på banen med lufttetthet 1,2 kg/m³, virkningsgrad 0,98 i drivverket og rullemotstand 0,0025 til du har testet din egen. CdA regnes per jevn runde og samles i stillinger; en stilling blir med i modellen når den er sett på 4 dager eller du bekrefter den. W′bal etter Skiba, med CP og W′ fra kraftkurven.',
+  },
+  {
+    v: '1.1', date: '2026-12-07', title: 'Gjenkjenning og høyde i banen',
+    text: 'F200 krever tilløp og fall i rundetidene og en kort maksinnsats, ikke bare raskeste runde. 500 m gjenkjennes fra 100 m-merket og fra lav fart. Intervaller skilles med watt, så hvilerunder i høy fart ikke slår sammen drag. Høyden i banen regnes per halvrunde med 100 m-passeringen. Treninger regnes med modellen som gjaldt på sin dato.',
   },
 ];

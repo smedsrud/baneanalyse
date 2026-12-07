@@ -36,3 +36,6 @@ CONTEXT.md
 # Unntak: eksempeldata som publiseres med appen (20.11.2026). Fjern mappa for å ta dem ned.
 !public/demo/*.csv
 !public/demo/*.fit
+
+# Backup fra appen (treningsdata)
+baneanalyse-backup-*.json

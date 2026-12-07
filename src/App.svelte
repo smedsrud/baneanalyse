@@ -31,7 +31,7 @@
   const NO_TRACK = 'Ingen bane';
   import { ttNotes, type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, ANALYSIS_VERSION } from './lib/constants';
+  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES } from './lib/constants';
   import PowerCurve from './lib/components/PowerCurve.svelte';
   import ScoreSpider from './lib/components/ScoreSpider.svelte';
   import { cdaLaps, stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, SHOW_DURS, durLabel, powerCurve, torqueCurve, steadyLaps, dragTest, latestDragTest, cdaFrom, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
@@ -368,7 +368,7 @@
     // Sjekken er gjort ved opplastingen og lagret i sammendraget (samme analyseversjon): bruk den i stedet for å regne
     // hver F200 to ganger til
     const sum = untrack(() => sessions.find((x) => x.id === curSid)?.summary);
-    const rows = sum && (sum.av ?? 1) === ANALYSIS_VERSION ? ((sum.feed?.rows ?? []) as MultiRow[]).filter((r) => r.kind === 'f200') : [];
+    const rows = sum && (sum.mv ?? '1.0') === MODEL_VERSION ? ((sum.feed?.rows ?? []) as MultiRow[]).filter((r) => r.kind === 'f200') : [];
     if (rows.length && f200s.every((r) => rows.some((x) => x.id === r.segment.id))) {
       return Object.fromEntries(rows.map((r) => [r.id, r.causeAlt ?? (r.cause ? [r.cause] : [])]));
     }
@@ -1213,18 +1213,33 @@
       alignNote += `. Lap-trykkene alene gir ${sign(presses)} s, så sensordataene er logget ca ${Math.abs((a.offsetMs - presses) / 1000).toFixed(1)} s ${a.offsetMs > presses ? 'etter' : 'før'} trykkene`;
   }
 
-  /** Innlasting og analyse med fremdrift: «Laster inn», så «Analyserer», så oversikten. */
-  let loading = $state<{ p: number; label: string; sub: string } | null>(null);
+  /** Animasjonen under analysen (lag over siden): a gjennomsiktig, b 10 % mørkt, c mørkt og uskarpt. Velges i Innstillinger. */
+  let loaderVar = $state<'a' | 'b' | 'c'>((() => { try { const v = localStorage.getItem('tp.loader'); return v === 'a' || v === 'c' ? v : 'b'; } catch { return 'b'; } })());
+  function setLoaderVar(v: 'a' | 'b' | 'c') { loaderVar = v; try { localStorage.setItem('tp.loader', v); } catch { /* ingen lagring */ } tryLoader(); }
+  function tryLoader() { const t0 = performance.now(); loading = { label: 'Analyserer', sub: 'Prøvevisning', mode: 'overlay', finalMs: null }; setTimeout(() => void stopLoader(t0), 2400); }
+  /** Stopp klokka på den målte tiden og vis den et øyeblikk. then: det som skal skje før laget forsvinner (ny side). */
+  async function stopLoader(t0: number, then?: () => void) {
+    if (!loading) { then?.(); return; }
+    loading.finalMs = performance.now() - t0; loading.sub = 'Ferdig';
+    await new Promise((r) => setTimeout(r, 500));
+    // Ny side tegnes under mellomsiden før den tas bort, så den aldri skimtes bak et lag som tones ut
+    if (then) { then(); await nextFrame(); }
+    loading = null;
+  }
+  /**
+   * Stoppeklokka under analysen. overlay: over siden du står på (du blir der). page: mellomside, når analysen
+   * fører til en ny side.
+   */
+  let loading = $state<{ label: string; sub: string; mode: 'overlay' | 'page'; finalMs: number | null } | null>(null);
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   interface Input { timing: { data: ArrayBuffer | string; name: string }; ride: { data: ArrayBuffer; name: string } | null; demo?: boolean }
-  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string; quiet?: boolean } = {}) {
+  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void } = {}) {
     error = '';
-    // Ingen kunstige pauser: lasteskjermen følger stegene (aldri i køen). Den vises med en gang, fordi utregningen
-    // holder tråden opptatt, så en forsinket visning ville aldri slippe til.
-    const quiet = !!opts.quiet;
-    if (!quiet) loading = { p: 0, label: opts.label ?? 'Laster inn', sub: 'Leser filene' };
+    // Klokka vises med en gang (aldri i køen), og tegnes ferdig før utregningen holder tråden opptatt
+    const quiet = !!opts.quiet, t0 = performance.now();
+    if (!quiet) { loading = { label: opts.label ?? 'Laster inn', sub: 'Leser filene', mode: opts.stay ? 'overlay' : 'page', finalMs: null }; await nextFrame(); await nextFrame(); }
     const show = 0;
-    const step = (p: number, sub: string, label?: string) => { if (loading) { loading.p = p; loading.sub = sub; if (label) loading.label = label; } return nextFrame(); };
+    const step = (_p: number, sub: string, label?: string) => { if (loading) { loading.sub = sub; if (label) loading.label = label; } return nextFrame(); };
     try {
       const inp = await read();
       await step(0.3, `Tidtaking: ${inp.timing.name}`);
@@ -1250,12 +1265,11 @@
       void detection; void intervals;
       if (r) { await step(0.8, 'Sammenligner med ideell utførelse'); void f200s; }
       clearTimeout(show);
-      loading = null;
       // Lagres bare når treningen ikke har et sammendrag fra før. Et eldre sammendrag (eldre analyseversjon) står
       // til du velger å oppdatere det, så feeden ikke endrer seg i det stille.
       const had = sessions.find((x) => x.id === curSid)?.summary;
       if (!had) { await storeSummary(); void loadProfile(); void refreshSessions(); }
-      if (opts.go !== false) nav(hasOverview ? '#/innsikt' : '#/funnet');
+      await stopLoader(t0, () => { opts.after?.(); if (opts.go !== false) nav(hasOverview ? '#/innsikt' : '#/funnet'); });
     } catch (err) {
       clearTimeout(show);
       loading = null;
@@ -1264,8 +1278,8 @@
       nav('#/last-opp');
     }
   }
-  /** Sammendraget for treningen som er åpen er laget med en eldre analyseversjon (feeden viser det gamle). */
-  const storedAv = $derived.by(() => { const x = sessions.find((y) => y.id === curSid); return x?.summary ? x.summary.av ?? 1 : null; });
+  /** Modellversjonen sammendraget for treningen som er åpen ble laget med (feeden viser det). */
+  const storedMv = $derived.by(() => { const x = sessions.find((y) => y.id === curSid); return x?.summary ? x.summary.mv ?? '1.0' : null; });
   async function updateSummary() { await storeSummary(); await refreshSessions(); void loadProfile(); }
   // ---- Lagrede treninger ----
   let sessions = $state<SessionInfo[]>([]);
@@ -1576,7 +1590,7 @@
       }
     } finally { pumping = false; }
   }
-  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string; quiet?: boolean } = {}) {
+  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void } = {}) {
     return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }), opts);
   }
   /** Profilen: sammendrag fra alle lagrede treninger (bane) og innetreninger. */
@@ -1590,16 +1604,20 @@
       // Kraftkurven fikk nye varigheter (6.12): regn den om fra sykkelfila der den mangler (én gang per trening)
       // og en kraftkurve (Nm)
       const recurve = (r: { data: string | ArrayBuffer; name: string }) => { const ride = parseRideFit(r.data as ArrayBuffer, r.name); return { curve: powerCurve(ride), nm: torqueCurve(ride) }; };
-      const stale = (x: SessionSummary) => x.curve[20] === undefined || x.nm === undefined;
+      // Eldre sammendrag kan mangle kurven helt: da regnes den også ut (før stoppet en slik trening hele profilen)
+      // Sammendrag fra eldre versjoner kan mangle felt; tomme verdier i stedet, så én gammel trening ikke stopper profilen
+      const full = (x: SessionSummary): SessionSummary => ({ ...x, curve: x.curve ?? {}, stances: x.stances ?? [], f200: x.f200 ?? [], sprints: x.sprints ?? [] });
+      const stale = (x: SessionSummary) => !x.curve || x.curve[20] === undefined || x.nm === undefined;
       for (const x of tr) if (x.summary && x.ride?.data instanceof ArrayBuffer && stale(x.summary)) { try { x.summary = { ...x.summary, ...recurve(x.ride) }; await setSummary(x.id, x.summary); } catch { /* beholder den gamle */ } }
       for (const x of ind) if (x.ride.data instanceof ArrayBuffer && stale(x.summary)) { try { x.summary = { ...x.summary, ...recurve(x.ride) }; await setIndoorSummary(x.id, x.summary); } catch { /* beholder den gamle */ } }
       profMissing = tr.filter((x) => !x.summary && x.ride).length;
       profReady = true;
       profIn = [
-        ...tr.filter((x) => x.summary).map((x) => ({ sid: x.id, day: dayName(x.startMs), file: x.ride?.name ?? x.timing.name, summary: x.summary!, meta: x.meta, testOk: (x.meta?.kind === 'test' ? x.meta.tests ?? [] : []).filter((id) => checkTest(id, x.summary, null).ok) })),
-        ...ind.map((x) => ({ sid: `inne:${x.id}`, day: dayName(x.startMs), file: x.ride.name, summary: x.summary })),
+        // En innetrening lagres også som trening uten bane (samme fil, samme id): den telles bare som innetrening
+        ...tr.filter((x) => x.summary && !ind.some((i) => i.id === x.id)).map((x) => ({ sid: x.id, day: dayName(x.startMs), file: x.ride?.name ?? x.timing.name, summary: { ...full(x.summary!), startMs: Number.isFinite(x.summary!.startMs) ? x.summary!.startMs : x.startMs }, meta: x.meta, testOk: (x.meta?.kind === 'test' ? x.meta.tests ?? [] : []).filter((id) => checkTest(id, x.summary, null).ok) })),
+        ...ind.map((x) => ({ sid: `inne:${x.id}`, day: dayName(x.startMs), file: x.ride.name, summary: full(x.summary) })),
       ];
-    } catch { /* ingen lagring */ }
+    } catch (e) { console.warn('Profilen kunne ikke lastes', e); }
   }
   loadProfile();
   const curveTrack = $derived(bestCurve(profIn, 'track'));
@@ -1772,7 +1790,7 @@
     for (const d of durs) {
       const top = curveTrack[d]?.w;
       if (!top) continue;
-      for (const x of profIn) if (x.summary.kind === 'track' && (x.summary.curve[d] ?? 0) >= 0.97 * top && (!best || x.summary.startMs > best.summary.startMs)) best = x;
+      for (const x of profIn) if (x.summary.kind === 'track' && (x.summary.curve?.[d] ?? 0) >= 0.97 * top && (!best || x.summary.startMs > best.summary.startMs)) best = x;
     }
     return best;
   }
@@ -1978,7 +1996,7 @@
       const feed = { kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, nF200: f200s.length, rows: JSON.parse(JSON.stringify(singleRows)) };
       const sum = summarize('track', rawRide, timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0, stancesNow,
         f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-        { crr: crrDay, massKg: riderKg + bikeKg, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, av: ANALYSIS_VERSION });
+        { crr: crrDay, massKg: riderKg + bikeKg, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, mv: MODEL_VERSION });
       await setSummary(curSid, sum);
     } catch { /* lagring utilgjengelig */ }
   }
@@ -2062,12 +2080,13 @@
     await analyzeMany(recs);
   }
   /** Åpner riktig trening (om den ikke er lastet) og gjør så noe i den. */
-  async function inSession(sid: string, then: () => void) {
+  async function inSession(sid: string, then: () => void, stay = false) {
     if (sid && curSid !== sid) {
       const s = await getSession(sid);
       if (!s) { error = 'Fant ikke treningen lenger.'; return; }
       curSid = sid;
-      await openStored(s.timing, s.ride, { go: false, label: 'Åpner treningen' });
+      await openStored(s.timing, s.ride, { go: false, label: 'Åpner treningen', stay, after: then });
+      return;
     }
     then();
   }
@@ -2786,7 +2805,7 @@
     {#if r.kind === 'tt'}
       {@const yes = ttYes(r.sid, r.id)}
       <label class="ttsw" title={yes ? 'Bekreftet' : 'Bekreft at dette var et tempoløp'}>
-        <input type="checkbox" role="switch" checked={yes} onchange={(e) => inSession(r.sid, () => markTT(r.id, (e.currentTarget as HTMLInputElement).checked ? 'yes' : null))} />
+        <input type="checkbox" role="switch" checked={yes} onchange={(e) => { const on = (e.currentTarget as HTMLInputElement).checked; void inSession(r.sid, () => markTT(r.id, on ? 'yes' : null), true); }} />
         <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{yes ? 'Bekreftet' : 'Bekreft'}</span>
       </label>
     {/if}
@@ -2845,6 +2864,7 @@
     {/if}
 
     <h2 class="gh">Wattkurve <small>beste de siste 90 dagene</small></h2>
+    {#if nTrack && !Object.keys(curveTrack).length}<p class="gnote">Ingen av de {nTrack} banetreningene har watt: sykkelfila mangler eller er ikke koblet til.</p>{/if}
     {#if Object.keys(curveTrack).length || Object.keys(curveIndoor).length}
       <PowerCurve track={pt(curveTrack)} indoor={pt(curveIndoor)} nm={pt(nmTrack)} cp={cpFit?.cp ?? null} wPrime={cpFit?.wPrime ?? null} kg={riderKgSet} onopen={(sid) => { if (!sid.startsWith('inne:')) openSession(sid); }} />
       <div class="pgrid">
@@ -3027,6 +3047,14 @@
       </div>
     {/if}
 
+    <h2 class="sh">Visning</h2>
+    <div class="srow2">
+      <div class="sdesc"><h3>Animasjon under analysen</h3></div>
+      <div class="sctl ldv">
+        {#each [['a', 'Gjennomsiktig'], ['b', 'Litt mørkere'], ['c', 'Mørkere og uskarp']] as [v, t] (v)}<button class:on={loaderVar === v} onclick={() => setLoaderVar(v as 'a' | 'b' | 'c')}>{t}</button>{/each}
+      </div>
+    </div>
+
     {#if rawRide}
       <h2 class="sh">Synkronisering</h2>
       <div class="srow2">
@@ -3046,10 +3074,9 @@
 {/snippet}
 
 <svelte:window onkeydown={onKey} />
+{#if loading}<Loader label={loading?.label ?? ''} sub={loading?.sub ?? 'Ferdig'} mode={loading?.mode ?? 'overlay'} variant={loaderVar} finalMs={loading ? loading.finalMs : 0} />{/if}
 
-{#if loading}
-  <Loader progress={loading.p} label={loading.label} sub={loading.sub} />
-{:else if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
+{#if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
   <main class="screen"></main>
 {:else if screen.name === 'home'}
   <Home onanalyze={enqueue} {queue} kindCheck={(sid) => { const m = sessions.find((x) => x.id === sid)?.meta; if (m?.kind !== 'test' || !m.tests?.length) return null; const c = testCheck(sid, m.tests[0]); return { ok: c.ok, text: c.ok ? `Godkjent som ${testDef(m.tests[0]).noun}. ${c.why}` : `Ikke godkjent som ${testDef(m.tests[0]).noun}: ${c.why}` }; }} kindOf={(sid) => kindText(sessions.find((x) => x.id === sid)?.meta) || 'Trening'} onkind={(sid) => (kindPick = { sid })} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
@@ -3174,7 +3201,7 @@
         <div class="hub">
           <div class="hubtop">
             {#if nDrag}<h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>{:else}<h1 class="hubh">Analysen fant ingen strukturerte drag</h1>{/if}
-            {#if storedAv !== null && storedAv < ANALYSIS_VERSION}<button class="lnk avup" onclick={updateSummary} title="Feeden viser funnene fra analyseversjon {storedAv}">Analysert med versjon {storedAv} · oppdater til {ANALYSIS_VERSION}</button>{/if}
+            {#if storedMv !== null && storedMv !== MODEL_VERSION}<button class="lnk avup" onclick={updateSummary} title="Feeden viser funnene fra modell {storedMv}">Analysert med modell {storedMv} · oppdater til {MODEL_VERSION}</button>{/if}
             {#if sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'}{@render star(isFavAny('ritt'), () => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' }))}{/if}
             {#if timing.blocks.length}<button class="hubbtn play" onclick={() => playBlock(0)} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>{/if}
           </div>
@@ -3912,6 +3939,9 @@
   .ptests b { color: var(--text-primary); }
   .profile .tile.next { margin-top: 18px; }
   .avup { font-size: 13px; color: var(--text-secondary); }
+  .ldv { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ldv button { padding: 7px 12px; border-radius: 10px; border: 1.5px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
+  .ldv button.on { border-color: var(--text-primary); font-weight: 700; }
   .pgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 18px 28px; align-items: start; margin-top: 6px; }
   @media (max-width: 820px) { .pgrid { grid-template-columns: minmax(0, 1fr); } }
   .profile .ttt td:nth-child(6), .profile .ttt th:nth-child(6) { text-align: left; }
