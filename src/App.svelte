@@ -344,6 +344,8 @@
   /** Start og slutt du har rettet på drag i treningen som er åpen (choices, på treningens id). */
   const segFix = $derived.by(() => choices.segFix(curSid));
   /** Treningen uten bane har ingen bolker: start og nøkkel fra sykkelfila. */
+  /** Treningen er inne (Zwift o.l.): farten er bare regnet, så vi viser puls i stedet. */
+  const indoor = $derived(!!rawRide?.indoor);
   const dayStartMs = $derived(timing?.blocks[0]?.startMs ?? rawRide?.samples[0]?.ms ?? null);
   /** Vekten som gjaldt dagen som er lastet (eller nå, uten trening). */
   const riderKg = $derived(weightAt(weightLog, dayStartMs ?? Date.now(), riderKgSet));
@@ -1746,7 +1748,7 @@
   }
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), funnene samles på én side. */
   /** Ett intervall inni en serie (rad i det samlede kortet). */
-  interface SubRow { id: string; n: number; w: number | null; kmh: number; hr: number | null; note: string; href: string; low: boolean }
+  interface SubRow { id: string; n: number; w: number | null; kmh: number | null; hr: number | null; note: string; href: string; low: boolean }
   interface MultiRow { hrNote?: string | null; cause?: Cause; causeAlt?: Cause[]; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
   /**
    * Feeden på funnsiden: alle lagrede treninger, nyeste først, med funnene som ble lagret da de ble analysert.
@@ -2403,7 +2405,7 @@
       <ol class="freps">
         {#each r.sub as x (x.id)}
           <li><button class:low={x.low} onclick={() => inSession(r.sid, () => nav(x.href))}>
-            <span class="rn">{x.n}</span><span class="rw">{x.w === null ? '–' : Math.round(x.w)} W</span><span class="rk">{nb2(x.kmh, 1)} km/t</span>{#if x.hr !== null}<span class="rh">{Math.round(x.hr)} bpm</span>{/if}<span class="rnote">{x.note}</span><span class="rgo" aria-hidden="true">›</span>
+            <span class="rn">{x.n}</span><span class="rw">{x.w === null ? '–' : Math.round(x.w)} W</span>{#if x.kmh !== null}<span class="rk">{nb2(x.kmh, 1)} km/t</span>{/if}{#if x.hr !== null}<span class="rh">{Math.round(x.hr)} bpm</span>{/if}<span class="rnote">{x.note}</span><span class="rgo" aria-hidden="true">›</span>
           </button></li>
         {/each}
       </ol>
@@ -2813,7 +2815,7 @@
           {#if intervals}
             <section class="rsec" bind:this={rsecs[2 + f200s.length]}>
               <div class="rtop"><h2>Intervaller</h2><ExportBar kind="pdf" target={() => [rsecs[2 + f200s.length]]} name="Intervaller {day}" /></div>
-              <IntervalPanel report={intervals} />
+              <IntervalPanel report={intervals} speed={!indoor} />
             </section>
           {/if}
         </div>
@@ -3173,7 +3175,7 @@
             <div class="kpis">
               <div><span>Tid</span><b>{fmtTime(x.duration)}</b>{#if x.laps}<small>{x.laps} runder</small>{:else}<small>{NO_TRACK.toLowerCase()}</small>{/if}</div>
               {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W{x.wIn !== null && x.wOut !== null ? `, inn ${Math.round(x.wIn)} → ut ${Math.round(x.wOut)}` : ''}</small></div>{/if}
-              {#if x.kmh}<div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>{/if}
+              {#if x.kmh && !indoor}<div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>{/if}
               <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>{isTrackless(x.segment) ? '% variasjon i watt (10 s)' : '% variasjon i rundetid'}</small></div>
               {#if isTrackless(x.segment)}{#if x.fadeW !== null}<div><span>Fall i draget</span><b>{x.fadeW >= 0 ? '+' : '−'}{Math.abs(x.fadeW).toFixed(1)}</b><small>% watt, siste mot første tredjedel</small></div>{/if}{:else}<div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>{/if}
               {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{x.hrStart !== null && x.hrEnd !== null ? `, inn ${Math.round(x.hrStart)} → ut ${Math.round(x.hrEnd)}` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
@@ -3232,13 +3234,14 @@
             <div class="kpis">
               <div><span>Drag</span><b>{sr.rows.length}</b><small>{fmtTime(sr.rows.reduce((a, x) => a + x.duration, 0))} til sammen</small></div>
               {#if wAvg !== null}<div><span>Snittwatt</span><b><Roll value={wAvg} /></b><small>W</small></div>{/if}
-              {#if kAvg}<div><span>Snittfart</span><b><Roll value={kAvg} digits={1} /></b><small>km/t</small></div>{/if}
+              {#if kAvg && !indoor}<div><span>Snittfart</span><b><Roll value={kAvg} digits={1} /></b><small>km/t</small></div>{/if}
+              {#if indoor && sr.rows[0].hrEnd !== null && sr.rows[sr.rows.length - 1].hrEnd !== null}<div><span>Puls ut, første → siste</span><b>{Math.round(sr.rows[0].hrEnd!)} → {Math.round(sr.rows[sr.rows.length - 1].hrEnd!)}</b><small>bpm</small></div>{/if}
               {#if seriesReport.dropW !== null}<div><span>Siste mot første</span><b>{seriesReport.dropW >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropW).toFixed(1)}</b><small>% watt</small></div>{/if}
               {#if kAvg && !isTrackless(sr.rows[0].segment)}<div><span>Fart, siste mot første</span><b>{seriesReport.dropKmh >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropKmh).toFixed(1)}</b><small>%</small></div>{/if}
             </div>
             <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis hele serien" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
               segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
-            <IntervalPanel report={seriesReport} onjump={play} onremove={(sg) => setInSeries(sg.id, false)} cda={cdaBySeg} wbal={wbalBySeg} />
+            <IntervalPanel report={seriesReport} speed={!indoor} onjump={play} onremove={(sg) => setInSeries(sg.id, false)} cda={cdaBySeg} wbal={wbalBySeg} />
           </div>
         {:else}
           <p class="muted">Fant ikke denne serien i treningen.</p>

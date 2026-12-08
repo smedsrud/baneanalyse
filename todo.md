@@ -1,4 +1,13 @@
 # TODO
+lagt til av meg:
+-Levende datavisualiseringer, Adaptive grensesnitt, Grensesnitt med kontinuitet
+-inne intervaller, lite interessant med fart der. kan strykes fra feed, hr inn og ut er det som gjelder. ev. rr/hrv hvis vi får inn det. 
+## Grensesnitt: levende, adaptivt og med kontinuitet (8.12)
+- [ ] **Levende datavisualiseringer:** grafer som tegner seg opp og glir mellom tilstander i stedet for å hoppe (Svelte `tweened`/`spring`, overganger). Først: bytte watt/fart og tid/distanse, zoom i dagsgrafen, og RR-opptaket live.
+- [ ] **Adaptive grensesnitt:** vis det som gjelder for treningen og enheten. Inne: puls inn → ut, ikke fart (gjort i feeden, på seriesiden og dragsiden 8.12). Videre: F200 mot intervaller mot rolig, telefon på banen mot PC hjemme.
+- [ ] **Adaptivt etter bruksmønsteret ditt:** appen lærer hva du gjør etter opplasting og gjør det før du ber om det. Motsatt av Strava, der du alltid må gå tilbake på en lagret trening for å skjule kartet eller fylle ut et felt som ikke vises første gang. Eksempler: åpne treningen på siden du pleier å gå til (F200, serie), vis notatfeltet med en gang hvis du ofte skriver notater, foreslå typen (test, ritt) du pleier å sette, og husk visningsvalg per type trening.
+- [ ] **Grensesnitt med kontinuitet:** kortet eller grafen glir over i neste side (feed → serie → drag) med View Transitions, i stedet for sideskift.
+- [ ] **Knapper reagerer på berøring** (rundeboksene i dagsgrafen gjort 8.12, resten gjenstår): synlig trykk (litt nedskalering eller mørkere) med en gang fingeren treffer, også på telefon, der `:hover` ikke finnes.
 
 ## Testdag 6.12: synk, kadens, trappetest (LT1/LT2, CdA/Crr) og 500 m
 Fra lett til hardt. Samme gir og samme stilling hele dagen. Noter dekktrykk, gir, temperatur i hallen og vekt.
@@ -18,6 +27,11 @@ Lap-trykk bare ved start, ved hvert stopp og ved hvert trinnskifte i trappeteste
 - [ ] Polar: få økta inn i Polar Flow (Beat synket ikke korte økter; prøv Flow-appen) og finn RR-eksport på flow.polar.com. Legg eksempelfila i roten.
 - [ ] Appen: innlesing av RR-fil (Polar Flow), koblet på klokkeslett til FIT og MyLaps.
 - [ ] Appen: DFA-α1 i glidende vinduer (ca 2 min), LT1 ved α1 ≈ 0,75 og LT2 ved ≈ 0,5, i watt og puls. Vis i profilen.
+- [ ] **Bygges (bestemt 7.12): RR-opptak i appen.** Chrome (Web Bluetooth) på Mac/PC eller Android, for rulla. H10 sender RR i den vanlige pulsmeldingen (0x180D/0x2A37, flere RR per melding, 1/1024 s), og tåler to tilkoblinger (Zwift + Chrome). Virker ikke i Safari på iPhone; på banen trengs fortsatt en app med RR-eksport (engangskjøp, for eksempel iOSHrAnalysisPH10 Pro eller HRV Logger; Elite HRV og Kubios gir ikke RR ut gratis). Forbilde: github.com/williamma621/HRV-Recording-Webapp (MIT, ca 20 linjer for lesingen), men den mangler klokkeslett.
+  - Klokkeslett: lagre starttid (epoch) og tid per Bluetooth-melding, så fila kan synkes mot Zwift/Karoo på klokka. Reserve: synk på pulskurven mot FIT-fila (samme H10).
+  - Lagres løpende på enheten (IndexedDB), så ingenting forsvinner hvis fanen lukkes. Kobles til treningen når FIT-fila lastes opp. Eksport til CSV.
+  - Live-visning i vår stil: puls, RR (tachogram), RMSSD og DFA-α1 i glidende vindu, andel feilslag. Svelte-overganger og tall som ruller (Roll), som i resten av appen.
+  - Etterpå: DFA-α1 i dagsgrafen og LT1/LT2 i profilen (punktene under).
 - [ ] Appen: kjenne igjen trappetest (trinn med jevn watt), og anslag på LT1/LT2 fra puls per watt også uten RR.
 - [ ] Appen: LT2 fra CP og pulsen i lange drag rundt CP (uten egen test).
 
@@ -92,6 +106,11 @@ Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favori
 - [ ] Innstillinger som egen komponent.
 - [ ] Dagen, dragsidene (F200, intervall, serie, tempoløp, eget drag) og avspillingen som egne komponenter. Størst og mest risiko.
 - [ ] Etter hvert steg: sammenlign sidetekster og skjermbilder før/etter (to versjoner av appen side om side), som for modellen og favorittene.
+
+## Watt-balanse venstre/høyre (funnet 7.12)
+Karoo-filene har `leftRightBalance` hvert sekund fra Wahoo-måleren. Snitt ca 48 % alle dager, 1–2 prosentpoeng lavere over 400 W. Høyre-flagget står aldri, så vi vet ikke hvilken side tallet er: sjekk V/H på Karoo-skjermen. 0 % og 100 % (ca 2 % av sekundene) er sekunder med nesten ingen watt eller ett tråkk og må filtreres bort.
+- [ ] Balanse (vektet etter watt) per drag, og i starten av tempoløp og sprinter (første 5 s og 5–15 s). 500 m 6.12: 100 % første sekund (ett bein), 49–56 % i 2.–7. s, 43–48 % fra kadens 65–70.
+- [ ] Test av startfot: 4 × 60 m stående start med full pause, vekselvis venstre og høyre fot foran, noter startfoten. Sammenlign watt og fart etter 2, 3 og 5 s.
 
 ## Intervallsett: aktiv eller passiv pause
 - [ ] Et intervallsett (serie) får metadata om pausen mellom dragene: **aktiv pause** (tråkker videre, rolig) eller **passiv pause** (står/ruller uten å tråkke). Kan gjettes fra watten i pausen (for eksempel snitt over/under ca 30 % av FTP) og rettes av deg på seriesiden.

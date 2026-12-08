@@ -467,6 +467,8 @@
     const a = at(px);
     hover = a ? { ...a, x: xOf(a.bi, a.t) } : null;
   }
+  /** Skalering for trykket: 2,5 px mindre på hver led, uansett hvor bred eller høy boksen er. */
+  const press = (px: number) => String(Math.max(0.6, 1 - 2.5 / Math.max(1, px)));
   function ondown(e: PointerEvent) {
     if ((e.target as Element).closest('.seg, .act, .grp') || e.button > 0) return;
     const px = pxOf(e);
@@ -582,7 +584,7 @@
         {#if ro.x1 - ro.x0 > 50}<text x={(ro.x0 + ro.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn roll" text-anchor="middle">rollout</text>{/if}
       {/each}
       {#each laps as l (l.bi + ':' + l.k)}
-        <rect x={l.x0 + 0.5} y={r0} width={Math.max(1, l.x1 - l.x0 - 1)} height={r1 - r0} rx="2" class="lapb" class:cur={!!hover && hover.bi === l.bi && hover.t >= l.t0 && hover.t < l.t1} class:sel={!!lapSel && laps.indexOf(l) >= lapSel[0] && laps.indexOf(l) <= lapSel[1]} />
+        <rect x={l.x0 + 0.5} y={r0} width={Math.max(1, l.x1 - l.x0 - 1)} height={r1 - r0} rx="2" class="lapb" style:--sx={press(l.x1 - l.x0 - 1)} style:--sy={press(r1 - r0)} class:cur={!!hover && hover.bi === l.bi && hover.t >= l.t0 && hover.t < l.t1} class:sel={!!lapSel && laps.indexOf(l) >= lapSel[0] && laps.indexOf(l) <= lapSel[1]} class:press={drag?.lap0 !== undefined && drag.lap1 !== undefined && laps.indexOf(l) >= Math.min(drag.lap0, drag.lap1) && laps.indexOf(l) <= Math.max(drag.lap0, drag.lap1)} />
         {@const lx = lapLabel?.(l.bi, l.k)}
         {@const lt = lx && l.x1 - l.x0 > (String(l.n).length + lx.length + 3) * 6.5 + 8 ? `${l.n} · ${lx}` : String(l.n)}
         {#if l.x1 - l.x0 > lt.length * 7 + 6 || (lt !== String(l.n) && l.x1 - l.x0 > lt.length * 6.5 + 8)}<text x={(l.x0 + l.x1) / 2} y={(r0 + r1) / 2 + 4} class="lapn" text-anchor="middle">{lt}</text>{/if}
@@ -703,6 +705,18 @@
   svg.zoomed { cursor: zoom-out; }
   .brush { fill: color-mix(in srgb, var(--brand-cyan) 18%, transparent); stroke: var(--brand-cyan); stroke-width: 1; pointer-events: none; }
   .lapb { fill: var(--grid-strong); opacity: 0.55; }
+  /* Trykkes litt inn under fingeren og fjærer tilbake, som en fysisk knapp */
+  /* Trykkes inn og spretter ut igjen én gang, som myk gummi: like mange piksler inn på hver led (--sx, --sy) */
+  .lapb { transform-box: fill-box; transform-origin: center; }
+  .lapb.press { animation: squish 520ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+  @keyframes squish {
+    0% { transform: scale(1, 1); }
+    18% { transform: scale(var(--sx), var(--sy)); }
+    42% { transform: scale(calc(1 + (1 - var(--sx)) * 0.4), calc(1 + (1 - var(--sy)) * 0.4)); }
+    64% { transform: scale(calc(1 - (1 - var(--sx)) * 0.15), calc(1 - (1 - var(--sy)) * 0.15)); }
+    82% { transform: scale(calc(1 + (1 - var(--sx)) * 0.05), calc(1 + (1 - var(--sy)) * 0.05)); }
+    100% { transform: scale(1, 1); }
+  }
   .lapb.cur { opacity: 1; }
   .lapb.roll { opacity: 0.3; }
   .lapb.nt { opacity: 0.18; }

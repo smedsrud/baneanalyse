@@ -45,6 +45,6 @@ export const MODEL_CHANGES: { v: string; date: string; title: string; text: stri
   },
   {
     v: '1.2', date: '2026-12-07', title: 'Ryddigere feed',
-    text: 'Harde drag (enkeltdrag utenfor serier) står på dagen, ikke i feeden. Godt grunnlag for CdA i feeden krever minst 8 jevne runder i stillingen, som i posisjonstesten. Endrer du samme tall flere ganger samme dag, logges bare den siste endringen.',
+    text: 'Harde drag (enkeltdrag utenfor serier) står på dagen, ikke i feeden. Godt grunnlag for CdA i feeden krever minst 8 jevne runder i stillingen, som i posisjonstesten. Endrer du samme tall flere ganger samme dag, logges bare den siste endringen. Intervaller inne viser puls inn → ut i stedet for fart i feeden.',
   },
 ];

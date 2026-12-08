@@ -4,7 +4,7 @@
   import { fmtTime } from '../model';
   import Checks from './Checks.svelte';
 
-  let { report, onjump, onremove, cda = {}, wbal = {} }: { report: IntervalReport; onjump?: (s: Segment) => void; onremove?: (s: Segment) => void; cda?: Record<string, number | null>; wbal?: Record<string, [number | null, number | null]> } = $props();
+  let { report, onjump, onremove, cda = {}, wbal = {}, speed = true }: { report: IntervalReport; /** Vis fart (av inne, der farten bare er regnet). */ speed?: boolean; onjump?: (s: Segment) => void; onremove?: (s: Segment) => void; cda?: Record<string, number | null>; wbal?: Record<string, [number | null, number | null]> } = $props();
   const hasWbal = $derived(report.rows.some((x) => wbal[x.segment.id]?.[0] != null));
   const kj = (x: number | null | undefined) => (x == null ? '–' : x.toFixed(1).replace('.', ','));
   const hasCda = $derived(report.rows.some((x) => cda[x.segment.id] != null));
@@ -40,7 +40,7 @@
         <tr>
           <th>Drag</th><th>Varighet</th><th>Runder</th>
           {#if hasW}<th>Snittwatt</th><th class="barcol" aria-label="Watt i forhold til beste"></th><th title="Første hele runde etter akselerasjonen → siste runde">Watt inn → ut</th>{/if}
-          <th>km/t</th>{#if has100}<th title="Beste halve runde (start/mål til 100 m-streken, eller tilbake), regnet fra sykkeldata. Hold over for alle.">Beste 100 m</th>{/if}<th title="Variasjon i rundetid">Jevnhet</th><th class="sparkcol" aria-label="Rundetidene"></th><th title="Fart, siste mot første tredjedel">Fall i draget</th>
+          {#if speed}<th>km/t</th>{/if}{#if has100}<th title="Beste halve runde (start/mål til 100 m-streken, eller tilbake), regnet fra sykkeldata. Hold over for alle.">Beste 100 m</th>{/if}<th title="Variasjon i rundetid">Jevnhet</th><th class="sparkcol" aria-label="Rundetidene"></th><th title="Fart, siste mot første tredjedel">Fall i draget</th>
           {#if hasW}<th title="Snittwatt i forhold til første drag">Mot første</th>{/if}
           {#if hasHr}<th>Puls</th><th title="Snitt 10 s før start → siste 10 s">Puls inn → ut</th>{/if}
           {#if hasWbal}<th title="Anaerob reserve ved start → ved slutt av draget (kJ)">W′bal inn → ut</th>{/if}
@@ -59,7 +59,7 @@
               <td class="barcol"><span class="bar" style:width="{((x.avgW ?? 0) / maxW) * 100}%"></span></td>
               <td>{x.wIn === null ? '–' : Math.round(x.wIn)} → {x.wOut === null ? '–' : Math.round(x.wOut)}</td>
             {/if}
-            <td>{x.kmh.toFixed(1)}</td>
+            {#if speed}<td>{x.kmh.toFixed(1)}</td>{/if}
             {#if has100}<td title={x.split100 ? `Alle 100 m: ${x.split100.map(s2).join(' · ')}` : ''}>{x.best100 === null ? '–' : s2(x.best100)}</td>{/if}
             <td>{x.lapCv.toFixed(1)} %</td>
             <td class="sparkcol">{@render spark(x)}</td>

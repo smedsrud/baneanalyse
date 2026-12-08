@@ -325,6 +325,7 @@ export function analyseFull(inp: FullInput) {
     const base = { potential: null, gainText: null, focusId: null, best: false, sid };
     const pct = (x: number) => `${x >= 0 ? '+' : '−'}${nb2(Math.abs(x), 0)} %`;
     const tr = series.filter((sr) => sr.rows.some((x) => isTrackless(x.segment)));
+    const indoor = !!rawRide?.indoor;
     for (const sr of tr) {
       const ws = sr.rows.map((x) => x.avgW).filter((w): w is number => w !== null);
       const avg = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : null;
@@ -332,7 +333,10 @@ export function analyseFull(inp: FullInput) {
       const drop = f.avgW && l.avgW ? ((l.avgW - f.avgW) / f.avgW) * 100 : null;
       out.push({ ...base, id: sr.id, kind: 'interval', type: 'Intervaller', label: `Intervaller ${sr.label}`, now: avg !== null ? `snitt ${Math.round(avg)} W` : '',
         finding: drop === null ? '' : Math.abs(drop) < 2 ? 'Likt gjennomført.' : `Siste mot første: ${pct(drop)} watt.`, href: `#/serie/${encodeURIComponent(sr.id)}`,
-        sub: sr.rows.map((x, i) => ({ id: x.segment.id, n: i + 1, w: x.avgW, kmh: x.kmh, hr: x.avgHr, note: x.wIn !== null && x.wOut !== null ? `inn ${Math.round(x.wIn)} → ut ${Math.round(x.wOut)} W` : '', href: `#/intervall/${encodeURIComponent(x.segment.id)}`, low: false })) });
+        sub: sr.rows.map((x, i) => ({ id: x.segment.id, n: i + 1, w: x.avgW, href: `#/intervall/${encodeURIComponent(x.segment.id)}`, low: false,
+          // Inne er farten bare regnet (Zwift): pulsen inn → ut sier mer
+          ...(indoor ? { kmh: null, hr: null, note: x.hrStart !== null && x.hrEnd !== null ? `puls ${Math.round(x.hrStart)} → ${Math.round(x.hrEnd)}` : '' }
+            : { kmh: x.kmh, hr: x.avgHr, note: x.wIn !== null && x.wOut !== null ? `inn ${Math.round(x.wIn)} → ut ${Math.round(x.wOut)} W` : '' }) })) });
     }
     for (const x of tracklessRows) if (!tr.some((sr) => sr.rows.includes(x)))
       out.push({ ...base, id: x.segment.id, kind: 'interval', type: 'Intervall', label: segmentLabel(x.segment), now: x.avgW !== null ? `${Math.round(x.avgW)} W` : '', finding: fmtTime(x.duration), href: `#/intervall/${encodeURIComponent(x.segment.id)}` });
