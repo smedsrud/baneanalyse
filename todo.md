@@ -7,6 +7,15 @@
 - **Visning:** adaptiv feed som glir fra dag til serie til drag, i dine egne ord.
 - **Skiller seg fra andre:** koblingen mellom tidtakingsfil og Karoo, og F200 som energimodell (se «Konkurrenter og marked»).
 - **Åpne valg:** (1) bare for deg, eller klubb og andre ryttere (flere baner og rytterprofiler)? (2) bare etter økta, eller også live på Karoo? (3) låse synk og kalibrering først, eller legge til flere løpstyper først?
+
+se mappen inspirasjon - vi kan lage en "virtuell vindtunell" der man går enda dypere inn på forskjellige posisjoner og utstyr. 
+Adaptive Insights
+se https://momnium.com/tools/gear-calculator
+se https://momnium.com/tools/metabolism
+se https://www.trackcycling.org/tools.html
+se https://www.velodrome.shop/faqtips
+vi kan innføre en mer adaptivt design eller evolving interface, basert på brukerns/ rytterns egenskaper - sprinter eller endourance?
+automatsk legge til en bra utført økt i en sammenligning mot andre 
 lagt til av meg:
 -Levende datavisualiseringer, Adaptive grensesnitt, Grensesnitt med kontinuitet
 -inne intervaller, lite interessant med fart der. kan strykes fra feed, hr inn og ut er det som gjelder. ev. rr/hrv hvis vi får inn det. 
@@ -16,6 +25,39 @@ lagt til av meg:
 - [ ] **Adaptivt etter bruksmønsteret ditt:** appen lærer hva du gjør etter opplasting og gjør det før du ber om det. Motsatt av Strava, der du alltid må gå tilbake på en lagret trening for å skjule kartet eller fylle ut et felt som ikke vises første gang. Eksempler: åpne treningen på siden du pleier å gå til (F200, serie), vis notatfeltet med en gang hvis du ofte skriver notater, foreslå typen (test, ritt) du pleier å sette, og husk visningsvalg per type trening.
 - [ ] **Grensesnitt med kontinuitet:** kortet eller grafen glir over i neste side (feed → serie → drag) med View Transitions, i stedet for sideskift.
 - [ ] **Knapper reagerer på berøring** (rundeboksene i dagsgrafen gjort 8.12, resten gjenstår): synlig trykk (litt nedskalering eller mørkere) med en gang fingeren treffer, også på telefon, der `:hover` ikke finnes.
+
+## Analysen: hva vi ser etter (notat 11.12)
+Analyseteksten er kjernen. Disse spørsmålene skal den kunne svare på, per drag og ved sammenligning:
+- Raskere fordi kapasiteten har økt, fordi teknikken er bedre, fordi CdA er lavere, eller fordi kreftene er bedre disponert?
+- Hvilke forbedringer har faktisk gitt utslag i konkurranse?
+- [ ] **Taktisk eller fysiologisk** som hovedspørsmål når to drag sammenlignes (finnes for F200 som «Taktikk»/«Krefter», utvid til sammenligning og andre øvelser).
+- [ ] Per øvelse: F200 (inngangsfart, akselerasjon, toppfart, fartstap), 500 m/kilo (start, akselerasjon, stabilisering, avslutning; kilo mangler ekte løp), 3/4 km forfølgelse (rundetider, pacing, effektfordeling, fatigue), sprint (akselerasjon, toppfart, disponering), intervaller (repetisjonsevne, variasjon mellom drag, restitusjon; se «Intervallsett: aktiv eller passiv pause»).
+- [ ] **Form på analyseteksten** (bilde «Session insights» i `Til inspirasjon/`, 8.12): tre deler. Prestasjon (tid mot forrige sammenlignbare forsøk), gjennomføring (ett forbedringsområde, f.eks. «oppkjøringen: lavere fart inn i målesonen enn i ditt beste forsøk») og foreslått test (f.eks. «gjenta F200 med fokus på oppkjøring, hold resten likt»). Foreslått test er det samme som «anbefalte tester» under Gratis/Pro.
+- [ ] **Adaptive innsikter** (bilde med tekst i `Til inspirasjon/`, 8.12): ikke de samme innsiktene for alle. Sprinter får akselerasjon, forfølgelsesrytter pacing, aero-rytter CdA. Ser brukeren ofte på W′bal, løftes den fram. Henger sammen med «Adaptivt etter bruksmønsteret ditt» under Grensesnitt.
+- NB fastnav: kadens = fart og watt/kg = watt i samme gir. Kadens som eget mål gir bare mening ved stående start.
+
+## Visualisering: fra gimmick til verktøy (notat 11.12)
+Problemet i dag er unøyaktig posisjon. Det må løses før noe av det under er verdt å bygge.
+- [ ] **Debug-visning bak `?debug`:** vis under avspilling (på skjermen, ikke konsoll per bilde):
+  1. rawPosition: distanse fra hjul/kadens (`dAt(t)` i `model.ts`)
+  2. correctedPosition: skalert til 200 m mellom passeringene (`positionAt`)
+  3. renderedPosition: punktet i 3D (`dFromMeters` + sideforskyvning i `Track3D.svelte`)
+  4. synkforskyvningen (±1 s ≈ ±17 m i 60 km/t, trolig største feilkilde)
+  pluss én linje per passering med avvik.
+- [ ] **Mål feilen:** regn posisjonen uten 100 m-passeringen (MyLaps) og se hvor langt fra 100 m den havner ved passering. Gir feil i meter per runde, og et tall å måle forbedringer mot.
+- [ ] Begrensning: Karoo logger 1 Hz, ca 17 m mellom punkter i 60 km/t (ca 12 per runde). Sving mot langside går, meterpresisjon ikke.
+- [ ] **A. Velg hva som farger banen:** watt, fart, akselerasjon (finnes for watt i `WattMap`/`Track3D`). Kadens og watt/kg gir samme bilde på fastnav.
+- [ ] **B. Akselerasjon og fartstap langs banen:** hvor starter akselerasjonen, hvor lenge, hvor kraftig, hvor tapes fart, hvor mye gjenvinnes på langsiden. Piler langs banen. Fartstap i sving er delvis geometri (høyde/dykk, sykkelen går lengre vei enn tyngdepunktet når den lener seg) og må regnes mot modellen, ellers blir det misvisende. Ikke «bremsing», det er ingen brems.
+- [ ] **C. To drag i samme 3D-modell:** hvor raskere, mer watt, tid vunnet/tapt, taktisk eller fysiologisk (bygger på `FavCompare` og spøkelsesrytteren).
+- [ ] **D. Strategier i 3D:** fysikkmodellen finnes (`ideal.ts`). Nytt: simuler jevn effekt, hard start, kontrollert første halvdel, hard siste km, optimal ut fra CP/W′, og spill av mot faktisk gjennomføring. Se også ideell fordeling for forfølgelse under Tempoløp.
+- [ ] **Sensitivitet: hva er en endring verdt** (bilde Swiss Side i `Til inspirasjon/`, 8.12): tabell med tid spart på F200 (og forfølgelse) for +1 W, −0,5 kg, −0,001 CdA og −0,0001 Crr, regnet med `ideal.ts` for rytterens egne tall. Grunnlag for «virtuell vindtunnel» øverst i todo.
+- [ ] **Optimal plan per del av banen** (samme bilde): watt per del (sving/langside/dykk) og om aero, watt eller masse betyr mest der. Bane-varianten av Swiss Sides segmenttabell.
+- [ ] **Klikk et sted på banen:** alle paneler viser data for det området (krever nøyaktig posisjon, se over).
+
+## Gratis/Pro (notat 11.12, beslutning, ikke bygg ennå)
+- Gratis, forstå prestasjonen: full analyse av enkelttreninger, runde- og splittider, watt/puls/kadens/fart, taktisk analyse, grunnleggende pacing, enkle fysiologiske nøkkeltall, lokal historikk.
+- Pro, forbedre prestasjonen: individuell prestasjonsmodell, kalibrering av fysiologiske parametere, avansert CdA/aero-simulering, kontrafaktiske scenarier, optimal pacing, sammenligning av mange treninger og konkurranser, utvikling og begrensende faktorer, anbefalte tester.
+- [ ] Avklar: appen har ingen konto eller server (det skiller den fra konkurrentene). Pro krever en måte å låse opp på. Flere Pro-punkter finnes allerede gratis (ideell F200 og tapt tid er kontrafaktiske, CP/W′ i profilen).
 
 ## Testdag 6.12: synk, kadens, trappetest (LT1/LT2, CdA/Crr) og 500 m
 Fra lett til hardt. Samme gir og samme stilling hele dagen. Noter dekktrykk, gir, temperatur i hallen og vekt.
@@ -40,6 +82,11 @@ Lap-trykk bare ved start, ved hvert stopp og ved hvert trinnskifte i trappeteste
   - Lagres løpende på enheten (IndexedDB), så ingenting forsvinner hvis fanen lukkes. Kobles til treningen når FIT-fila lastes opp. Eksport til CSV.
   - Live-visning i vår stil: puls, RR (tachogram), RMSSD og DFA-α1 i glidende vindu, andel feilslag. Svelte-overganger og tall som ruller (Roll), som i resten av appen.
   - Etterpå: DFA-α1 i dagsgrafen og LT1/LT2 i profilen (punktene under).
+  - [x] Steg 1 (15.12, testet med H10 i ro 16.12: 0 % feilslag, α1 1,33, RMSSD 12): tilkobling på profilsiden («Puls og RR»), puls, RR, hudkontakt og batteri, feilslag (utenfor 300–2000 ms eller > 20 % fra median), RMSSD siste min, RR-graf (`RrChart`) med bpm på høyre akse (`hrm.svelte.ts`).
+  - [x] Steg 2 (15.12): lagres i IndexedDB (egen tabell `rr`, databaseversjon 3) hvert 10. s og ved stopp, med i backupen. Siste opptak vises når appen åpnes; mer enn 10 min siden siste slag gir nytt opptak.
+  - [x] Steg 3 (15.12): DFA-α1 (bokser 4–16 slag, vindu 2 min, hvert 5. s; null ved > 5 % feilslag eller < 80 gode slag). Høyre akse i RR-grafen 0–1,5 med strek ved 0,75 (LT1) og 0,5 (LT2); RMSSD i avlesningen. Testet på kunstig støy (hvit 0,67, brun 1,54), ikke på ekte opptak.
+  - [ ] Steg 4: koble til treningen på klokkeslett, så α1 kan stå mot watt (LT1/LT2 i watt og puls).
+  - [ ] Vurder senere: Polars egen strøm (PMD) gir EKG 130 Hz og akselerometer, også fra Chrome. EKG gir sikrere slagtider og feilslag.
 - [ ] Appen: kjenne igjen trappetest (trinn med jevn watt), og anslag på LT1/LT2 fra puls per watt også uten RR.
 - [ ] Appen: LT2 fra CP og pulsen i lange drag rundt CP (uten egen test).
 - [ ] **Watt i LT1/LT2-testen på rulla (16.12).** Trappetesten i Zwift måler i dag bare RR/puls. Legg på watt fra trenerens watt (Zwift-FIT) per trinn: snittwatt de siste 1–2 min av hvert trinn (puls og α1 henger 30–60 s etter), og interpolér mellom trinnene til α1 krysser 0,75 (LT1) og 0,5 (LT2). Vis watt og puls ved begge.

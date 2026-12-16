@@ -1,0 +1,41 @@
+<workout_file>
+    <author>M.Opheim-Smedsrud (Team Gåping)</author>
+    <name>Trappetest DFA-α1 150–360 W</name>
+    <description>Trappetest for LT1/LT2 fra DFA-α1. 10 min rolig, så 4 min per trinn fra 150 W, +30 W per trinn. Sitt, jevn kadens rundt 90, ikke snakk. Stopp ett–to trinn etter at α1 er under 0,5. Watt regnet for FTP 310 i Zwift.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="TEST"/>
+    </tags>
+    <workout>
+        <SteadyState Duration="600" Power="0.3548" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Rolig oppvarming 110 W. Fukt beltet og start opptaket i appen."/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="0.4839" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 1: 150 W. Noter klokkeslettet."/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="0.5806" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 2: 180 W"/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="0.6774" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 3: 210 W"/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="0.7742" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 4: 240 W"/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="0.8710" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 5: 270 W"/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="0.9677" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 6: 300 W"/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="1.0645" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 7: 330 W"/>
+        </SteadyState>
+        <SteadyState Duration="240" Power="1.1613" Cadence="90" pace="0">
+            <textevent timeoffset="0" message="Trinn 8: 360 W. Hopp til nedkjøring når det blir for tungt."/>
+        </SteadyState>
+        <SteadyState Duration="300" Power="0.3226" Cadence="85" pace="0">
+            <textevent timeoffset="0" message="Nedkjøring 100 W. Stopp opptaket i appen etterpå."/>
+        </SteadyState>
+    </workout>
+</workout_file>

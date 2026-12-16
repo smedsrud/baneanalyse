@@ -64,6 +64,8 @@
   import { favStore, type Fav } from './lib/favs.svelte';
   import FavLists from './lib/components/FavLists.svelte';
   import CdaChart from './lib/components/CdaChart.svelte';
+  import RrChart from './lib/components/RrChart.svelte';
+  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1 } from './lib/hrm.svelte';
   import CdaScale from './lib/components/CdaScale.svelte';
   import PickDialog from './lib/components/PickDialog.svelte';
   import ModelPage, { type ModelCard, type ModelEvent } from './lib/components/ModelPage.svelte';
@@ -2522,6 +2524,30 @@
         wSizeSet !== null ? 'Satt under Innstillinger' : cpFit ? 'Fra wattkurven 3–20 min, sammen med CP. Brukes i analysen når treningen krever mindre.' : 'Anslås fra hver trening til wattkurven har lange drag')}
     </ul>
 
+    <h2 class="gh">Puls og RR {#if hrm.state !== 'off'}<small>{hrm.name}{hrm.battery !== null ? ` · batteri ${hrm.battery} %` : ''}{hrm.state === 'lost' ? ' · mistet forbindelsen' : hrm.state === 'connecting' ? ' · kobler til' : ''}{hrm.contact === false ? ' · ingen hudkontakt' : ''}</small>{/if}</h2>
+    {#if hrm.beats.length}
+      {@const ok = hrm.beats.filter((b) => !b.bad).length}
+      {@const rm = rmssd(hrm.beats, hrm.beats.at(-1)!.ms)}
+      {@const a1 = dfaA1(hrm.beats, hrm.beats.at(-1)!.ms)}
+      <div class="kpis ttk">
+        <div><span>Puls</span><b>{hrm.state === 'on' ? hrm.hr ?? '–' : '–'}</b><small>bpm</small></div>
+        <div><span>RR</span><b>{hrm.beats.at(-1)!.rr}</b><small>ms</small></div>
+        <div><span>RMSSD</span><b>{rm !== null ? Math.round(rm) : '–'}</b><small>ms · siste min</small></div>
+        <div><span>DFA-α1</span><b>{a1 !== null ? nb2(a1) : '–'}</b><small>siste 2 min</small></div>
+        <div><span>Feilslag</span><b>{nb2((100 * (hrm.beats.length - ok)) / hrm.beats.length, 1)}</b><small>% av {hrm.beats.length} slag</small></div>
+      </div>
+      <RrChart beats={hrm.beats} startMs={hrm.startMs!} />
+    {/if}
+    {#if hrm.error}<p class="gnote">{hrm.error}</p>{/if}
+    <p class="hrmb">
+      {#if hrm.state === 'on' || hrm.state === 'connecting'}<button class="ptk" onclick={disconnectHrm}>Stopp</button>
+      {:else}{#if btSupported}<button class="ptk" onclick={connectHrm}>Koble til pulsbelte</button>{/if}{/if}
+      <a class="ptk" href="Trappetest_DFA_150-360.zwo" download>Trappetest for Zwift</a>
+      {#if hrm.beats.length}
+        {#if hrm.state !== 'on'}<button class="ptk" onclick={clearHrm}>Nytt opptak</button>{/if}
+      {/if}
+    </p>
+
     <h2 class="gh">Sittestilling<AeroBadge verified={!!crrSrc} text={aeroTip} /></h2>
     {#if stanceGs.length}
       <ul class="fcards">
@@ -3730,6 +3756,7 @@
   .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hub.own .kpis { margin-top: 14px; }
   .kpis.ttk { margin-top: 20px; }
+  .hrmb { display: flex; gap: 16px; margin: 6px 0 0; }
   .ttgear { margin: 4px 0 14px; color: var(--text-secondary); font-size: 15px; }
   .ttgear b { color: var(--text-primary); }
   .ttan { margin: 14px 0 18px; padding-left: 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }

@@ -30,7 +30,7 @@ export default defineConfig({
       },
       workbox: {
         // Alt appen trenger caches, så den virker uten nett på banen
-        globPatterns: ['**/*.{js,css,html,png,jpg,svg,webmanifest}', 'demo/*.{csv,fit}'],
+        globPatterns: ['**/*.{js,css,html,png,jpg,svg,webmanifest}', 'demo/*.{csv,fit}', '*.zwo'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),

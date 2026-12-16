@@ -37,6 +37,7 @@ export type SessionInfo = Omit<StoredSession, 'timing' | 'ride'> & { timing: Omi
 const DB = 'baneanalyse';
 const STORE = 'sessions';
 const INDOOR = 'indoor';
+const RR = 'rr';
 let dbp: Promise<IDBDatabase> | null = null;
 
 const BLOCKED = 'Lagringen er i bruk av en eldre versjon av appen i en annen fane eller et annet vindu. Lukk de andre (eller start appen på nytt), og prøv igjen.';
@@ -47,12 +48,13 @@ function open(): Promise<IDBDatabase> {
   if (waiting) return Promise.reject(new Error(BLOCKED));
   dbp = new Promise((res, rej) => {
     if (typeof indexedDB === 'undefined') { rej(new Error('Nettleseren har ikke lokal lagring (IndexedDB).')); return; }
-    const rq = indexedDB.open(DB, 2);
+    const rq = indexedDB.open(DB, 3);
     let blocked = false;
     rq.onupgradeneeded = () => {
       const db = rq.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
       if (!db.objectStoreNames.contains(INDOOR)) db.createObjectStore(INDOOR, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(RR)) db.createObjectStore(RR, { keyPath: 'id' });
     };
     rq.onsuccess = () => {
       const db = rq.result;
@@ -144,6 +146,11 @@ export async function setIndoorSummary(id: string, summary: SessionSummary): Pro
 }
 export const deleteIndoor = (id: string) => run('readwrite', (st) => st.delete(id), INDOOR);
 /** Alle økter med rådata (til å koble sykkelfiler på lagrede økter). */
+/** RR-opptak fra pulsbeltet (hrm.svelte.ts). id = starttid (epoch ms) som tekst. */
+export interface RrRecording { id: string; startMs: number; name: string; beats: { ms: number; rr: number; bad: boolean }[] }
+export const saveRr = (r: RrRecording) => run('readwrite', (st) => st.put(r), RR);
+export const listRr = () => run<RrRecording[]>('readonly', (st) => st.getAll(), RR);
+
 export const allSessions = () => run<StoredSession[]>('readonly', (st) => st.getAll());
 /** Legger sykkelfila til en lagret økt uten sykkeldata. Økta får ny id (innholdshash), den gamle fjernes. */
 export async function addRide(s: StoredSession, ride: StoredFile): Promise<StoredSession> {
@@ -218,6 +225,7 @@ export async function exportAll(): Promise<{ blob: Blob; count: number; name: st
     app: 'baneanalyse', version: 1, exported: new Date().toISOString(),
     sessions: all.map((s) => ({ ...s, timing: fileToJson(s.timing), ride: s.ride ? fileToJson(s.ride) : null })),
     indoor: (await listIndoor()).map((x) => ({ ...x, ride: fileToJson(x.ride) })),
+    rr: await listRr(),
     settings,
   });
   return { blob: new Blob([json], { type: 'application/json' }), count: all.length, name: `baneanalyse-backup-${localDate(Date.now())}.json` };
@@ -238,6 +246,10 @@ export async function importAll(file: File): Promise<ImportResult> {
   }
   for (const x of Array.isArray(j.indoor) ? j.indoor : []) {
     try { if (await saveIndoor({ ...x, ride: fileFromJson(x.ride) })) added++; else skipped++; } catch { skipped++; }
+  }
+  const haveRr = new Set((await listRr()).map((r) => r.id));
+  for (const r of Array.isArray(j.rr) ? j.rr : []) {
+    try { if (haveRr.has(r.id)) skipped++; else { await saveRr(r); added++; } } catch { skipped++; }
   }
   let settings = false;
   try {
