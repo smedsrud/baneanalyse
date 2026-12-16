@@ -1,4 +1,12 @@
 # TODO
+
+## Konseptet (fugleperspektiv, 16.12)
+**Track Performance er en personlig banetrener som husker.** Du laster opp tidtakingsfila og Karoo-fila fra samme økt. Appen forstår hva du gjorde (F200, tempoløp, drag, intervaller) og spør deg når den er usikker. Den forklarer på dagligtale hvor tid og energi gikk og hva du kan prøve neste gang. Over tid sammenligner den dager, gir og strategier og foreslår neste test. Alt ligger lokalt på enheten.
+- **Data inn:** tidtaking (Sporthive/MyLaps) og Karoo-FIT. Senere RR fra H10 (karoo-rr), venstre/høyre-balanse og eventuelt bevegelse fra H10.
+- **Motor:** gjenkjennere (se «Gjenkjenning: omskriving»), fysikkmodell (F200 som energimodell, W′, CdA, Crr, lufttetthet, banegeometri) og kalibreringer, alle med usikkerhet vist. Appen sier «jeg vet ikke» når det er sant.
+- **Visning:** adaptiv feed som glir fra dag til serie til drag, i dine egne ord.
+- **Skiller seg fra andre:** koblingen mellom tidtakingsfil og Karoo, og F200 som energimodell (se «Konkurrenter og marked»).
+- **Åpne valg:** (1) bare for deg, eller klubb og andre ryttere (flere baner og rytterprofiler)? (2) bare etter økta, eller også live på Karoo? (3) låse synk og kalibrering først, eller legge til flere løpstyper først?
 lagt til av meg:
 -Levende datavisualiseringer, Adaptive grensesnitt, Grensesnitt med kontinuitet
 -inne intervaller, lite interessant med fart der. kan strykes fra feed, hr inn og ut er det som gjelder. ev. rr/hrv hvis vi får inn det. 
