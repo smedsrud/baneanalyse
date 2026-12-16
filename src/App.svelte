@@ -65,7 +65,8 @@
   import FavLists from './lib/components/FavLists.svelte';
   import CdaChart from './lib/components/CdaChart.svelte';
   import RrChart from './lib/components/RrChart.svelte';
-  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1 } from './lib/hrm.svelte';
+  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1, dfaSeries, thresholds, openRr, deleteShownRr, rrCsv } from './lib/hrm.svelte';
+  import { deliver } from './lib/exporter';
   import CdaScale from './lib/components/CdaScale.svelte';
   import PickDialog from './lib/components/PickDialog.svelte';
   import ModelPage, { type ModelCard, type ModelEvent } from './lib/components/ModelPage.svelte';
@@ -1988,6 +1989,11 @@
   function saveHidden(ids: string[], only: boolean) { choices.setHidden(curSid, { ids, only }); }
   /** Eget drag som venter på bekreftet sletting. */
   let delMark = $state<Mark | null>(null);
+  /** Spør før det viste RR-opptaket slettes. */
+  let delRr = $state(false);
+  /** α1 gjennom opptaket som vises, og LT1/LT2 i puls fra det. */
+  const rrA1 = $derived(hrm.startMs !== null && hrm.beats.length ? dfaSeries(hrm.beats, hrm.startMs) : []);
+  const rrLt = $derived(thresholds(rrA1));
   function saveMarks(m: Mark[]) { choices.setMarks(curSid, m); }
   /** Tall for et felt i en bolk. */
   function markStats(bi: number, a: number, b: number) {
@@ -2524,7 +2530,7 @@
         wSizeSet !== null ? 'Satt under Innstillinger' : cpFit ? 'Fra wattkurven 3–20 min, sammen med CP. Brukes i analysen når treningen krever mindre.' : 'Anslås fra hver trening til wattkurven har lange drag')}
     </ul>
 
-    <h2 class="gh">Puls og RR {#if hrm.state !== 'off'}<small>{hrm.name}{hrm.battery !== null ? ` · batteri ${hrm.battery} %` : ''}{hrm.state === 'lost' ? ' · mistet forbindelsen' : hrm.state === 'connecting' ? ' · kobler til' : ''}{hrm.contact === false ? ' · ingen hudkontakt' : ''}</small>{/if}</h2>
+    <h2 class="gh">Puls og RR {#if hrm.state !== 'off'}<small>{hrm.name}{hrm.battery !== null ? ` · batteri ${hrm.battery} %` : ''}{hrm.state === 'lost' ? ' · mistet forbindelsen, prøver igjen' : hrm.state === 'connecting' ? ' · kobler til' : ''}{hrm.contact === false ? ' · ingen hudkontakt' : ''}</small>{/if}</h2>
     {#if hrm.beats.length}
       {@const ok = hrm.beats.filter((b) => !b.bad).length}
       {@const rm = rmssd(hrm.beats, hrm.beats.at(-1)!.ms)}
@@ -2534,19 +2540,42 @@
         <div><span>RR</span><b>{hrm.beats.at(-1)!.rr}</b><small>ms</small></div>
         <div><span>RMSSD</span><b>{rm !== null ? Math.round(rm) : '–'}</b><small>ms · siste min</small></div>
         <div><span>DFA-α1</span><b>{a1 !== null ? nb2(a1) : '–'}</b><small>siste 2 min</small></div>
+        {#if rrLt.lt1}<div><span>LT1</span><b>{Math.round(rrLt.lt1.hr)}</b><small>bpm · α1 0,75</small></div>{/if}
+        {#if rrLt.lt2}<div><span>LT2</span><b>{Math.round(rrLt.lt2.hr)}</b><small>bpm · α1 0,5</small></div>{:else if rrLt.lt1}<div><span>LT2</span><b>–</b><small>α1 kom ikke ned til 0,5</small></div>{/if}
         <div><span>Feilslag</span><b>{nb2((100 * (hrm.beats.length - ok)) / hrm.beats.length, 1)}</b><small>% av {hrm.beats.length} slag</small></div>
       </div>
-      <RrChart beats={hrm.beats} startMs={hrm.startMs!} />
+      <RrChart beats={hrm.beats} startMs={hrm.startMs!} a1={rrA1} lt1={rrLt.lt1} lt2={rrLt.lt2} />
     {/if}
     {#if hrm.error}<p class="gnote">{hrm.error}</p>{/if}
     <p class="hrmb">
-      {#if hrm.state === 'on' || hrm.state === 'connecting'}<button class="ptk" onclick={disconnectHrm}>Stopp</button>
+      {#if hrm.state !== 'off'}<button class="ptk" onclick={disconnectHrm}>Stopp</button>
       {:else}{#if btSupported}<button class="ptk" onclick={connectHrm}>Koble til pulsbelte</button>{/if}{/if}
       <a class="ptk" href="Trappetest_DFA_150-360.zwo" download>Trappetest for Zwift</a>
       {#if hrm.beats.length}
-        {#if hrm.state !== 'on'}<button class="ptk" onclick={clearHrm}>Nytt opptak</button>{/if}
+        <button class="ptk" onclick={() => void deliver(new Blob([rrCsv()], { type: 'text/csv' }), `rr-${localDate(hrm.startMs!)}-${new Date(hrm.startMs!).toTimeString().slice(0, 5).replace(':', '')}.csv`, false)}>Last ned opptak</button>
+        {#if hrm.state === 'off'}<button class="ptk" onclick={clearHrm}>Nytt opptak</button><button class="ptk" onclick={() => (delRr = true)}>Slett</button>{/if}
       {/if}
     </p>
+    {#if hrm.list.length > 1 || (hrm.list.length === 1 && String(hrm.startMs) !== hrm.list[0].id)}
+      <div class="tw">
+        <table class="rrl">
+          <thead><tr><th>Dag</th><th>Start</th><th>Varighet</th><th>Slag</th><th>Feilslag</th></tr></thead>
+          <tbody>
+            {#each hrm.list as m (m.id)}
+              {@const min = Math.round((m.endMs - m.startMs) / 60000)}
+              <tr class:cur={String(hrm.startMs) === m.id} class:lock={hrm.state !== 'off'} onclick={() => void openRr(m.id)}>
+                <td>{dayName(m.startMs)}</td>
+                <td>{new Date(m.startMs).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' })}</td>
+                <td>{min < 60 ? `${min} min` : `${Math.floor(min / 60)} t ${min % 60} min`}</td>
+                <td>{m.n}</td>
+                <td>{nb2((100 * m.bad) / Math.max(1, m.n), 1)} %</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+    {#if delRr}<ConfirmDialog title="Slette opptaket fra {dayName(hrm.startMs!)}?" text="Dette kan ikke angres." ok="Slett" onok={() => { delRr = false; void deleteShownRr(); }} oncancel={() => (delRr = false)} />{/if}
 
     <h2 class="gh">Sittestilling<AeroBadge verified={!!crrSrc} text={aeroTip} /></h2>
     {#if stanceGs.length}
@@ -3757,6 +3786,9 @@
   .hub.own .kpis { margin-top: 14px; }
   .kpis.ttk { margin-top: 20px; }
   .hrmb { display: flex; gap: 16px; margin: 6px 0 0; }
+  .rrl tr { cursor: pointer; }
+  .rrl tr.cur td { font-weight: 700; }
+  .rrl tr.lock { cursor: default; }
   .ttgear { margin: 4px 0 14px; color: var(--text-secondary); font-size: 15px; }
   .ttgear b { color: var(--text-primary); }
   .ttan { margin: 14px 0 18px; padding-left: 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }

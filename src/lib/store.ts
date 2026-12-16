@@ -150,6 +150,7 @@ export const deleteIndoor = (id: string) => run('readwrite', (st) => st.delete(i
 export interface RrRecording { id: string; startMs: number; name: string; beats: { ms: number; rr: number; bad: boolean }[] }
 export const saveRr = (r: RrRecording) => run('readwrite', (st) => st.put(r), RR);
 export const listRr = () => run<RrRecording[]>('readonly', (st) => st.getAll(), RR);
+export const deleteRr = (id: string) => run('readwrite', (st) => st.delete(id), RR);
 
 export const allSessions = () => run<StoredSession[]>('readonly', (st) => st.getAll());
 /** Legger sykkelfila til en lagret økt uten sykkeldata. Økta får ny id (innholdshash), den gamle fjernes. */

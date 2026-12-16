@@ -85,6 +85,10 @@ Lap-trykk bare ved start, ved hvert stopp og ved hvert trinnskifte i trappeteste
   - [x] Steg 1 (15.12, testet med H10 i ro 16.12: 0 % feilslag, α1 1,33, RMSSD 12): tilkobling på profilsiden («Puls og RR»), puls, RR, hudkontakt og batteri, feilslag (utenfor 300–2000 ms eller > 20 % fra median), RMSSD siste min, RR-graf (`RrChart`) med bpm på høyre akse (`hrm.svelte.ts`).
   - [x] Steg 2 (15.12): lagres i IndexedDB (egen tabell `rr`, databaseversjon 3) hvert 10. s og ved stopp, med i backupen. Siste opptak vises når appen åpnes; mer enn 10 min siden siste slag gir nytt opptak.
   - [x] Steg 3 (15.12): DFA-α1 (bokser 4–16 slag, vindu 2 min, hvert 5. s; null ved > 5 % feilslag eller < 80 gode slag). Høyre akse i RR-grafen 0–1,5 med strek ved 0,75 (LT1) og 0,5 (LT2); RMSSD i avlesningen. Testet på kunstig støy (hvit 0,67, brun 1,54), ikke på ekte opptak.
+  - [x] Ny tilkobling av seg selv (16.12) når forbindelsen ryker uten Stopp: etter 1, 2, 5, 10 s, så hvert 15. s så lenge siden er åpen. Etter omlasting må beltet velges på nytt (Chrome krever trykk).
+  - [x] Liste over lagrede opptak på profilsiden (16.12): dag, start, varighet, slag, feilslag; trykk åpner. «Last ned opptak» (CSV) og «Slett» for det som vises. Ett opptak per post (id = starttid), flere per dag.
+  - [x] LT1/LT2 i puls (16.12): rett linje α1 mot snittpuls (2 min) der α1 er 0,3–1,1, lest av ved 0,75 og 0,5. Bare når α1 har gått fra over 0,8 til under 0,7, minst 12 punkter, r ≤ −0,7, og ikke over høyeste puls i testen. LT2 krever α1 ned til 0,55. Vist som tall og markert på pulsstreken. Testet bare på kunstige data.
+  - [ ] Før helnatt-opptak: RMSSD- og α1-kurvene i `RrChart` leter gjennom alle slag for hvert vindu (for tregt med ca 30 000 slag). Binærsøk til vinduets start.
   - [ ] Steg 4: koble til treningen på klokkeslett, så α1 kan stå mot watt (LT1/LT2 i watt og puls).
   - [ ] Vurder senere: Polars egen strøm (PMD) gir EKG 130 Hz og akselerometer, også fra Chrome. EKG gir sikrere slagtider og feilslag.
 - [ ] Appen: kjenne igjen trappetest (trinn med jevn watt), og anslag på LT1/LT2 fra puls per watt også uten RR.

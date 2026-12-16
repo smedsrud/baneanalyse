@@ -1,11 +1,17 @@
 <script lang="ts">
   /**
    * Pulsbelte-opptaket over tid: puls slag for slag (60000 / RR) som strek på venstre akse, og DFA-α1 (glidende 2 min,
-   * hvert 5. s) på høyre akse, fast 0–1,5 med strek ved 0,75 (LT1) og 0,5 (LT2). RMSSD står i avlesningen. Feilslag står som svake prikker og er tatt ut av streken. x er minutter fra start.
+   * hvert 5. s, fra appen) på høyre akse, fast 0–1,5 med strek ved 0,75 (LT1) og 0,5 (LT2). RMSSD står i avlesningen. Feilslag står som svake prikker og er tatt ut av streken. x er minutter fra start.
    * Tegnes som de andre grafene (CdaChart): SVG med rutenett, avlesning under grafen.
    */
-  import { rmssd, dfaA1, type Beat } from '../hrm.svelte';
-  let { beats, startMs }: { beats: Beat[]; startMs: number } = $props();
+  import { rmssd, dfaA1, type Beat, type DfaPoint, type Lt } from '../hrm.svelte';
+  let { beats, startMs, a1, lt1 = null, lt2 = null }: {
+    beats: Beat[]; startMs: number;
+    /** α1 hvert 5. s (dfaSeries), regnet én gang i appen. */
+    a1: DfaPoint[];
+    /** Tersklene i puls, markert på pulsstreken der snittpulsen først nådde dem. */
+    lt1?: Lt | null; lt2?: Lt | null;
+  } = $props();
 
   let cw = $state(680);
   const W = $derived(Math.max(300, Math.round(cw)));
@@ -31,12 +37,6 @@
 
   /** DFA-α1 hvert 5. s over siste 2 min; brytes der den er for usikker (null). Høyre akse 0–1,5. */
   const A_HI = 1.5;
-  const a1 = $derived.by(() => {
-    const o: { ms: number; v: number | null }[] = [];
-    const end = beats.at(-1)?.ms ?? startMs;
-    for (let t = startMs + 120_000; t <= end; t += 5000) o.push({ ms: t, v: dfaA1(beats, t) });
-    return o;
-  });
   const ya = (v: number) => y1 - (Math.min(A_HI, Math.max(0, v)) / A_HI) * (y1 - y0);
 
   const ticksX = $derived.by(() => { const min = span / 60_000; const st = [1, 2, 5, 10, 15, 30, 60].find((s) => min / s <= 8) ?? 120; const o: number[] = []; for (let m = 0; m <= min; m += st) o.push(m); return o; });
@@ -83,6 +83,12 @@
     <path d={badDots} class="bad" />
     <path d={aPath} class="ln rml" />
     <path d={hrPath} class="ln hrl" />
+    {#each [{ l: 'LT1', t: lt1 }, { l: 'LT2', t: lt2 }] as m (m.l)}
+      {#if m.t?.ms != null}
+        <circle cx={xs(m.t.ms)} cy={yh(m.t.hr)} r="5" class="ltp" />
+        <text x={xs(m.t.ms)} y={yh(m.t.hr) - 9} class="ltl" text-anchor="middle">{m.l} {Math.round(m.t.hr)}</text>
+      {/if}
+    {/each}
     {#if hover}
       <line x1={xs(hover.ms)} x2={xs(hover.ms)} y1={y0} y2={y1} class="cursor" />
       <circle cx={xs(hover.ms)} cy={yh(bpm(hover))} r="4" class="hv" />
@@ -105,6 +111,8 @@
   .hrl { stroke: var(--series-8); }
   .rml { stroke: var(--series-1); stroke-width: 2; opacity: 0.85; }
   .bad { fill: none; stroke: var(--text-secondary); stroke-width: 3; stroke-linecap: round; opacity: 0.4; }
+  .ltp { fill: var(--surface-1); stroke: var(--text-primary); stroke-width: 2; }
+  .ltl { font-size: 11px; font-weight: 700; fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; }
   .hv { fill: var(--series-8); stroke: var(--surface-1); stroke-width: 2; }
   .cursor { stroke: var(--text-primary); stroke-width: 1; opacity: 0.45; pointer-events: none; }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 1.4em; }
