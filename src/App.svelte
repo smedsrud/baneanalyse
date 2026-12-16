@@ -2711,7 +2711,7 @@
       </button>
     {/if}
   </header>
-  <main class="screen {screen.name}">{#if screen.name === 'model'}{@render modelBody()}{:else if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}{@render favPage()}{:else if screen.name === 'cal'}{@render calPage()}{:else}{@render settingsBody()}{/if}</main>
+  <main class="screen {screen.name}">{#if screen.name === 'model'}{@render modelBody()}{:else if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}<FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} page />{:else if screen.name === 'cal'}{@render calPage()}{:else}{@render settingsBody()}{/if}</main>
 {:else if timing && detection && ((view && block) || !timing.blocks.length)}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -3006,7 +3006,7 @@
             </div>
             {#if favs.length}
               <h2 class="favh"><button class="lnk favhl" onclick={() => nav('#/favoritter')}>Favoritter</button></h2>
-              {@render favTable()}
+              <FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} f200Only />
             {/if}
           </div>
         {/if}

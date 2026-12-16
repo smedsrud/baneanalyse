@@ -8,8 +8,10 @@
   import { fmtLap } from '../model';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import FavCompare from './FavCompare.svelte';
-  let { page = false, curSid, dayName, where, open }: {
+  let { page = false, f200Only = false, curSid, dayName, where, open }: {
     page?: boolean;
+    /** Bare F200-tabellen (på F200-siden i en trening). */
+    f200Only?: boolean;
     curSid: string | null;
     dayName: (ms: number) => string;
     /** Stedet for en trening (banenavn). */
@@ -96,8 +98,10 @@
   {/if}
 {:else}
   {#if favs.length}{@render f200Table()}{/if}
-  {#if favSeries.length}{@render seriesTable()}{/if}
-  {@render anyLists()}
+  {#if !f200Only}
+    {#if favSeries.length}{@render seriesTable()}{/if}
+    {@render anyLists()}
+  {/if}
 {/if}
 
 {#if del}
