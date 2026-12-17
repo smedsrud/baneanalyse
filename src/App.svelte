@@ -19,12 +19,9 @@
   import Logo from './lib/components/Logo.svelte';
   import Roll from './lib/components/Roll.svelte';
   import GearCell from './lib/components/GearCell.svelte';
-  import Wheel from './lib/components/Wheel.svelte';
   import { send, receive } from './lib/flip';
-  import WeightDial from './lib/components/WeightDial.svelte';
   import Drawer from './lib/components/Drawer.svelte';
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
-  import { Detent } from 'svelte-detent';
   import { pair, type TimingItem, type RideItem } from './lib/group';
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, setIndoorSummary, setMeta, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
@@ -66,6 +63,7 @@
   import PickDialog from './lib/components/PickDialog.svelte';
   import ModelPage, { type ModelCard, type ModelEvent } from './lib/components/ModelPage.svelte';
   import ProfilePage from './lib/components/ProfilePage.svelte';
+  import SettingsPage from './lib/components/SettingsPage.svelte';
   import { modelStore, modelImpact, modelBand, MODEL_META, MODEL_KEYS, type ModelKey, type ModelNow, type Ref } from './lib/modelLog.svelte';
   import { TESTS, KIND_LABEL, testDef, checkTest, type TestId, type SessionMeta } from './lib/tests';
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
@@ -227,8 +225,6 @@
   const teethOf = (block: number) => { const g = gears?.[block]; return g && Number.isFinite(g.mpr) ? `${gearSet && g.source === 'oppsett' ? '' : 'ca '}${chainring}/${g.cog ?? Math.round(cogOf(g.mpr))}` : null; };
   /** Tenner og meter per tråkk i bolken, til gear inches-popupen (fysisk rollout bare når omkretsen er kjent). */
   const gearOf = (block: number) => { const g = gears?.[block]; if (!g || !Number.isFinite(g.mpr)) return null; const rear = g.cog ?? Math.round(cogOf(g.mpr)); return { front: chainring, rear, mpr: g.mpr, phys: circMm > 0 ? (chainring / rear) * circMm / 1000 : null, estimated: !(gearSet && g.source === 'oppsett') }; };
-  /** Tidsforskyvning i telleverket: −60 til +60 s i steg på 0,1 s. */
-  const OFFSETS = Array.from({ length: 1201 }, (_, i) => Math.round((i - 600)) / 10);
   /** Avspilleren i fullskjerm: størrelse, retning og stoppene til skuffen. */
   let pw = $state(0), ph = $state(0), drawerIdx = $state(0);
   const landscape = $derived(pw > 0 && ph > 0 && pw > ph * 1.15);
@@ -2416,117 +2412,9 @@
 {/snippet}
 
 {#snippet settingsBody()}
-  <section class="settings">
-    {#if timing}
-      <div class="sfiles">
-        <div>
-          <p><b>Banedata</b> {timing.name} · {timing.blocks.length} bolker, {timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0)} runder</p>
-          {#if rawRide}<p><b>Sykkeldata</b> {rawRide.name} · {rawRide.speedSource === 'wheel' ? 'hjulfart' : rawRide.speedSource === 'cadence' ? 'fart fra kadens' : 'ingen fart'}{ride?.hrSimulated ? ', puls simulert' : ''}</p>{/if}
-        </div>
-        <div class="sbtns">
-          <button class="btn-primary" onclick={() => nav('#/last-opp')}>Last opp treningsdata</button>
-          <button onclick={downloadReport} title="Markdown-fil med analyse og rådata, for å dele med Claude">Last ned rapport</button>
-        </div>
-      </div>
-    {:else}
-      <p class="sintro">Rytter og sykkel huskes på denne enheten og brukes i alle analyser. Det som hentes fra treningen (FTP fra fila, W′-anslag, utveksling og synkronisering) kommer når filene er lastet inn.</p>
-    {/if}
-
-    <h2 class="sh">Rytter</h2>
-    <div class="srow2">
-      <div class="sdesc"><h3>Vekt</h3><p>Sammen med sykkelen {(riderKgSet + bikeKg).toFixed(1).replace('.', ',')} kg i fysikkmodellen. Ny vekt gjelder fra i dag; tidligere treninger beholder vekten de ble kjørt med.</p>
-        {#if weightLog.length > 1}
-          <ul class="wlog">
-            {#each weightLog as e, k (k)}
-              <li><b>{nb2(e.kg, 1)} kg</b><span>{e.ms ? `fra ${new Date(e.ms).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'før det'}</span>{#if k > 0}<button class="wdel" aria-label="Fjern" title="Fjern denne endringen" onclick={() => { const next = weightLog.filter((_, i) => i !== k); weightLog = next; saveWeights(next); riderKgSet = next[next.length - 1].kg; }}>×</button>{/if}</li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-      <div class="sctl"><WeightDial bind:value={riderKgSet} min={40} max={150} step={0.5} digits={1} deg={2.5} major={2} labelEvery={10} label="Rytterens vekt" /></div>
-    </div>
-    <div class="srow2">
-      <div class="sdesc">
-        <h3>FTP</h3>
-        <p>{ftpSet !== null ? 'Satt av deg.' : !rawRide ? 'Hentes fra FIT-fila eller anslås fra treningen.' : ride?.ftp ? 'Fra FIT-fila.' : 'Anslått fra beste 5 min.'} Terskelen for W′ og for vurderingen av tilløpet.</p>
-        {#if ftpSet !== null}<button class="link" onclick={() => (ftpSet = null)}>Bruk {ride?.ftp ? 'fila' : 'anslaget'} ({ftpAuto ?? '–'} W)</button>{/if}
-      </div>
-      <div class="sctl"><Wheel bind:value={() => detection?.ftp ?? ftpAuto ?? ftpSet ?? 250, (v) => { if (v !== (detection?.ftp ?? ftpAuto)) ftpSet = v; }} min={150} max={500} step={5} unit="W" label="FTP" /></div>
-    </div>
-    <div class="srow2">
-      <div class="sdesc">
-        <h3>W′ (anaerob kapasitet)</h3>
-        <p>{wSizeSet === null ? 'Anslått fra treningen og FTP' : 'Satt av deg'}. Henger sammen med FTP: lavere FTP gir større W′.{#if rawRide && wSizeSet === null}{' '}Treningen krever minst {wMinKj?.toFixed(1).replace('.', ',') ?? '–'} kJ, aldri under 20.{/if} Typisk 15–30 kJ for sprintere.</p>
-        {#if wSizeSet !== null}<button class="link" onclick={() => (wSizeSet = null)}>Anslå fra treningen</button>{/if}
-      </div>
-      <div class="sctl"><Wheel bind:value={() => wSizeKj, (v) => { if (v !== wSizeKj) wSizeSet = v; }} min={5} max={60} step={0.5} digits={1} unit="kJ" label="W′ i kJ" /></div>
-    </div>
-    <div class="srow2">
-      <div class="sdesc"><h3>Maks puls</h3><p>{maxHrSet === null ? 'Ikke satt.' : 'Satt av deg.'} Fila har bare høyeste puls i treningen{sessionMaxHr ? ` (${sessionMaxHr})` : ''}. Brukes til puls i prosent av maks.</p></div>
-      <div class="sctl"><Wheel bind:value={() => maxHrSet ?? sessionMaxHr ?? 190, (v) => (maxHrSet = v)} min={140} max={220} unit="bpm" label="Maks puls" /></div>
-    </div>
-    <div class="srow2">
-      <div class="sdesc">
-        <h3>Beste kadens for sprintwatt</h3>
-        <p>Der du har mest sprintwatt. Høyeste kadens i en full spurt på vanlig gir er et greit utgangspunkt; beste ligger gjerne litt under.</p>
-        {#if cadFit}<p class="sfine">Treningen: topp ca {Math.round(cadFit.peak)} W ved {cadFit.cadOpt} rpm.</p>{/if}
-      </div>
-      <div class="sctl"><Wheel bind:value={cadOptSet} min={90} max={150} unit="rpm" label="Beste kadens" /></div>
-    </div>
-
-    <h2 class="sh">Sykkel</h2>
-    <div class="srow2">
-      <div class="sdesc"><h3>Vekt</h3><p>Sykkelen alene.</p></div>
-      <div class="sctl"><WeightDial bind:value={bikeKg} min={4} max={20} step={0.1} digits={1} deg={2.5} major={5} labelEvery={10} label="Sykkelens vekt" /></div>
-    </div>
-    <div class="srow2">
-      <div class="sdesc"><h3>Klinge</h3><p>Antall tenner foran. Tannhjulet bak finner appen selv i hver bolk.</p></div>
-      <div class="sctl"><Wheel bind:value={chainring} min={40} max={77} unit="T" label="Klinge" /></div>
-    </div>
-    <div class="srow2">
-      <div class="sdesc"><h3>Hjulomkrets</h3><p>Mål den med en rulletest: sett et merke på dekket og gulvet, sitt på sykkelen med vanlig trykk i dekket, og trill nøyaktig én omdreining rett fram. Avstanden mellom merkene er omkretsen. Typisk 2070–2136 mm. 1 % feil gir ca 2 m feil per runde.</p></div>
-      <div class="sctl"><Wheel bind:value={circMm} min={2000} max={2200} unit="mm" label="Hjulomkrets" /></div>
-    </div>
-    {#if gears}
-      <div class="sgears">
-        <h3>Utveksling i treningen</h3>
-        <p class="sfine">{gearSet ? 'Fart regnes fra kadens × klinge/tannhjul × hjulomkrets. Rundetidene brukes bare til å finne tannhjulet i hver bolk, så farten og distansen per runde er det du faktisk kjørte, uansett linje i banen.' : 'Sett klinge og målt hjulomkrets over. Til da regnes utvekslingen fra de raskeste rundene, som om de ble kjørt på svart strek. Ligger du på rød i dem, blir fart og distanse ca 2 % for lave.'}</p>
-        {#if gears.some((g) => g.mismatch)}<p class="swarn">Klinge og omkrets passer ikke med rundene i {gears.filter((g) => g.mismatch).map((g) => `bolk ${g.index + 1}`).join(', ')}: de raskeste rundene ville blitt kortere enn svart strek eller urimelig lange. Sjekk klinge og omkrets. Rundene brukes der i stedet.</p>{/if}
-        <table>
-          <tbody>
-            {#each gears as g}
-              {@const c = g.cog ?? Math.round(cogOf(g.mpr))}
-              <tr><td>Bolk {g.index + 1}</td><td>{chainring}/{c}</td><td>{gearInches(g.mpr).toFixed(1).replace('.', ',')} in</td><td>{g.mpr.toFixed(3).replace('.', ',')} m/tråkk</td><td class="sfine">{g.source === 'oppsett' ? 'fra oppsettet' : g.source === 'nærmeste' ? 'fra nærmeste bolk' : `fra ${g.source === 'hjul' ? 'hjulsensoren' : 'de raskeste rundene'}`}</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
-
-    <h2 class="sh">Visning</h2>
-    <div class="srow2">
-      <div class="sdesc"><h3>Animasjon under analysen</h3></div>
-      <div class="sctl ldv">
-        {#each [['a', 'Gjennomsiktig'], ['b', 'Litt mørkere'], ['c', 'Mørkere og uskarp']] as [v, t] (v)}<button class:on={loaderVar === v} onclick={() => setLoaderVar(v as 'a' | 'b' | 'c')}>{t}</button>{/each}
-      </div>
-    </div>
-
-    {#if rawRide}
-      <h2 class="sh">Synkronisering</h2>
-      <div class="srow2">
-        <div class="sdesc">
-          <h3>Tidsforskyvning, sykkelcomputer</h3>
-          <p>{align ? `${alignNote}. Sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s.` : alignNote || 'Hvor mye sykkeldataene skal flyttes for å stemme med tidtakingen.'}</p>
-          <button class="link" onclick={runAlign}>Finn automatisk</button>
-        </div>
-        <div class="sctl">
-          <Detent items={OFFSETS} value={Math.round(offsetMs / 100) / 10} onChange={(v: number) => (offsetMs = Math.round(v * 1000))} visibleCount={3} itemHeight={34} width={150} label="Tidsforskyvning i sekunder" preset="snappy">
-            {#snippet item(v: number, { selected })}<span class="dn" class:sel={selected}>{v >= 0 ? '+' : '−'}{Math.abs(v).toFixed(1)} s</span>{/snippet}
-          </Detent>
-        </div>
-      </div>
-    {/if}
-  </section>
+  <SettingsPage bind:riderKgSet bind:bikeKg bind:cadOptSet bind:chainring bind:circMm bind:ftpSet bind:wSizeSet bind:maxHrSet bind:weightLog bind:offsetMs
+    {timing} {rawRide} {ride} {detection} {ftpAuto} {wSizeKj} {wMinKj} {sessionMaxHr} {cadFit} {gears} {gearSet} {align} {alignNote} {loaderVar}
+    {nav} {downloadReport} {runAlign} {setLoaderVar} />
 {/snippet}
 
 <svelte:window onkeydown={onKey} />
@@ -3387,9 +3275,6 @@
   .ptests { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
   .ptests b { color: var(--text-primary); }
   .avup { font-size: 13px; color: var(--text-secondary); }
-  .ldv { display: flex; flex-wrap: wrap; gap: 8px; }
-  .ldv button { padding: 7px 12px; border-radius: 10px; border: 1.5px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
-  .ldv button.on { border-color: var(--text-primary); font-weight: 700; }
   .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
   .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
   .ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
@@ -3636,7 +3521,6 @@
   .edit .chip.on { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
   @media (prefers-color-scheme: dark) { .edit .chip.on { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
   .edit .row { display: flex; gap: 8px; }
-  .link { border: 0; background: none; padding: 0; color: var(--text-primary); text-decoration: underline; font-size: inherit; }
   /* Funnet */
   .lead { font-size: 20px; font-weight: 700; margin: 0; }
   .meta { margin: 2px 0 6px; font-size: 13px; color: var(--text-secondary); }
@@ -3752,40 +3636,7 @@
   tr.cur { background: var(--highlight); }
   tr.slow td { color: var(--text-secondary); font-style: italic; }
 
-  /* Innstillinger */
-  /* Innstillinger: én rad per innstilling, navn og kort forklaring til venstre, kontrollen til høyre */
-  .settings { max-width: 860px; margin: 0 auto; font-size: 14px; }
-  .sfiles { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); }
-  .sfiles p { margin: 2px 0; font-size: 13px; color: var(--text-secondary); }
-  .sfiles b { color: var(--text-primary); margin-right: 4px; }
-  .sbtns { display: flex; gap: 8px; flex-wrap: wrap; }
-  .sintro { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
-  .sh { margin: 30px 0 0; padding-bottom: 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); border-bottom: 1px solid var(--grid-strong); }
   .tdue { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
-  .wlog { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .wlog li { display: flex; gap: 10px; align-items: baseline; }
-  .wlog span { color: var(--text-secondary); }
-  .wdel { border: 0; background: none; padding: 0 4px; color: var(--text-secondary); cursor: pointer; font-size: 15px; }
-  .srow2 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 12px 32px; padding: 18px 0; border-bottom: 1px solid var(--grid); }
-  .sdesc h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
-  .sdesc p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 46ch; }
-  .sdesc .link { margin-top: 6px; font-size: 13px; }
-  .swarn { margin: 6px 0 8px; font-size: 13px; line-height: 1.45; color: var(--status-warn); }
-  .sfine { font-size: 12px; color: var(--text-secondary); }
-  .sdesc .sfine { margin-top: 4px; }
-  .sctl { display: flex; justify-content: center; min-width: 0; }
-  .sgears { padding: 18px 0; }
-  .sgears h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
-  .sgears table { margin-top: 10px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .sgears td { padding: 5px 16px 5px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-  .sgears td:first-child { font-weight: 700; }
-  @media (max-width: 640px) {
-    .srow2 { grid-template-columns: 1fr; gap: 10px; }
-    .sctl { justify-content: stretch; }
-    .sgears table { width: 100%; }
-  }
-  .dn { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text-secondary); }
-  .dn.sel { font-size: 19px; font-weight: 700; color: var(--text-primary); }
   .wheels { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-top: 6px; }
   .wheels label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; max-width: 380px; }
   .wheels label > span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
