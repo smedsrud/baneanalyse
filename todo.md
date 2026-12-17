@@ -232,9 +232,9 @@ Karoo-filene har `leftRightBalance` hvert sekund fra Wahoo-måleren. Snitt ca 48
 
 ## Feilhåndtering (neste runde)
 - [x] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (17.12): boksen «Mangler i dataene» (`gaps.ts`, `DataGaps.svelte`) på dagen, CdA, intervall, serie og tempoløp sier hva som mangler, hva det betyr og hva du kan gjøre. En strøm uten et eneste tall regnes nå som manglende (ikke en serie med hull), så F200 sier «Ingen watt» i stedet for «Klarte ikke å anslå CdA», fasene vurderes ikke uten watt, og W′bal vises ikke uten watt. Hull i fartssensoren akkurat på en 200 m får egen melding. Testet med varianter av eksempel-FIT-en uten watt, kadens, puls og fart (fitvar.mjs), og kun banedata.
-- [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.
-- [ ] Beregninger som feiler (modellsøk) skal gi en melding og ikke tom visning.
-- [ ] Tekstene når banedata og sykkeldata ikke matcher (ulik tid/dato): i dag dropper analysen sykkeldata uten å si tydelig hvorfor. Skriv om meldingene, og si hva brukeren kan gjøre (velge riktig fil, justere tid).
+- [x] Generelle feil ved innlasting (17.12): lesingen er flyttet til `readfile.ts`, og hver feil sier hva som er galt og hva du kan gjøre: tom fil, ukjent filtype (GPX/TCX, zip, regneark), ikke FIT, CSV med feil endelse, ukjente kolonner, ingen runder, dato mangler i VinkSite-filnavnet. Testet med ødelagte filer i køen. Gjenstår: avkuttet FIT leses uten varsel (bare `console.warn`).
+- [x] Beregninger som feiler (17.12): modellsøket på en F200 feiler for seg, med melding i «dette mangler» og målingene vist. Feiler hele analysen av en trening, vises «Kunne ikke analysere treningen» med hva du kan gjøre, i stedet for en tom side.
+- [x] Tekstene når banedata og sykkeldata ikke matcher (17.12): køen sier når rundetidene mangler sykkeldata (og at de kobles når FIT-fila kommer), når filene er fra samme dag men ikke overlapper i tid (koblet, sjekk klokka), og når en sykkelfil er fra en annen dag eller en annen passet bedre. Bolker uten sykkeldata i innsikt sier mulige årsaker og at du kan justere synkroniseringen.
 
 ## Lagring (gjort 2.12)
 - [x] Økter lagres i IndexedDB (src/lib/store.ts), liste på startsiden, åpne og slette.

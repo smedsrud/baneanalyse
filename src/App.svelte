@@ -241,15 +241,21 @@
    * Analysen av treningen som er åpen: samme funksjon som køen (pipeline.ts), med synken du ser (og kan justere)
    * og modellen slik den var på treningens dato. Alt under (grafer, dragsider, feed-rader) leser herfra.
    */
-  const A = $derived.by(() => {
-    if (!timing) return null;
-    return analyseFull({
-      sid: curSid ?? '', timing, ride: rawRide,
-      settings: { riderKg, bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
-      profile: { cpFit: cpDay ? { cp: cpDay.cp, wPrime: cpDay.wPrime } : null, trackFtp, profDragCrr: dayModel.crr ?? profDrag?.test.crr ?? null, profBestCda: cdaDay, profMaxHr: dayModel.maxHr ?? profMaxHr?.v ?? null },
-      ttMarks: Object.fromEntries(JSON.parse(anaMarks)), segFix, notInSeries: choices.notInSeries(curSid), sync: { align, offsetMs }, causeAltKnown: untrack(knownCauseAlt),
-    });
+  const AR = $derived.by(() => {
+    if (!timing) return { a: null, err: null };
+    // Feiler analysen (rare data), vises en melding i stedet for en tom side
+    try {
+      return { a: analyseFull({
+        sid: curSid ?? '', timing, ride: rawRide,
+        settings: { riderKg, bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
+        profile: { cpFit: cpDay ? { cp: cpDay.cp, wPrime: cpDay.wPrime } : null, trackFtp, profDragCrr: dayModel.crr ?? profDrag?.test.crr ?? null, profBestCda: cdaDay, profMaxHr: dayModel.maxHr ?? profMaxHr?.v ?? null },
+        ttMarks: Object.fromEntries(JSON.parse(anaMarks)), segFix, notInSeries: choices.notInSeries(curSid), sync: { align, offsetMs }, causeAltKnown: untrack(knownCauseAlt),
+      }), err: null };
+    } catch (e) { console.error('Analysen feilet', e); return { a: null, err: e instanceof Error ? e.message : String(e) }; }
   });
+  const A = $derived(AR.a);
+  /** Feilmeldingen når analysen av treningen som er åpen feilet. */
+  const anaErr = $derived(AR.err);
   /** Analysen når den fant noe å analysere (med bane eller sykkeldata). */
   const AF = $derived.by(() => (A && A.detection ? A : null));
   // Visning per bolk, og gjenkjenning over hele treningen
@@ -1647,6 +1653,19 @@
     {/if}
   </header>
   <main class="screen {screen.name}">{#if screen.name === 'model'}{@render modelBody()}{:else if screen.name === 'profile'}{@render profileBody()}{:else if screen.name === 'insight'}{@render insightBody()}{:else if screen.name === 'favs'}<FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} page />{:else if screen.name === 'cal'}{@render calPage()}{:else}{@render settingsBody()}{/if}</main>
+{:else if timing && anaErr}
+  <header class="bar">
+    <button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>
+    <div class="title"><b>{dayStartMs ? dayName(dayStartMs) : 'Treningen'}</b></div>
+  </header>
+  <main class="screen">
+    <div class="anaerr" role="alert">
+      <h1>Kunne ikke analysere treningen</h1>
+      <p>Noe i filene gjorde at analysen stoppet ({anaErr}). Treningen er lagret og ingenting er slettet.</p>
+      <p>Slett treningen og last opp en ny eksport av filene. Skjer det igjen, ta vare på filene og meld fra.</p>
+      <p><button class="cfgl" onclick={() => nav('#/')}>Tilbake til innsikt ›</button></p>
+    </div>
+  </main>
 {:else if timing && detection && ((view && block) || !timing.blocks.length)}
   <header class="bar">
     <button class="icon back" onclick={() => nav(parent)} aria-label="Tilbake">‹</button>
@@ -1838,6 +1857,9 @@
 
 <style>
   /* Appbar: svart med logoen og de tre stripene */
+  .anaerr { max-width: 640px; margin: 24px auto; padding: 0 16px; }
+  .anaerr h1 { font-size: 22px; margin: 0 0 8px; }
+  .anaerr p { color: var(--text-secondary); }
   .bar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 8px max(6px, env(safe-area-inset-left, 0px));
     min-height: var(--bar-h); box-sizing: border-box; background: var(--brand-ink); color: var(--brand-cream); }
   .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 4px; background: var(--stripes); }

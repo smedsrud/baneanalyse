@@ -163,7 +163,7 @@ export class UploadQueue {
           // Duplikat: lenke til treningen fila allerede ligger i (finnes den fortsatt)
           if (!res.recs.length && !merged.length) for (const id of res.dupSids) if (this.d.sessions().some((x) => x.id === id)) it.sids.push(id);
           it.status = res.recs.length || merged.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
-          it.msg = [merged.length ? `Koblet sammen med ${merged.length === 1 ? 'sykkeldata' : 'sykkeldata og banedata'} lastet opp tidligere.` : '', ...res.notes.filter((n) => !(merged.length && /ingen sykkelcomputer-fil/.test(n)))].filter(Boolean).join(' ');
+          it.msg = [merged.length ? `Koblet sammen med ${merged.length === 1 ? 'sykkeldata' : 'sykkeldata og banedata'} lastet opp tidligere.` : '', ...res.notes.filter((n) => !(merged.length && /ingen sykkeldata fra samme tid/.test(n)))].filter(Boolean).join(' ');
           this.qData.delete(it.key);
         } catch (e) { it.status = 'feil'; it.msg = String(e instanceof Error ? e.message : e); }
         await this.d.refreshSessions();

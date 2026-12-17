@@ -410,6 +410,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let ideal: IdealResult | null = null;
   let cond3: IdealResult | null = null;
   let lineBest: number | null = null;
+  let modelFailed = false;
   if (cdA && ftp && o.wbalSize && o.massKg && entry && wkjApproach !== null && prof) {
     // Sprintmodell fra dine beste wattsnitt i treningen (1–15 s). Uten dem: målt topp og standard fall.
     const fit = o.mmp ? fitSprint(ftp, o.mmp) : null;
@@ -513,14 +514,20 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     // A. Din ideelle F200: modellen planlegger alt selv fra første passering (holder igjen under terskel, egen opptrapping,
     //    full gass senest ut av sving 4). Sprintkurven og watt mot kadens gjør den personlig.
     const riderA = { ...rider0, baseAt: () => holdW, windFromX: undefined, holdW: undefined };
-    ideal = idealF200(riderA, L, prof!, where(tM).meters, kmhAt(tM) ?? 5, targetV, powerAt, doseS, cadF, budget, jumpS);
-    // B. Gitt utførelsen: beste mulige fra der du var da opptrappingen startet, med energien du hadde igjen
-    const usedW = (over(tM, tW) ?? 0) * 1000;
-    cond3 = ideal && tW > tM + 2 && tW < s200 - 1 && budget - usedW > 0
-      ? idealF200(riderA, L, prof!, where(tW).meters, kmhAt(tW) ?? 5, targetV, powerAt, doseS, cadF, budget - usedW, jumpS)
-      : null;
-    // Og fra streken: full innsats på 200m med farten og friskheten du hadde
-    lineBest = ideal ? bestFromLine(ideal.rider, L, (entry ?? 0) / 3.6, doseS, valueAt(pw, s200) ?? ftp) : null;
+    // Modellsøket kan i sjeldne tilfeller feile på rare data. Da vises målingene uten vurdering, med en melding, ikke en tom side.
+    try {
+      ideal = idealF200(riderA, L, prof!, where(tM).meters, kmhAt(tM) ?? 5, targetV, powerAt, doseS, cadF, budget, jumpS);
+      // B. Gitt utførelsen: beste mulige fra der du var da opptrappingen startet, med energien du hadde igjen
+      const usedW = (over(tM, tW) ?? 0) * 1000;
+      cond3 = ideal && tW > tM + 2 && tW < s200 - 1 && budget - usedW > 0
+        ? idealF200(riderA, L, prof!, where(tW).meters, kmhAt(tW) ?? 5, targetV, powerAt, doseS, cadF, budget - usedW, jumpS)
+        : null;
+      // Og fra streken: full innsats på 200m med farten og friskheten du hadde
+      lineBest = ideal ? bestFromLine(ideal.rider, L, (entry ?? 0) / 3.6, doseS, valueAt(pw, s200) ?? ftp) : null;
+    } catch (e) {
+      console.warn('Modellsøket feilet', seg.id, e);
+      ideal = null; cond3 = null; lineBest = null; modelFailed = true;
+    }
   }
 
   const missing: string[] = [];
@@ -536,7 +543,8 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     if (!ftp) missing.push('Fant ikke terskelwatt (FTP). Legg inn FTP eller last inn en trening med hardere drag.');
     if (!o.massKg) missing.push('Mangler vekt på rytter og sykkel.');
     if (spIn && !entry) missing.push('Fant ikke fart ved start/mål av 200m.');
-    if (pw && spIn && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
+    if (modelFailed) missing.push('Modellsøket feilet for denne 200m, så det er ingen vurdering mot ideell innsats. Tallene under er fra målingene. Skjer det ofte, ta vare på fila og meld fra.');
+    else if (pw && spIn && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
   } else if (!view.cadence[0]) missing.push('Ingen kadens i filen, så modellen kan ikke justere watt for kadens.');
 
   // Kapasitet på 200m: snittet av Pmaks(τ) over 200m, τ regnet fra når du faktisk gikk i full innsats
