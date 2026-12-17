@@ -18,7 +18,6 @@
   import { onMount, tick as settle, untrack } from 'svelte';
   import Logo from './lib/components/Logo.svelte';
   import Roll from './lib/components/Roll.svelte';
-  import GearCell from './lib/components/GearCell.svelte';
   import { send, receive } from './lib/flip';
   import Drawer from './lib/components/Drawer.svelte';
   import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
@@ -42,6 +41,7 @@
   import DayPage from './lib/components/DayPage.svelte';
   import PlayPanel from './lib/components/PlayPanel.svelte';
   import PlayStage from './lib/components/PlayStage.svelte';
+  import F200ListPage from './lib/components/F200ListPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2686,47 +2686,9 @@
         {#if screen.cat === 'f200'}
         {#if f200s.length}
           {@const parts = partsOf(f200s.map((r) => r.segment))}
-          {@const pc = partChart(parts)}
-          <div class="hub own">
-            <div class="hubtop">
-              <h1 class="hubh">{f200s.length} × F200</h1>
-              <button class="hubbtn" onclick={() => play(f200s[0].segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
-            </div>
-            <div class="kpis">
-              <div><span>Beste tid</span><b>{fmtLap(Math.min(...f200s.map((r) => r.lapTime)))}</b><small>s</small></div>
-              {#if f200s.some((r) => r.scoreTotal !== null)}<div><span>Beste utførelse</span><b>{Math.max(...f200s.map((r) => r.scoreTotal ?? 0))}</b><small>% av ideell innsats</small></div>{/if}
-              <div><span>Snitt</span><b>{fmtLap(f200s.reduce((a, r) => a + r.lapTime, 0) / f200s.length)}</b><small>s</small></div>
-            </div>
-            <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis alle F200" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
-              segs={f200s.map((r): DaySeg => ({ id: r.segment.id, block: parts.findIndex((p) => p.block === r.segment.block), t0: r.segment.t0, t1: r.segment.t1, label: segmentLabel(r.segment), kind: 'f200', note: `${fmtLap(r.lapTime)} s`, noteRight: true, noteTop: r.peakW !== null ? `Peak ${Math.round(r.peakW)} W` : undefined, go: () => nav(`#/f200/${encodeURIComponent(r.segment.id)}`) }))} />
-            <div class="tw">
-                  <table>
-                    <thead><tr><th aria-label="Favoritt"></th><th>F200</th><th>Tid</th><th title="Tenner foran/bak">Gir (T/T)</th><th title="Gear inches: meter per tråkk / π / 0,0254">Gear inches</th><th>Utførelse</th><th>W′ brukt før start/mål</th><th>Full innsats før</th><th>Siste økning</th><th>Fart ved start/mål</th><th title="Fart fra start til mål på 200m">Fartsendring på 200</th><th title="W′ (anaerob kapasitet) igjen ved mål">W′ gjenstående</th></tr></thead>
-                    <tbody>
-                      {#each f200s as r (r.segment.id)}
-                        <tr class:bestrow={r.segment.id === bestF200} onclick={() => nav(`#/f200/${encodeURIComponent(r.segment.id)}`)}>
-                          <td class="favc"><button class="favb" class:on={isFav(r.segment.id)} onclick={(e) => { e.stopPropagation(); toggleFav(r); }} aria-pressed={isFav(r.segment.id)} aria-label="Favoritt" title={isFav(r.segment.id) ? 'Fjern som favoritt' : 'Marker som favoritt'}><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></td>
-                          <td>{segmentLabel(r.segment)}{r.segment.id === bestF200 ? ' (best utført)' : ''}{r.segment.id === potF200 ? ' (mest potensial)' : ''}</td>
-                          <td class:fast={r.segment.id === fastestF200}>{fmtLap(r.lapTime)}</td>
-                          <td>{teethOf(r.segment.block) ?? '–'}</td>
-                          <td>{#if r.gearInches && gearOf(r.segment.block)}{@const gi = gearOf(r.segment.block)!}<GearCell front={gi.front} rear={gi.rear} mpr={r.mpr ?? gi.mpr} phys={gi.phys} estimated={gi.estimated} />{:else if r.gearInches}{r.gearInches.toFixed(1).replace('.', ',')} in{:else}–{/if}</td>
-                          <td>{r.scoreTotal ?? '–'}{r.scoreTotal !== null ? ' %' : ''}</td>
-                          <td>{r.wkjApproach?.toFixed(1) ?? '–'} kJ</td>
-                          <td>{r.ideal ? `${r.ideal.actualJumpS.toFixed(1)} s` : '–'}</td>
-                          <td>{r.accelMeters !== null ? `${Math.round(r.accelMeters)} m` : '–'}</td>
-                          <td>{r.ideal ? r.ideal.targetKmh.toFixed(1) : r.entryKmh?.toFixed(1) ?? '–'}</td>
-                          <td>{r.dropPct !== null ? `${r.dropPct > 0 ? '−' : '+'}${Math.abs(r.dropPct).toFixed(1)} %` : '–'}</td>
-                          <td>{r.balFinish !== null ? `${r.balFinish.toFixed(1)} kJ${r.balSize ? ` (${Math.round((r.balFinish / r.balSize) * 100)} %)` : ''}` : '–'}</td>
-                        </tr>
-                      {/each}
-                    </tbody>
-                  </table>
-            </div>
-            {#if favs.length}
-              <h2 class="favh"><button class="lnk favhl" onclick={() => nav('#/favoritter')}>Favoritter</button></h2>
-              <FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} f200Only />
-            {/if}
-          </div>
+          <F200ListPage {f200s} pc={partChart(parts)} {track} hrMax={hrMaxUse} bind:seriesOnly {bestF200} {potF200} {fastestF200} {isFav} {toggleFav} {teethOf} {gearOf} {nav} onplay={play}
+            segs={f200s.map((r): DaySeg => ({ id: r.segment.id, block: parts.findIndex((p) => p.block === r.segment.block), t0: r.segment.t0, t1: r.segment.t1, label: segmentLabel(r.segment), kind: 'f200', note: `${fmtLap(r.lapTime)} s`, noteRight: true, noteTop: r.peakW !== null ? `Peak ${Math.round(r.peakW)} W` : undefined, go: () => nav(`#/f200/${encodeURIComponent(r.segment.id)}`) }))}
+            hasFavs={favs.length > 0} {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} />
         {/if}
 
         {:else if screen.cat === 'egne'}
@@ -3028,17 +2990,14 @@
   .fbhead .ficon svg { width: 18px; height: 18px; }
   .mip { display: inline-flex; align-items: center; gap: 8px; }
   .hub.own .kpis { margin-top: 14px; }
-  .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
-  .hubbtn.fav.on, .favb.on { color: var(--brand-yellow); }
+  .hubbtn.fav svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .hubbtn.fav.on { color: var(--brand-yellow); }
   .fnote { fill: none; stroke: var(--text-secondary); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; margin-left: 6px; vertical-align: -2px; }
   .notes { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 14px; max-width: 680px; }
   .notes span { font-size: 12px; color: var(--text-secondary); }
   .notes textarea { font: inherit; font-size: 14px; color: var(--text-primary); background: transparent; border: 1px solid var(--grid-strong); border-radius: 10px; padding: 8px 10px; resize: vertical; field-sizing: content; min-height: 2.6em; }
   .notes textarea:focus { outline: none; border-color: var(--text-secondary); }
-  .hubbtn.fav.on svg, .favb.on svg { fill: currentColor; }
-  .favc { width: 28px; padding-right: 0; }
-  .favb { padding: 2px; border: 0; background: none; color: var(--text-secondary); line-height: 0; cursor: pointer; }
-  .favb:hover { color: var(--text-primary); background: none; }
+  .hubbtn.fav.on svg { fill: currentColor; }
   .wtag { display: inline-flex; align-items: center; gap: 5px; vertical-align: -3px; }
   .wtag svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .wtag svg .in { opacity: 0.45; stroke-width: 1.2; }
@@ -3050,7 +3009,6 @@
   .fstar { flex: none; margin-left: 6px; fill: var(--brand-yellow); vertical-align: -2px; }
   .favcards { margin-top: 16px; }
   .favlnk { margin: 0 0 8px; }
-  .favhl { color: var(--text-primary); font-weight: 800; }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
   .sp:disabled { opacity: 0.3; cursor: default; }
@@ -3110,7 +3068,6 @@
   .dot.sprint { background: var(--series-7); }
   .dot.other { background: var(--grid-strong); }
   .cmp tr.bestrow { background: var(--highlight); font-weight: 600; }
-  .cmp td.fast { font-weight: 700; }
 
   /* Intervall */
 
