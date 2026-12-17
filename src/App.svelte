@@ -75,6 +75,7 @@
   import { TESTS, KIND_LABEL, testDef, checkTest, type TestId, type SessionMeta } from './lib/tests';
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
+  import { parseHash, screenKeyOf, parentOf, barTitleOf, type Route } from './lib/route';
   import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
   import { lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup, type DayMark } from './lib/components/DayChart.svelte';
@@ -98,38 +99,6 @@
   const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dur = reduceMotion ? 0 : 220;
 
-  /**
-   * Skjermer, speilet i adressefeltet så tilbakeknappen og lenker virker:
-   * #/ innsikt (hovedsiden, alle dager) · #/last-opp (skjema og lagrede treninger) · #/funnet (dagen) · #/f200, #/intervaller, #/annet (lister) · #/f200/<id> · #/intervall/<id> · #/spill/<bolk> · #/innstillinger
-   */
-  type Cat = 'f200' | 'annet' | 'egne';
-  type Route =
-    | { name: 'home' } | { name: 'insight' } | { name: 'favs' } | { name: 'cal' } | { name: 'report' } | { name: 'profile' } | { name: 'found' } | { name: 'cda' } | { name: 'model' } | { name: 'settings' } | { name: 'cat'; cat: Cat }
-    | { name: 'f200'; id: string } | { name: 'interval'; id: string } | { name: 'series'; id: string } | { name: 'tt'; id: string } | { name: 'play'; block: number }
-    | { name: 'mark'; id: string };
-  function parseHash(h: string): Route {
-    const p = h.replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-    if (p[0] === 'funnet') return { name: 'found' };
-    if (p[0] === 'cda') return { name: 'cda' };
-    if (p[0] === 'modell') return { name: 'model' };
-    if (p[0] === 'innsikt' || p[0] === '') return { name: 'insight' };
-    if (p[0] === 'favoritter') return { name: 'favs' };
-    if (p[0] === 'kalender') return { name: 'cal' };
-    if (p[0] === 'last-opp') return { name: 'home' };
-    if (p[0] === 'rapport') return { name: 'report' };
-    if (p[0] === 'profil') return { name: 'profile' };
-    if (p[0] === 'innstillinger') return { name: 'settings' };
-    if (p[0] === 'f200' && p[1]) return { name: 'f200', id: p[1] };
-    if (p[0] === 'intervaller') return { name: 'found' };
-    if (p[0] === 'f200' || p[0] === 'annet' || p[0] === 'egne') return { name: 'cat', cat: p[0] };
-    if (p[0] === 'merket' && p[1]) return { name: 'mark', id: p[1] };
-    if (p[0] === 'merk') return p[1] ? { name: 'mark', id: p[1] } : { name: 'found' };
-    if (p[0] === 'intervall' && p[1]) return { name: 'interval', id: p[1] };
-    if (p[0] === 'serie' && p[1]) return { name: 'series', id: p[1] };
-    if (p[0] === 'tempo' && p[1]) return { name: 'tt', id: p[1] };
-    if (p[0] === 'spill') return { name: 'play', block: Number(p[1]) || 0 };
-    return { name: 'home' };
-  }
   let route = $state<Route>(typeof location !== 'undefined' ? parseHash(location.hash) : { name: 'home' });
   /** Lagrede treninger er lest inn (så innsikten ikke blinker forbi skjemaet ved oppstart). */
   let sessionsReady = $state(false);
@@ -139,7 +108,7 @@
     : (route.name === 'insight' || route.name === 'favs' || route.name === 'cal') && sessions.length ? route
     : { name: 'home' },
   );
-  const screenKey = $derived(screen.name + ('id' in screen ? screen.id ?? '' : 'block' in screen ? screen.block : 'cat' in screen ? screen.cat : ''));
+  const screenKey = $derived(screenKeyOf(screen));
   /** Rulleposisjon per skjerm, så tilbake havner der du var. */
   const scrollAt = new Map<string, number>();
   function show(hash: string) {
@@ -161,26 +130,7 @@
   /** Egne drag i treningen som er åpen (choices, på treningens id). */
   const ownMarks = $derived.by(() => choices.marks(curSid));
   /** Ett nivå opp i treet: treningen → type → drag → avspilling. */
-  const parent = $derived.by(() =>
-    screen.name === 'play' ? playFrom
-    : screen.name === 'insight' ? '#/'
-    : screen.name === 'home' ? '#/'
-    : screen.name === 'favs' ? '#/'
-    : screen.name === 'model' ? '#/profil'
-    : screen.name === 'cal' ? '#/'
-    : screen.name === 'settings' && !timing ? '#/'
-    : screen.name === 'report' ? '#/funnet'
-    : screen.name === 'profile' ? (timing ? '#/innsikt' : '#/')
-    : screen.name === 'found' ? '#/'
-    : screen.name === 'cda' ? '#/funnet'
-    : screen.name === 'f200' ? '#/f200'
-    : screen.name === 'interval' ? (curInterval && seriesOf(curInterval.segment.id) ? `#/serie/${encodeURIComponent(seriesOf(curInterval.segment.id)!.id)}` : '#/funnet')
-    : screen.name === 'series' ? '#/funnet'
-    : screen.name === 'tt' ? '#/funnet'
-    : screen.name === 'mark' ? '#/funnet'
-    : '#/funnet',
-  );
-  const CAT_TITLE: Record<Cat, string> = { f200: 'F200', annet: 'Annet', egne: 'Egne drag' };
+  const parent = $derived.by(() => parentOf(screen, { playFrom, hasTiming: !!timing, seriesId: curInterval ? seriesOf(curInterval.segment.id)?.id ?? null : null }));
   let menuOpen = $state(false);
   // Lukk menyen når skjermen byttes
   $effect(() => { void screenKey; menuOpen = false; });
@@ -1782,22 +1732,7 @@
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
   const curInterval = $derived(screen.name === 'interval' ? allIntervalRows.find((x) => x.segment.id === screen.id) ?? null : null);
-  const barTitle = $derived(
-    screen.name === 'found' || screen.name === 'cda' ? (dayStartMs ? dayName(dayStartMs) : '')
-    : screen.name === 'cat' && screen.cat === 'f200' ? (dayStartMs ? dayName(dayStartMs) : 'F200')
-    : screen.name === 'cat' ? CAT_TITLE[screen.cat]
-    : screen.name === 'mark' ? (dayStartMs ? dayName(dayStartMs) : 'Drag')
-    : screen.name === 'f200' ? (dayStartMs ? dayName(dayStartMs) : 'F200')
-    : screen.name === 'interval' || screen.name === 'series' ? (dayStartMs ? dayName(dayStartMs) : 'Intervall')
-    : screen.name === 'tt' ? (curTT?.event ?? 'Tempoløp')
-    : screen.name === 'play' ? `Avspilling · ${block ? fmtClock(block.startMs) : ''}`
-    : screen.name === 'settings' ? 'Innstillinger'
-    : screen.name === 'favs' ? 'Favoritter'
-    : screen.name === 'cal' ? 'Kalender'
-    : screen.name === 'report' ? 'Rapport'
-    : screen.name === 'profile' ? 'Din profil'
-    : screen.name === 'model' ? 'Modellen' : '',
-  );
+  const barTitle = $derived(barTitleOf(screen, { day: dayStartMs ? dayName(dayStartMs) : null, ttEvent: curTT?.event ?? null, blockStartMs: block?.startMs ?? null }));
   const curMark = $derived(screen.name === 'mark' ? ownMarks.find((x) => x.id === screen.id) ?? null : null);
   const barSub = $derived(
     screen.name === 'f200' && curF200 ? fmtClock(timing!.blocks[curF200.segment.block].startMs + curF200.segment.t0 * 1000)
