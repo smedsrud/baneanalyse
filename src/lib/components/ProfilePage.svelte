@@ -244,7 +244,7 @@
   <p class="hrmb">
     {#if hrm.state !== 'off'}<button class="ptk" onclick={disconnectHrm}>Stopp</button>
     {:else}{#if btSupported}<button class="ptk" onclick={connectHrm}>Koble til pulsbelte</button>{/if}{/if}
-    <a class="ptk" href="Trappetest_DFA_150-360.zwo" download>Trappetest for Zwift</a>
+    <a class="ptk dl" href="Trappetest_DFA_150-360.zwo" download><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" /></svg>Trappetest for Zwift</a>
     {#if hrm.beats.length}
       <button class="ptk" onclick={() => (hideRr = !hideRr)}>{hideRr ? 'Vis graf' : 'Skjul graf'}</button>
       <button class="ptk" onclick={() => void deliver(new Blob([rrCsv()], { type: 'text/csv' }), `rr-${localDate(hrm.startMs!)}-${new Date(hrm.startMs!).toTimeString().slice(0, 5).replace(':', '')}.csv`, false)}>Last ned opptak</button>
@@ -362,6 +362,8 @@
   .gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
   .kpis.ttk { margin-top: 20px; }
   .hrmb { display: flex; gap: 16px; margin: 6px 0 0; }
+  .dl { display: inline-flex; align-items: center; gap: 5px; }
+  .dl svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .rx { font-weight: 600; }
   .rx::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; vertical-align: 1px; }
   .rx.ok { color: var(--status-good); }
