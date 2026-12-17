@@ -1,7 +1,7 @@
 <script lang="ts">
   import { parseVinkFit, isVinkFit } from './lib/parse/vinksite';
   import { parseTimingCsv } from './lib/parse/timing';
-  import { parseRideFit, isIndoorFit } from './lib/parse/fit';
+  import { parseRideFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
   import { fmtClock, fmtLap, fmtTime, valueAt, type BlockView } from './lib/model';
@@ -21,14 +21,14 @@
   import { send, receive } from './lib/flip';
   import Drawer from './lib/components/Drawer.svelte';
   import { mean } from './lib/stats';
-  import { pair, type TimingItem, type RideItem } from './lib/group';
-  import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, setIndoorSummary, setMeta, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
+  import { type TimingItem, type RideItem } from './lib/group';
+  import { getSession, deleteSession, listSessions, usage as storageUsage, exportAll, importAll, allSessions, localDate, setSummary, setIndoorSummary, setMeta, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
   import { type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
   import { CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
-  import { stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
+  import { stances, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import Chart from './lib/components/Chart.svelte';
@@ -76,6 +76,7 @@
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import { parseHash, screenKeyOf, parentOf, barTitleOf, type Route } from './lib/route';
+  import { ingest, saveNoTrack, rideInfo, mergeOrphans as mergeOrphansIn } from './lib/ingest';
   import { cdaCalcOf, intervalCdaOf, markStatsOf } from './lib/sessioncalc';
   import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
   import { batSectionsOf, latAtOf, laneOfF200, lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
@@ -884,80 +885,6 @@
     set({ kind: 'outdoor', label: 'Ute' });
     if (r?.start) void placeName(r.start.lat, r.start.lon).then((name) => { if (name) set({ kind: 'outdoor', label: name }); });
   }
-  /** Lagre en sykkelfil som trening uten bane (ingen tidtaking). Gir den lagrede treningen, også om den fantes fra før. */
-  async function saveNoTrack(r: { stored: StoredFile; t0: number }): Promise<StoredSession | null> {
-    try {
-      const id = await hashOf([r.stored.data]);
-      const rec: StoredSession = { id, date: localDate(r.t0), startMs: r.t0, nBlocks: 0, nLaps: 0, timing: { name: NO_TRACK, kind: 'csv', data: '', size: 0 }, ride: r.stored, created: Date.now(), rideHash: id };
-      await saveSession(rec);
-      return (await getSession(id)) ?? rec;
-    } catch { return null; }
-  }
-  /**
-   * Lagre filene fra én dag (allerede lest): innetrening i profilen og som trening uten bane, banedata paret med
-   * sykkeldata, sykkeldata alene koblet til lagret banetrening fra samme tid (ellers trening uten bane).
-   * Gir treningene som skal analyseres, og hvor mange som fantes fra før. Ingen skjermeffekter.
-   */
-  async function ingest(timingsIn: TimingItem[], allRidesIn: RideItem[]): Promise<{ recs: StoredSession[]; dup: number; dupSids: string[]; notes: string[] }> {
-    const notes: string[] = [], recs: StoredSession[] = [];
-    let dup = 0;
-    // Filer som allerede ligger i en lagret trening (alene eller sammen med en annen fil) hoppes over. En kjent
-    // banefil sammen med ny sykkelfil går videre som sykkeldata alene, og kobles da på treningen den hører til.
-    const known = await fileHashes();
-    /** Treningene filene fantes i fra før, til lenken i køen. */
-    const dupSids: string[] = [];
-    const knownSid = async (d: string | ArrayBuffer) => known.get(await hashOf([d])) ?? null;
-    const timings: TimingItem[] = [], allRides: RideItem[] = [];
-    for (const t of timingsIn) { const k = await knownSid(t.stored.data); if (k) { dup++; if (!dupSids.includes(k)) dupSids.push(k); } else timings.push(t); }
-    for (const r of allRidesIn) { const k = await knownSid(r.stored.data); if (k) { dup++; if (!dupSids.includes(k)) dupSids.push(k); } else allRides.push(r); }
-    const isIn = (r: RideItem) => rideInfo.get(r)?.indoor ?? (r.stored.data instanceof ArrayBuffer && isIndoorFit(r.stored.data));
-    const indoor = allRides.filter(isIn);
-    const rides = allRides.filter((r) => !indoor.includes(r));
-    for (const r of indoor) {
-      try {
-        const sum = rideInfo.get(r)?.summary ?? summarize('indoor', parseRideFit(r.stored.data as ArrayBuffer, r.file.name), r.t0);
-        const id = await hashOf([r.stored.data]);
-        await saveIndoor({ id, date: localDate(r.t0), startMs: r.t0, ride: r.stored, summary: sum, created: Date.now() });
-      } catch (e) { notes.push(`${r.file.name}: kunne ikke lagres i profilen (${e instanceof Error ? e.message : e})`); }
-      const known = (await getSession(await hashOf([r.stored.data]))) !== undefined;
-      const rec = await saveNoTrack(r);
-      if (rec) { if (known && rec.summary) dup++; else recs.push(rec); }
-    }
-    if (indoor.length) void loadProfile();
-    if (!timings.length) {
-      const waiting = (await allSessions()).filter((x) => !x.ride);
-      for (const r of rides) {
-        let best: StoredSession | null = null, bd = Infinity;
-        for (const x of waiting) {
-          if (x.ride) continue;
-          const inside = x.startMs >= r.t0 - 3600e3 && x.startMs <= r.t1;
-          if (!inside && localDate(x.startMs) !== localDate(r.t0)) continue;
-          const d = Math.abs(x.startMs - r.t0);
-          if (d < bd) { bd = d; best = x; }
-        }
-        if (best) { const rec = await addRide(best, r.stored); best.ride = r.stored; recs.push(rec); }
-        else {
-          const known = (await getSession(await hashOf([r.stored.data]))) !== undefined;
-          const rec = await saveNoTrack(r);
-          if (rec) { if (known && rec.summary) dup++; else recs.push(rec); }
-        }
-      }
-      return { recs, dup, dupSids, notes };
-    }
-    const g = pair(timings, rides);
-    notes.push(...g.notes);
-    for (const grp of g.groups) {
-      try {
-        const rec = await makeSession(grp.timing.t, grp.timing.stored, grp.ride?.stored ?? null);
-        if (await saveSession(rec)) recs.push(rec);
-        else { const old = await getSession(rec.id); if (old?.summary) dup++; else recs.push(rec); }
-      } catch (e) { notes.push(`Kunne ikke lagres: ${e instanceof Error ? e.message : e}`); }
-    }
-    // Sykkelfiler som ikke fant sin tidtaking i denne dagen: som over
-    if (g.looseRides.length) { const more = await ingest([], g.looseRides); recs.push(...more.recs); dup += more.dup; dupSids.push(...more.dupSids.filter((x) => !dupSids.includes(x))); notes.push(...more.notes); }
-    void requestPersist();
-    return { recs, dup, dupSids, notes };
-  }
 
   /**
    * Opplastingskøen: filene leses og grupperes per dag så snart de slippes, og hver dag analyseres for seg, én om
@@ -1041,8 +968,6 @@
     const data = f.name.toLowerCase().endsWith('.csv') ? await f.text() : await f.arrayBuffer();
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage({ type: 'read', id, name: f.name, data } satisfies ReadJob); });
   }
-  /** Innetrening og sammendraget til profilen, fra lesingen i workeren. */
-  const rideInfo = new WeakMap<RideItem, { indoor: boolean; summary: SessionSummary | null }>();
   function analyseInWorker(rec: StoredSession): Promise<WorkResult> {
     const w = getWorker();
     const id = ++workSeq;
@@ -1057,28 +982,7 @@
     };
     return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
   }
-  /**
-   * Slå sammen treninger som hører sammen men ble lastet opp hver for seg: en banetrening uten sykkeldata og en
-   * trening uten bane (sykkeldata alene) fra samme dag, med start innen 4 timer. Den nærmeste i tid kobles på
-   * banetreningen, og treningen uten bane fjernes. Innetrening (Zwift, rulle) kobles aldri på banen.
-   */
-  async function mergeOrphans(): Promise<StoredSession[]> {
-    const all = await allSessions();
-    const tracks = all.filter((x) => x.timing.name !== NO_TRACK && !x.ride);
-    const loose = all.filter((x) => x.timing.name === NO_TRACK && x.ride && whereMap[x.id]?.kind !== 'indoor');
-    const merged: StoredSession[] = [];
-    for (const t of tracks.sort((a, b) => a.startMs - b.startMs)) {
-      const c = loose.filter((x) => localDate(x.startMs) === localDate(t.startMs) && Math.abs(x.startMs - t.startMs) < 4 * 3600e3)
-        .sort((a, b) => Math.abs(a.startMs - t.startMs) - Math.abs(b.startMs - t.startMs))[0];
-      if (!c || !c.ride) continue;
-      const rec = await addRide(t, c.ride);
-      await deleteSession(c.id);
-      loose.splice(loose.indexOf(c), 1);
-      merged.push(rec);
-    }
-    if (merged.length) await refreshSessions();
-    return merged;
-  }
+  const mergeOrphans = () => mergeOrphansIn(whereMap, refreshSessions);
   let pumping = false;
   async function pump() {
     if (pumping) return;
@@ -1096,7 +1000,7 @@
         it.status = 'analyserer';
         try {
           const d = qData.get(it.key) ?? { timings: [], rides: [] };
-          const res = await ingest(d.timings, d.rides);
+          const res = await ingest(d.timings, d.rides, () => void loadProfile());
           await refreshSessions();
           for (const rec of [...res.recs].sort((a, b) => a.startMs - b.startMs)) {
             const r = await analyseInWorker(rec);
