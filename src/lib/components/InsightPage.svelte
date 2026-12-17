@@ -1,23 +1,11 @@
-<script module lang="ts">
-  import type { Cause } from '../analysis';
-  import type { SessionAnalysis } from '../session';
-  import type { Stance } from '../profile';
-
-  /** Ett intervall inni en serie (rad i det samlede kortet). */
-  export interface SubRow { id: string; n: number; w: number | null; kmh: number | null; hr: number | null; note: string; href: string; low: boolean }
-  /** Ett kort i feeden: en F200, et intervall eller en serie, et tempoløp eller F200-ene samlet. */
-  export interface MultiRow { hrNote?: string | null; cause?: Cause; causeAlt?: Cause[]; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
-  /** En dag i feeden. Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). */
-  export interface FeedDay { sid: string; startMs: number; day: string; kicker: string; ftp: number | null; rows: MultiRow[] | null; stances: Stance[]; live: boolean; nLaps: number; hasRide: boolean; noTrack: boolean }
-</script>
-
 <script lang="ts">
   /**
    * Innsikten (feeden på forsiden): opplasting, tester som går ut, gruppering, kalender, «Bare bane» og funnene per
    * dag, per øvelse eller fra favorittene. Kortene og notatene er snippets fra App, så de ser like ut der de brukes ellers.
    */
   import type { Snippet } from 'svelte';
-  import type { DragTest } from '../profile';
+  import type { FeedDay, MultiRow, SensorGap } from '../feedview';
+  import type { DragTest, Stance } from '../profile';
   import type { FavF200, FavSeries } from '../favorites';
   import type { Fav } from '../favs.svelte';
   import type { Where } from '../where';
@@ -47,7 +35,7 @@
     stancesNow: Stance[];
     /** CdA-målingene i den åpne treningen er bekreftet. */
     cdaOk: boolean;
-    sensorGaps: { kind: 'tom' | 'utenfor'; from: number; to: number; t0: number; t1: number }[];
+    sensorGaps: SensorGap[];
     clock: (ms: number) => string;
     /** Sykkeldataene i den åpne treningen har ingen lap-trykk. */
     noLapPress: boolean;

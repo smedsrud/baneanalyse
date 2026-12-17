@@ -45,7 +45,8 @@
   import OtherPage from './lib/components/OtherPage.svelte';
   import CdaPage from './lib/components/CdaPage.svelte';
   import ReportPage from './lib/components/ReportPage.svelte';
-  import InsightPage, { type MultiRow, type FeedDay } from './lib/components/InsightPage.svelte';
+  import InsightPage from './lib/components/InsightPage.svelte';
+  import { sensorGapsOf, feedOf, calDaysOf, type MultiRow, type FeedDay } from './lib/feedview';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
   import { f200Profile } from './lib/ideal';
@@ -1441,23 +1442,7 @@
    * Bolker uten sensordata: inne i opptaket uten watt, kadens og puls (Karoo var ikke med, eller mistet sensorene),
    * eller utenfor opptaket (før start eller etter stopp på Karoo). Samlet i sammenhengende strekk med klokkeslett.
    */
-  const sensorGaps = $derived.by(() => {
-    if (!rawRide || !timing) return [] as { kind: 'tom' | 'utenfor'; from: number; to: number; t0: number; t1: number }[];
-    const has = (s: { v: (number | null)[] } | undefined, a: number, b: number, t: number[]) => !!s && s.v.some((x, i) => x !== null && x > 0 && t[i] >= a && t[i] <= b);
-    const kinds = views.map((v) => {
-      const last = v.block.passings[v.block.passings.length - 1];
-      if (!v.hasRide) return 'utenfor' as const;
-      const t = v.power[0]?.t ?? [];
-      return has(v.power[0], 0, last, t) || has(v.cadence[0], 0, last, t) || has(v.hr[0], 0, last, t) ? null : ('tom' as const);
-    });
-    const out: { kind: 'tom' | 'utenfor'; from: number; to: number; t0: number; t1: number }[] = [];
-    kinds.forEach((k, i) => {
-      if (!k) return;
-      const b = timing!.blocks[i], end = b.startMs + b.passings[b.passings.length - 1] * 1000, prev = out[out.length - 1];
-      if (prev && prev.kind === k && prev.to === i) { prev.to = i + 1; prev.t1 = end; } else out.push({ kind: k, from: i + 1, to: i + 1, t0: b.startMs, t1: end });
-    });
-    return out;
-  });
+  const sensorGaps = $derived.by(() => (rawRide && timing ? sensorGapsOf(timing, views) : []));
   const clock = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 
 
@@ -1478,23 +1463,7 @@
    * Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). Dager uten lagrede funn kan analyseres.
    */
   const feedRows = $derived.by(() => feed.filter((d) => d.rows));
-  const feed = $derived.by((): FeedDay[] => {
-    const out: FeedDay[] = sessions.map((x) => {
-      const live = x.id === curSid && !!timing;
-      const f = x.summary?.feed;
-      return {
-        sid: x.id, startMs: x.startMs, day: dayName(x.startMs), live, nLaps: x.nLaps, hasRide: !!x.ride, noTrack: x.timing.name === NO_TRACK,
-        kicker: live ? detection?.summary ?? '' : f?.kicker ?? '', ftp: live ? detection?.ftp ?? null : f?.ftp ?? null,
-        rows: live ? singleRows : f ? (f.rows as MultiRow[]) : null, stances: live ? stancesNow : x.summary?.stances ?? [],
-      };
-    });
-    // Åpen trening som ikke er lagret (eksempeldata, eller lagringen feilet)
-    if (timing && !out.some((d) => d.live)) {
-      const ms = dayStartMs ?? 0;
-      out.push({ sid: curSid ?? '', startMs: ms, day: dayName(ms), kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, rows: singleRows, stances: stancesNow, live: true, nLaps: timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0), hasRide: !!rawRide, noTrack: !timing.blocks.length });
-    }
-    return out.sort((a, b) => b.startMs - a.startMs);
-  });
+  const feed = $derived.by((): FeedDay[] => feedOf({ sessions, curSid, timing, detection, singleRows, stancesNow, dayStartMs, rawRide, dayName }));
   /** Økta som er lastet inn nå (id i lagringen). */
   let curSid = $state<string | null>(null);
   let groupBy = $state<'day' | 'type' | 'fav'>('day');
@@ -1502,22 +1471,7 @@
    * Kalenderen: hver trening med sted og et kort sammendrag. Banedager bruker sammendraget fra gjenkjenningen
    * («3 intervaller · 3 F200»), dager uten bane telles fra funnene (serier, intervaller, spurter).
    */
-  const calDays = $derived(feed.map((d): CalDay => {
-    const w = whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor' as const, label: NO_TRACK } : { kind: 'track' as const, label: 'Asker' });
-    const rows = d.rows ?? [];
-    const lines: string[] = [];
-    if (!d.rows) lines.push('ikke analysert');
-    else if (!d.noTrack && d.kicker && !/^For få/.test(d.kicker)) lines.push(...d.kicker.split(' · '));
-    else {
-      const f2 = rows.filter((r) => r.kind === 'f200').length;
-      if (f2) lines.push(`${f2} F200`);
-      for (const r of rows.filter((x) => x.type === 'Intervaller')) lines.push(r.label.replace(/^Intervaller /, ''));
-      const one = rows.filter((x) => x.type === 'Intervall').length, sp = rows.filter((x) => x.type === 'Sprint').length;
-      if (one) lines.push(`${one} ${one === 1 ? 'intervall' : 'intervaller'}`);
-      if (sp) lines.push(`${sp} ${sp === 1 ? 'spurt' : 'spurter'}`);
-    }
-    return { sid: d.sid, startMs: d.startMs, kind: w.kind, place: w.label, lines };
-  }));
+  const calDays = $derived(calDaysOf(feed, whereMap));
   /** Bare banetreninger i feeden (huskes). */
   let onlyTrack = $state((() => { try { return localStorage.getItem('tp.onlyTrack') === '1'; } catch { return false; } })());
   function setOnlyTrack(v: boolean) { onlyTrack = v; try { localStorage.setItem('tp.onlyTrack', v ? '1' : '0'); } catch { /* ingen lagring */ } }
