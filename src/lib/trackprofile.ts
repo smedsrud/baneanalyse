@@ -47,6 +47,7 @@ export const ASKER_PROFILE: TrackProfile = {
     finishAt: { kind: 'målt', date: '2026-12' },
     pursuit: { kind: 'målt', date: '2026-12' },
     bankingBend: { kind: 'antatt', note: 'dosering midt i svingen' },
+    bankBend: { kind: 'antatt', note: 'samme som bankingBend (dosering midt i svingen)' },
     bankStraight: { kind: 'målt', date: '2026-11-29', note: '16–17° ved pursuit-linjen (mobilvater uten desimaler)' },
     widthStraight: { kind: 'målt', date: '2026-11-29', note: 'laser langs dekket fra midt på svart til vantet ved 190 m' },
     widthBend: { kind: 'målt', date: '2026-11-29', note: 'laser midt i sving 3–4 (140 m)' },

@@ -1,5 +1,16 @@
 # TODO
 
+## Automatiske tester (17.12)
+`npm test` (Vitest, i `tests/`) og `npm run check` (typesjekk, også av testene). Kjøres av GitHub Actions ved hver push (`.github/workflows/test.yml`); publiseringen til Pages venter ikke på dem.
+- [x] Lesing av filer (`readfile.ts`): gyldige filer og alle feilmeldingene for ødelagte filer.
+- [x] Manglende data: varianter av eksempel-FIT-en uten watt, kadens, puls og fart lages i testen (`tests/helpers.ts`), og «Mangler i dataene» og W′bal sjekkes for hver.
+- [x] Paring av tidtaking og sykkelfiler (`group.ts`) og meldingene når de ikke passer i tid eller dato.
+- [x] Baneprofilen: Asker-målene og at hvert mål har en kilde (fant at `bankBend` manglet kilde).
+- [x] Fasit for hele analysen av eksempeldataene (`tests/__snapshots__/`): synk, drag, F200, funn og sammendraget. Er en endring i tallene ment: `npm test -- -u` og se over diffen.
+- [ ] Ekte filer fra flere dager som fasit (tempoløp, trappetest, økt uten bane, innetrening), lagt i `tests/data/`.
+- [ ] Tester av sidene (Playwright): sidetekstene før og etter, slik det gjøres for hånd ved oppdelingen av App.svelte i dag.
+- [ ] Regler for gjenkjenning (`detect.ts`), W′bal og CdA med små konstruerte eksempler der svaret er kjent.
+
 ## Konseptet (fugleperspektiv, 16.12)
 **Track Performance er en personlig banetrener som husker.** Du laster opp tidtakingsfila og Karoo-fila fra samme økt. Appen forstår hva du gjorde (F200, tempoløp, drag, intervaller) og spør deg når den er usikker. Den forklarer på dagligtale hvor tid og energi gikk og hva du kan prøve neste gang. Over tid sammenligner den dager, gir og strategier og foreslår neste test. Alt ligger lokalt på enheten.
 - **Data inn:** tidtaking (Sporthive/MyLaps) og Karoo-FIT. Senere RR fra H10 (karoo-rr), venstre/høyre-balanse og eventuelt bevegelse fra H10.
