@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type TrackConfig, radius, pillPoint } from './track';
+import { profileOfConfig } from './trackprofile';
 
 /**
  * 3D-modell av banen. Bygger på samme pille som 2D (svart strek på 200 m),
@@ -19,19 +20,9 @@ export interface Track3DParams {
   blueBend: number;
 }
 
+/** 3D-målene for banen (fra baneprofilen, trackprofile.ts). */
 export function defaultParams(c: TrackConfig): Track3DParams {
-  return {
-    bankStraight: 16.5, // målt 16–17° ved pursuit-linjen 29.11.2026 (mobilvater uten desimaler)
-    bankBend: c.bankingBend,
-    // Målt 29.11.2026 med laser langs dekket fra midt på svart strek til vantet:
-    // 6,342 m ved pursuit-linjen (190 m), 6,431 m midt i sving 3–4 (140 m).
-    widthStraight: 6.342,
-    widthBend: 6.431,
-    inner: 1.6, // côte d'azur
-    // Målt: svart til blå 2,35 m (midt til midt) langs dekket, lik hele veien rundt.
-    blueStraight: 2.35,
-    blueBend: 2.35,
-  };
+  return { ...profileOfConfig(c).geo };
 }
 
 const DEG = Math.PI / 180;

@@ -1,0 +1,115 @@
+‹
+søndag 29. nov 2026
+CdA
+Beste stilling
+0,25
+bolk 2, runde 24–30
+Jevne runder
+32
+median CdA 0,30
+Rullemotstand
+0,0025
+standard, ikke testet
+Bekreft målinger for fremtidige utregninger
+CdA 0,39
+bolk 1, runde 3–18
+Ikke med i modellen, sett én gang
+CdA 0,30
+bolk 2, runde 4–5
+Ikke med i modellen, sett én gang
+CdA 0,27
+bolk 2, runde 9–11
+Ikke med i modellen, sett én gang
+CdA 0,25
+bolk 2, runde 24–30
+Ikke med i modellen, sett én gang
+CdA 0,29
+bolk 2, runde 31–32
+Ikke med i modellen, sett én gang
+CdA 0,27
+bolk 2, runde 41–48
+Ikke med i modellen, sett én gang
+
+Bekrefter du, brukes alle stillingene over i profilen og i utregningene for andre dager. Uten bekreftelse blir en stilling med først når den er sett på 4 dager. Kan slås av igjen.
+
+0,20
+0,25
+0,30
+0,35
+0,40
+0,45
+0,50
+Bolk 1
+Bolk 2
+Runde
+1
+2
+3
+4
+5
+6
+7
+8
+9
+0,39
+0,30
+0,27
+0,25
+0,29
+0,27
+
+Raskest i bolk 2, runde 24–30: CdA 0,25 mot 0,39 i bolk 1, runde 3–18. Det er 228 W mindre for å holde 50 km/t.
+
+Stilling	CdA	Runder	Fart	Watt	W for 50 km/t	km/t på 300 W
+bolk 1, runde 3–18	0,387	13	31,6 km/t	187 W	666 W	37,9
+bolk 2, runde 4–5	0,296	2	40,0 km/t	280 W	518 W	41,3
+bolk 2, runde 9–11	0,268	2	43,7 km/t	319 W	471 W	42,7
+bolk 2, runde 24–30	0,247	4	45,3 km/t	328 W	438 W	43,8
+bolk 2, runde 31–32	0,286	2	43,8 km/t	330 W	501 W	41,8
+bolk 2, runde 41–48	0,268	7	43,9 km/t	325 W	472 W	42,6
+Mot typiske verdier
+Urealistisk
+Elite
+0,15
+Tempo
+0,20
+Lav bøyle
+0,25
+Bøyle
+0,30
+Oppreist
+0,36
+Urealistisk
+0,50
+0,60
+0,25
+0,27
+0,27
+0,29
+0,30
+0,39
+
+Omtrentlige verdier fra vindtunnel- og banemålinger. Under 0,15 er ikke mulig for et menneske på sykkel; da er det nesten alltid hjulkjøring eller feil i dataene. Stiplet strek er din beste stilling i modellen.
+
+Regnestykket
+
+Bolk 2, runde 28, medianrunden i bolk 2, runde 24–30. Hver runde regnes slik, og stillingen er medianen av rundene.
+
+Watt fra wattmåleren	338 W	P	
+Tap i drivverket	− 6,8 W	(1 − η) · P	η = 0,98
+Til fartsendring	− 7,1 W	½ · 1,03 · m · (v₂² − v₁²) / (2t)	v₁ runden før, v₂ runden etter, t rundetid · 1,03 for hjulene som roterer
+Rullemotstand	− 28,7 W	Crr · m · g · v	0,0025 · 92,5 kg · 9,81 · 12,67 m/s
+Igjen til luftmotstand	295,8 W	Pluft	
+CdA	0,242 m²	Pluft / (½ · ρ · v³)	295,8 / (0,5 · 1,2 · 12,67³)
+P watt fra wattmåleren, snitt over runden.
+v fart: distanse fra fartssensoren delt på rundetiden fra banen (45,6 km/t).
+m rytter og sykkel fra innstillingene (92,5 kg).
+Crr rullemotstand: standard for tre med høyt dekktrykk, ikke testet.
+ρ lufttetthet: 1,2 kg/m³, standard. Ikke målt; varierer med temperatur og trykk.
+η virkningsgrad i drivverket: 0,98, standard.
+g tyngdeakselerasjon: 9,81 m/s².
+Intervaller
+Intervall	CdA	Jevne runder	Watt
+Intervall 1	0,273	9	347 W
+Intervall 2	0,258	9	346 W
+Intervall 3	0,271	8	335 W

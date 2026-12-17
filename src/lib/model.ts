@@ -164,6 +164,8 @@ export function buildBlockView(
   const mk = (key: string, label: string, color: string, v: (number | null)[]): Series => ({ key, label, color, t: ts, v });
   const src = ride.speedSource === 'cadence' ? 'fra kadens' : 'hjul';
   const hasHr = ss.some((s) => s.hr !== null);
+  // En strøm uten et eneste tall i bolken (sensoren var ikke med) regnes som manglende, ikke som en serie med hull
+  const hasCad = ss.some((s) => s.cadence !== null), hasPow = ss.some((s) => s.power !== null);
 
   return {
     block, t0, t1, hasRide: true, moveStart, moveEnd, lapDist: ride.speedSource === 'none' ? null : lapDist, halfDist: ride.speedSource === 'none' ? null : halfDist,
@@ -174,9 +176,9 @@ export function buildBlockView(
           mk('raw', `Fart ${src}, rå`, COLORS.speedRaw, raw),
           lapAvg,
         ],
-    cadence: [mk('cad', 'Kadens', COLORS.cadence, ss.map((s) => s.cadence))],
+    cadence: hasCad ? [mk('cad', 'Kadens', COLORS.cadence, ss.map((s) => s.cadence))] : [],
     hr: hasHr ? [mk('hr', ride.hrSimulated ? 'Puls (simulert)' : 'Puls', COLORS.hr, ss.map((s) => s.hr))] : [],
-    power: [mk('pow', 'Watt', COLORS.power, ss.map((s) => s.power))],
+    power: hasPow ? [mk('pow', 'Watt', COLORS.power, ss.map((s) => s.power))] : [],
     positionAt(t) {
       const i = lapIndexAt(p, t);
       const d = dAt(t);

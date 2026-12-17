@@ -45,6 +45,9 @@ function withRange(p: Parsed, t: TimingSession): TimingItem {
   return { ...p, t, t0: Math.min(...starts), t1: Math.max(...ends) };
 }
 
+/** 2026-11-29 → 29.11.2026 */
+const nbDate = (d: string) => d.split('-').reverse().join('.');
+
 const overlap = (a: { t0: number; t1: number }, b: { t0: number; t1: number }) => Math.max(0, Math.min(a.t1, b.t1) - Math.max(a.t0, b.t0));
 
 /** Parer hver tidtaking med sykkelcomputer-fila som overlapper mest i tid. Hver fil brukes bare en gang. */
@@ -58,11 +61,18 @@ export function pair(timings: TimingItem[], rides: RideItem[]): Grouped {
       let best = -1, bo = 0;
       free.forEach((r, i) => { const o = overlap(t, r); if (o > bo) { bo = o; best = i; } });
       // Ingen overlapp i tid: samme dato regnes som samme økt (klokkene kan være langt av)
+      const byTime = best >= 0;
       if (best < 0) free.forEach((r, i) => { if (best < 0 && localDate(r.t0) === localDate(t.t0)) best = i; });
       const ride = best >= 0 ? free.splice(best, 1)[0] : null;
-      if (!ride) notes.push(`${t.file.name}: ingen sykkelcomputer-fil fra samme tid.`);
+      if (!ride) notes.push(`${t.file.name}: ingen sykkeldata fra samme tid. Lagret med bare rundetider. Last opp FIT-fila fra sykkelcomputeren for samme økt når du har den, så kobles de sammen.`);
+      else if (!byTime) notes.push(`${ride.file.name} og ${t.file.name} er fra samme dag, men overlapper ikke i tid. Koblet sammen likevel. Stemmer ikke klokka på sykkelcomputeren, kan du justere tiden under Innstillinger.`);
       return { timing: t, ride };
     });
-  for (const r of free) notes.push(`${r.file.name}: hører ikke til noen tidtaking (${localDate(r.t0)}).`);
+  for (const r of free) {
+    const sameDay = timings.some((t) => t.t.blocks.length && localDate(t.t0) === localDate(r.t0));
+    notes.push(sameDay
+      ? `${r.file.name}: rundetidene fra ${nbDate(localDate(r.t0))} er allerede koblet til en sykkelfil som passer bedre i tid, så denne behandles for seg.`
+      : `${r.file.name}: fra ${nbDate(localDate(r.t0))}, ikke samme dag som rundetidene du lastet opp nå, så den behandles for seg. Er det feil fil, last opp FIT-fila fra samme dag som rundetidene.`);
+  }
   return { groups, looseRides: free, notes };
 }

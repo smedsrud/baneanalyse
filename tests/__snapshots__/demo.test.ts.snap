@@ -1,0 +1,950 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`bare rundetider > gjenkjenner drag uten sykkeldata 1`] = `
+[
+  {
+    "id": "warmup-0-0",
+    "type": "warmup",
+  },
+  {
+    "id": "warmup-1-0",
+    "type": "warmup",
+  },
+  {
+    "id": "interval-1-6",
+    "type": "interval",
+  },
+  {
+    "id": "rest-1-17",
+    "type": "rest",
+  },
+  {
+    "id": "interval-1-22",
+    "type": "interval",
+  },
+  {
+    "id": "rest-1-33",
+    "type": "rest",
+  },
+  {
+    "id": "interval-1-38",
+    "type": "interval",
+  },
+  {
+    "id": "rest-1-49",
+    "type": "rest",
+  },
+  {
+    "id": "f200-2-0",
+    "type": "f200",
+  },
+  {
+    "id": "rest-2-4",
+    "type": "rest",
+  },
+  {
+    "id": "f200-3-0",
+    "type": "f200",
+  },
+  {
+    "id": "rest-3-3",
+    "type": "rest",
+  },
+  {
+    "id": "f200-4-0",
+    "type": "f200",
+  },
+  {
+    "id": "cooldown-4-3",
+    "type": "cooldown",
+  },
+  {
+    "id": "cooldown-5-0",
+    "type": "cooldown",
+  },
+  {
+    "id": "cooldown-6-0",
+    "type": "cooldown",
+  },
+  {
+    "id": "cooldown-7-0",
+    "type": "cooldown",
+  },
+  {
+    "id": "cooldown-8-0",
+    "type": "cooldown",
+  },
+  {
+    "id": "cooldown-9-0",
+    "type": "cooldown",
+  },
+]
+`;
+
+exports[`eksempeldataene (29.11.2026, Asker) > F200: tid, fart, watt, CdA, ideell innsats og hva som mangler 1`] = `
+[
+  {
+    "avgW": 676.776,
+    "cdA": 0.269,
+    "headline": [
+      "Med ideell innsats blir 200m ca 11,93 s, mot dine 12,15 s.",
+      "Her brukte du energien tidligere enn ideell innsats: ca 0,4 kJ for tidlig mellom 118 m før start/mål og 92 m før start/mål (langsiden bak).",
+      "Energi gir mest igjen 0–10 m inn i 200m (oppløpssiden): 1 kJ ekstra der gir ca 32 hundredeler raskere 200. Minst 190–200 m inn i 200m (oppløpssiden): ca 1 hundredel.",
+    ],
+    "id": "f200-2-0",
+    "ideal": {
+      "baseTime200": 12.091,
+      "effort": 1,
+      "entryKmh": 59.698,
+      "gainS": 0.227,
+      "wkjBefore": 7.092,
+    },
+    "kmh": 59.245,
+    "lapTime": 12.153,
+    "maxW": 792,
+    "missing": [],
+    "phases": [
+      {
+        "key": "height",
+        "status": "warn",
+        "text": "Du brukte mer kraft enn nødvendig på å komme opp i banen: topp 476 W, rundt 3 s over terskel. Dette skal være nesten gratis: rull inn og la banen gjøre jobben.",
+      },
+      {
+        "key": "speed",
+        "status": "ok",
+        "text": "Snitt 184 W, under terskel, runden du lå høyest var i snitt 1,8 m over blå. Riktig utført.",
+      },
+      {
+        "key": "sprint",
+        "status": "bad",
+        "text": "Du startet økningen 326 m før start/mål, på langsiden bak og var i full innsats 4,5 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 610 W fra 310 m før start/mål, på langsiden bak, og gi full gass 69 m før start/mål, i sving 3. Du gikk full gass 1,1 s senere enn planen (4,5 mot 5,6 s før start/mål). Et hopp fra toppen gir mer fart ved start/mål for samme energi.",
+      },
+      {
+        "key": "hold",
+        "status": "ok",
+        "text": "59,9 → 57,8 km/t gjennom 200m, snitt 677 W, 100 % av det du klarer etter så lang tid i full innsats: du tømte deg. Med full innsats hele veien fra farten du hadde ved start/mål, var ca 12,14 s mulig.  Målt av tidtakingen: første 100 m 6,034 s, andre 6,119 s (1,4 % tregere).",
+      },
+    ],
+  },
+  {
+    "avgW": 717.885,
+    "cdA": 0.288,
+    "headline": [
+      "Med ideell innsats blir 200m ca 11,88 s, mot dine 12,22 s.",
+      "Her brukte du energien tidligere enn ideell innsats: ca 0,7 kJ for tidlig mellom 92 m før start/mål og 67 m før start/mål (sving 3).",
+      "Energi gir mest igjen 0–10 m inn i 200m (oppløpssiden): 1 kJ ekstra der gir ca 32 hundredeler raskere 200. Minst 190–200 m inn i 200m (oppløpssiden): ca 1 hundredel.",
+    ],
+    "id": "f200-3-0",
+    "ideal": {
+      "baseTime200": 12.092,
+      "effort": 0.961,
+      "entryKmh": 59.271,
+      "gainS": 0.339,
+      "wkjBefore": 6.248,
+    },
+    "kmh": 58.939,
+    "lapTime": 12.216,
+    "maxW": 879,
+    "missing": [],
+    "phases": [
+      {
+        "key": "height",
+        "status": "ok",
+        "text": "Rolig inn og opp i banen med snitt 153 W, godt under terskel. Riktig utført.",
+      },
+      {
+        "key": "speed",
+        "status": "warn",
+        "text": "Snitt 190 W, under terskel, runden du lå høyest var i snitt 2,6 m over blå. Du startet opptrappingen 175 m før start/mål, i sving 1, med 28,8 km/t, mot 35,3 km/t på samme sted i din ideelle F200. Den bruker samme energi på en lengre og jevnere opptrapping, fra 310 m før start/mål, på langsiden bak, og får mer fart ut av den. Det kostet ca 0,09 s.",
+      },
+      {
+        "key": "sprint",
+        "status": "bad",
+        "text": "Du startet økningen 175 m før start/mål, i sving 1 og var i full innsats 7,0 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 610 W fra 175 m før start/mål, i sving 1, og gi full gass 69 m før start/mål, i sving 3. Toppfarten kom først 5,6 s inne i 200m (58,4 → 59,5 km/t), så farten ved start/mål var lavere enn den kunne vært.",
+      },
+      {
+        "key": "hold",
+        "status": "bad",
+        "text": "58,4 → 57,2 km/t gjennom 200m, snitt 718 W, 94 % av det du klarer etter så lang tid i full innsats: nesten alt. Med full innsats hele veien fra farten du hadde ved start/mål, var ca 12,11 s mulig.  Målt av tidtakingen: første 100 m 6,146 s, andre 6,070 s (1,2 % raskere).",
+      },
+    ],
+  },
+  {
+    "avgW": 714.74,
+    "cdA": 0.267,
+    "headline": [
+      "Med ideell innsats blir 200m ca 12,04 s, mot dine 12,20 s.",
+      "Energi gir mest igjen 0–10 m inn i 200m (oppløpssiden): 1 kJ ekstra der gir ca 33 hundredeler raskere 200. Minst 190–200 m inn i 200m (oppløpssiden): ca 1 hundredel.",
+    ],
+    "id": "f200-4-0",
+    "ideal": {
+      "baseTime200": 11.995,
+      "effort": 1,
+      "entryKmh": 59.344,
+      "gainS": 0.161,
+      "wkjBefore": 6.086,
+    },
+    "kmh": 59.021,
+    "lapTime": 12.199,
+    "maxW": 847,
+    "missing": [],
+    "phases": [
+      {
+        "key": "height",
+        "status": "ok",
+        "text": "Rolig inn og opp i banen med snitt 168 W, godt under terskel. Riktig utført.",
+      },
+      {
+        "key": "speed",
+        "status": "ok",
+        "text": "Snitt 222 W, under terskel, runden du lå høyest var i snitt 2,8 m over blå. Riktig utført.",
+      },
+      {
+        "key": "sprint",
+        "status": "bad",
+        "text": "Du startet økningen 245 m før start/mål, i sving 4 og var i full innsats 5,0 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 510 W fra 245 m før start/mål, i sving 4, og gi full gass 69 m før start/mål, i sving 3. Toppfarten kom først 4,5 s inne i 200m (58,2 → 59,7 km/t), så farten ved start/mål var lavere enn den kunne vært. Sprinten startet for sent: planen hadde 5,9 s i full innsats før start/mål.",
+      },
+      {
+        "key": "hold",
+        "status": "ok",
+        "text": "58,2 → 58,1 km/t gjennom 200m, snitt 715 W, 97 % av det du klarer etter så lang tid i full innsats: nesten alt. Med full innsats hele veien fra farten du hadde ved start/mål, var ca 12,20 s mulig.  Målt av tidtakingen: første 100 m 6,113 s, andre 6,086 s (0,4 % raskere).",
+      },
+    ],
+  },
+]
+`;
+
+exports[`eksempeldataene (29.11.2026, Asker) > funnene 1`] = `
+[
+  {
+    "at": 57.449,
+    "cause": "sted",
+    "detail": "Du startet økningen 326 m før start/mål, på langsiden bak og var i full innsats 4,5 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 610 W fra 310 m før start/mål, på langsiden bak, og gi full gass 69 m før start/mål, i sving 3. Du gikk full gass 1,1 s senere enn planen (4,5 mot 5,6 s før start/mål). Et hopp fra toppen gir mer fart ved start/mål for samme energi.",
+    "id": "f200-2-0:sprint",
+    "kind": "loss",
+    "lossS": 0.21,
+    "phase": "sprint",
+    "phaseLabel": "Sprint mot start",
+    "t0": 41.449,
+    "t1": 73.449,
+    "text": "Full gass 4,5 s før start/mål, planen 5,6 s. Hopp fra toppen?",
+    "totalS": 0.227,
+  },
+  {
+    "at": 43.821,
+    "cause": "krefter",
+    "detail": "Du startet økningen 175 m før start/mål, i sving 1 og var i full innsats 7,0 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 610 W fra 175 m før start/mål, i sving 1, og gi full gass 69 m før start/mål, i sving 3. Toppfarten kom først 5,6 s inne i 200m (58,4 → 59,5 km/t), så farten ved start/mål var lavere enn den kunne vært.",
+    "id": "f200-3-0:sprint",
+    "kind": "loss",
+    "lossS": 0.142,
+    "phase": "sprint",
+    "phaseLabel": "Sprint mot start",
+    "t0": 34.696,
+    "t1": 52.946,
+    "text": "69 rpm over toppen. Tungt gir? For sen økning? Toppfart først 5,6 s inn i 200. 84 % av sprintkreftene.",
+    "totalS": 0.339,
+  },
+  {
+    "at": 35.613,
+    "cause": "sted",
+    "detail": "Du startet økningen 245 m før start/mål, i sving 4 og var i full innsats 5,0 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 510 W fra 245 m før start/mål, i sving 4, og gi full gass 69 m før start/mål, i sving 3. Toppfarten kom først 4,5 s inne i 200m (58,2 → 59,7 km/t), så farten ved start/mål var lavere enn den kunne vært. Sprinten startet for sent: planen hadde 5,9 s i full innsats før start/mål.",
+    "id": "f200-4-0:sprint",
+    "kind": "loss",
+    "lossS": 0.131,
+    "phase": "sprint",
+    "phaseLabel": "Sprint mot start",
+    "t0": 23.113,
+    "t1": 48.113,
+    "text": "75 rpm over toppen. Toppfart først 4,5 s inn i 200. For sent hopp?",
+    "totalS": 0.161,
+  },
+  {
+    "at": 48.113,
+    "detail": "Din ideelle F200 med samme energi ville øke jevnt mot 460 W fra 310 m før start/mål, på langsiden bak, og gi full gass 69 m før start/mål, i sving 3, og du var nær den planen.",
+    "id": "f200-4-0:best",
+    "kind": "good",
+    "lossS": null,
+    "phase": null,
+    "phaseLabel": null,
+    "t0": 48.113,
+    "t1": 60.312,
+    "text": "Bare 0,16 s fra ideell. Nær planen.",
+    "totalS": 0.161,
+  },
+]
+`;
+
+exports[`eksempeldataene (29.11.2026, Asker) > gjenkjente drag 1`] = `
+[
+  {
+    "block": 0,
+    "id": "warmup-0-0",
+    "laps": [
+      0,
+      19,
+    ],
+    "t": [
+      0,
+      479.586,
+    ],
+    "type": "warmup",
+  },
+  {
+    "block": 1,
+    "id": "warmup-1-0",
+    "laps": [
+      0,
+      5,
+    ],
+    "t": [
+      0,
+      114.48,
+    ],
+    "type": "warmup",
+  },
+  {
+    "block": 1,
+    "id": "interval-1-6",
+    "laps": [
+      6,
+      16,
+    ],
+    "t": [
+      114.48,
+      294.094,
+    ],
+    "type": "interval",
+  },
+  {
+    "block": 1,
+    "id": "rest-1-17",
+    "laps": [
+      17,
+      21,
+    ],
+    "t": [
+      294.094,
+      414.937,
+    ],
+    "type": "rest",
+  },
+  {
+    "block": 1,
+    "id": "interval-1-22",
+    "laps": [
+      22,
+      32,
+    ],
+    "t": [
+      414.937,
+      592.313,
+    ],
+    "type": "interval",
+  },
+  {
+    "block": 1,
+    "id": "rest-1-33",
+    "laps": [
+      33,
+      37,
+    ],
+    "t": [
+      592.313,
+      716.926,
+    ],
+    "type": "rest",
+  },
+  {
+    "block": 1,
+    "id": "interval-1-38",
+    "laps": [
+      38,
+      48,
+    ],
+    "t": [
+      716.926,
+      898.342,
+    ],
+    "type": "interval",
+  },
+  {
+    "block": 1,
+    "id": "rest-1-49",
+    "laps": [
+      49,
+      50,
+    ],
+    "t": [
+      898.342,
+      951.575,
+    ],
+    "type": "rest",
+  },
+  {
+    "block": 2,
+    "id": "f200-2-0",
+    "laps": [
+      0,
+      3,
+    ],
+    "t": [
+      -42.179,
+      85.602,
+    ],
+    "type": "f200",
+  },
+  {
+    "block": 2,
+    "id": "rest-2-4",
+    "laps": [
+      4,
+      6,
+    ],
+    "t": [
+      85.602,
+      160.153,
+    ],
+    "type": "rest",
+  },
+  {
+    "block": 3,
+    "id": "f200-3-0",
+    "laps": [
+      0,
+      2,
+    ],
+    "t": [
+      -39.476,
+      65.162,
+    ],
+    "type": "f200",
+  },
+  {
+    "block": 3,
+    "id": "rest-3-3",
+    "laps": [
+      3,
+      4,
+    ],
+    "t": [
+      65.162,
+      107.567,
+    ],
+    "type": "rest",
+  },
+  {
+    "block": 4,
+    "id": "f200-4-0",
+    "laps": [
+      0,
+      2,
+    ],
+    "t": [
+      -38.373,
+      60.312,
+    ],
+    "type": "f200",
+  },
+  {
+    "block": 4,
+    "id": "cooldown-4-3",
+    "laps": [
+      3,
+      4,
+    ],
+    "t": [
+      60.312,
+      102.9,
+    ],
+    "type": "cooldown",
+  },
+  {
+    "block": 5,
+    "id": "cooldown-5-0",
+    "laps": [
+      0,
+      3,
+    ],
+    "t": [
+      0,
+      117.681,
+    ],
+    "type": "cooldown",
+  },
+  {
+    "block": 6,
+    "id": "cooldown-6-0",
+    "laps": [
+      0,
+      3,
+    ],
+    "t": [
+      0,
+      100.763,
+    ],
+    "type": "cooldown",
+  },
+  {
+    "block": 7,
+    "id": "cooldown-7-0",
+    "laps": [
+      0,
+      4,
+    ],
+    "t": [
+      0,
+      127.934,
+    ],
+    "type": "cooldown",
+  },
+  {
+    "block": 8,
+    "id": "cooldown-8-0",
+    "laps": [
+      0,
+      10,
+    ],
+    "t": [
+      0,
+      261.899,
+    ],
+    "type": "cooldown",
+  },
+  {
+    "block": 9,
+    "id": "cooldown-9-0",
+    "laps": [
+      0,
+      4,
+    ],
+    "t": [
+      0,
+      120.588,
+    ],
+    "type": "cooldown",
+  },
+]
+`;
+
+exports[`eksempeldataene (29.11.2026, Asker) > sammendraget som lagres per trening 1`] = `
+{
+  "cdaOk": false,
+  "crr": 0.003,
+  "curve": {
+    "10": 937,
+    "1200": 215,
+    "180": 348,
+    "1800": 191,
+    "20": 826,
+    "2700": 133,
+    "300": 312,
+    "3600": 100,
+    "5": 1058,
+    "60": 486,
+    "600": 288,
+    "720": 273,
+  },
+  "dragFound": null,
+  "dragTest": null,
+  "f200": [
+    {
+      "cdA": 0.224,
+      "id": "f200-2-0",
+      "label": "F200 1",
+      "peak": 1029,
+      "time": 12.153,
+    },
+    {
+      "cdA": 0.229,
+      "id": "f200-3-0",
+      "label": "F200 2",
+      "peak": 1220,
+      "time": 12.216,
+    },
+    {
+      "cdA": 0.207,
+      "id": "f200-4-0",
+      "label": "F200 3",
+      "peak": 1177,
+      "time": 12.199,
+    },
+  ],
+  "feed": {
+    "ftp": 310,
+    "kicker": "3 intervaller · 3 F200",
+    "nF200": 3,
+    "rows": [
+      {
+        "best": false,
+        "cause": "sted",
+        "causeAlt": [
+          "sted",
+          "krefter",
+        ],
+        "finding": "Full gass 4,5 s før start/mål, planen 5,6 s. Hopp fra toppen?",
+        "focusId": "f200-2-0:sprint",
+        "gainText": "0,23 s",
+        "hrNote": null,
+        "href": "#/f200/f200-2-0",
+        "id": "f200-2-0",
+        "kind": "f200",
+        "label": "F200 1",
+        "now": "12,15 s",
+        "potential": "11,93 s",
+        "sid": "test",
+        "type": "F200",
+      },
+      {
+        "best": false,
+        "cause": "krefter",
+        "finding": "69 rpm over toppen. Tungt gir? For sen økning? Toppfart først 5,6 s inn i 200. 84 % av sprintkreftene.",
+        "focusId": "f200-3-0:sprint",
+        "gainText": "0,34 s",
+        "hrNote": null,
+        "href": "#/f200/f200-3-0",
+        "id": "f200-3-0",
+        "kind": "f200",
+        "label": "F200 2",
+        "now": "12,22 s",
+        "potential": "11,88 s",
+        "sid": "test",
+        "type": "F200",
+      },
+      {
+        "best": true,
+        "cause": "sted",
+        "causeAlt": [
+          "sted",
+          "krefter",
+        ],
+        "finding": "75 rpm over toppen. Toppfart først 4,5 s inn i 200. For sent hopp?",
+        "focusId": "f200-4-0:sprint",
+        "gainText": "0,16 s",
+        "hrNote": "Puls 127 før start (72 % av makspuls, 15 over best restituert). Kort pause?",
+        "href": "#/f200/f200-4-0",
+        "id": "f200-4-0",
+        "kind": "f200",
+        "label": "F200 3",
+        "now": "12,20 s",
+        "potential": "12,04 s",
+        "sid": "test",
+        "type": "F200",
+      },
+      {
+        "best": false,
+        "finding": "",
+        "focusId": null,
+        "gainText": null,
+        "group": {
+          "n": 3,
+          "tally": [
+            {
+              "count": 3,
+              "key": "sprint",
+              "label": "Sprint mot start",
+              "meanLoss": 0.161,
+            },
+            {
+              "count": 1,
+              "key": "hold",
+              "label": "Holde farten",
+              "meanLoss": 0.104,
+            },
+            {
+              "count": 1,
+              "key": "speed",
+              "label": "Bygge fart",
+              "meanLoss": 0.093,
+            },
+          ],
+          "texts": [
+            "Felles for F200-ene: «Sprint mot start» tapte tid i 3 av 3 (snitt 0,16 s).",
+            "Raskest var F200 1, den første.",
+          ],
+          "times": [
+            {
+              "id": "f200-2-0",
+              "label": "F200 1",
+              "s": 12.153,
+            },
+            {
+              "id": "f200-3-0",
+              "label": "F200 2",
+              "s": 12.216,
+            },
+            {
+              "id": "f200-4-0",
+              "label": "F200 3",
+              "s": 12.199,
+            },
+          ],
+        },
+        "href": "#/f200",
+        "id": "f200-samlet",
+        "kind": "f200sum",
+        "label": "F200 samlet",
+        "now": "3 løp",
+        "potential": null,
+        "sid": "test",
+        "type": "F200",
+      },
+      {
+        "best": false,
+        "finding": "Siste 4 % lavere enn første.",
+        "focusId": null,
+        "gainText": null,
+        "href": "#/serie/interval-1-6",
+        "id": "serie-0",
+        "kind": "interval",
+        "label": "Intervaller 3 × 3 min",
+        "now": "snitt 343 W",
+        "potential": null,
+        "reps": [
+          "interval-1-6",
+          "interval-1-22",
+          "interval-1-38",
+        ],
+        "sid": "test",
+        "sub": [
+          {
+            "hr": 162.508,
+            "href": "#/intervall/interval-1-6",
+            "id": "interval-1-6",
+            "kmh": 44.095,
+            "low": false,
+            "n": 1,
+            "note": "raskere mot slutten · puls 146 før start",
+            "w": 347.456,
+          },
+          {
+            "hr": 166.025,
+            "href": "#/intervall/interval-1-22",
+            "id": "interval-1-22",
+            "kmh": 44.651,
+            "low": false,
+            "n": 2,
+            "note": "farten falt mot slutten, ca 1,5 s",
+            "w": 346.45,
+          },
+          {
+            "hr": 164.84,
+            "href": "#/intervall/interval-1-38",
+            "id": "interval-1-38",
+            "kmh": 43.681,
+            "low": true,
+            "n": 3,
+            "note": "farten falt mot slutten, ca 1,6 s",
+            "w": 334.848,
+          },
+        ],
+        "type": "Intervaller",
+      },
+    ],
+  },
+  "ftpFile": 310,
+  "kind": "track",
+  "massKg": 83,
+  "maxHr": 176,
+  "mv": "1.2",
+  "nm": {
+    "10": 103,
+    "1200": 26,
+    "180": 39,
+    "1800": 25,
+    "20": 85,
+    "2700": 18,
+    "300": 37,
+    "3600": 13,
+    "5": 117,
+    "60": 58,
+    "600": 34,
+    "720": 32,
+  },
+  "sprints": [
+    {
+      "dur": 20,
+      "ms": 1795965439000,
+      "peak5": 924,
+    },
+    {
+      "dur": 18,
+      "ms": 1795966407000,
+      "peak5": 1058,
+    },
+    {
+      "dur": 16,
+      "ms": 1795967795000,
+      "peak5": 1039,
+    },
+  ],
+  "stanceTest": false,
+  "stances": [
+    {
+      "block": 0,
+      "cda": 0.391,
+      "from": 3,
+      "kmh": 31.565,
+      "laps": 13,
+      "to": 18,
+      "w": 187,
+    },
+    {
+      "block": 1,
+      "cda": 0.3,
+      "from": 4,
+      "kmh": 39.966,
+      "laps": 2,
+      "to": 5,
+      "w": 280,
+    },
+    {
+      "block": 1,
+      "cda": 0.27,
+      "from": 9,
+      "kmh": 43.652,
+      "laps": 2,
+      "to": 11,
+      "w": 319,
+    },
+    {
+      "block": 1,
+      "cda": 0.25,
+      "from": 24,
+      "kmh": 45.348,
+      "laps": 4,
+      "to": 30,
+      "w": 328,
+    },
+    {
+      "block": 1,
+      "cda": 0.287,
+      "from": 31,
+      "kmh": 43.81,
+      "laps": 2,
+      "to": 32,
+      "w": 330,
+    },
+    {
+      "block": 1,
+      "cda": 0.27,
+      "from": 41,
+      "kmh": 43.896,
+      "laps": 7,
+      "to": 48,
+      "w": 325,
+    },
+  ],
+  "startMs": 1795960731251,
+  "version": 1,
+}
+`;
+
+exports[`eksempeldataene (29.11.2026, Asker) > synk og utveksling 1`] = `
+{
+  "align": {
+    "laps": 87,
+    "offsetMs": -1845,
+    "perLap": 23.513,
+    "rangeMs": [
+      -3265,
+      -1265,
+    ],
+    "useCadence": true,
+  },
+  "ftp": 310,
+  "gears": [
+    {
+      "cog": null,
+      "index": 0,
+      "lapMpr": 8.491,
+      "mismatch": false,
+      "mpr": 8.512,
+      "source": "runder",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 1,
+      "lapMpr": 8.512,
+      "mismatch": false,
+      "mpr": 8.512,
+      "source": "runder",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 2,
+      "lapMpr": 8.533,
+      "mismatch": false,
+      "mpr": 8.512,
+      "source": "runder",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 3,
+      "lapMpr": 9.177,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "runder",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 4,
+      "lapMpr": 9.127,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "runder",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 5,
+      "lapMpr": null,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "nærmeste",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 6,
+      "lapMpr": null,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "nærmeste",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 7,
+      "lapMpr": null,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "nærmeste",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 8,
+      "lapMpr": null,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "nærmeste",
+      "wheelRatio": null,
+    },
+    {
+      "cog": null,
+      "index": 9,
+      "lapMpr": null,
+      "mismatch": false,
+      "mpr": 9.152,
+      "source": "nærmeste",
+      "wheelRatio": null,
+    },
+  ],
+  "offsetMs": -1845,
+  "wSizeKj": 20,
+}
+`;

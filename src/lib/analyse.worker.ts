@@ -3,18 +3,15 @@
  * (pipeline.ts) og sender sammendraget tilbake. Siden tegnes videre på hovedtråden imens, uten hakking.
  */
 import { parseTimingCsv } from './parse/timing';
-import { parseVinkFit, isVinkFit } from './parse/vinksite';
+import { parseVinkFit } from './parse/vinksite';
 import { parseRideFit } from './parse/fit';
-import { summarize, type SessionSummary } from './profile';
+import { readFile, type ReadResult } from './readfile';
 import { analyseTraining, type PipeProfile, type PipeSettings } from './pipeline';
 import type { TimingSession } from './types';
 
-/** Les én fil: banedata (CSV, VinkSite-FIT) eller sykkeldata (FIT), med tidsrom og om det er innetrening. */
+/** Les én fil (readfile.ts): banedata eller sykkeldata, med tidsrom og om det er innetrening. */
 export interface ReadJob { type: 'read'; id: number; name: string; data: string | ArrayBuffer }
-export type ReadResult =
-  | { id: number; ok: true; kind: 'timing'; t: TimingSession; t0: number; t1: number }
-  | { id: number; ok: true; kind: 'ride'; t0: number; t1: number; indoor: boolean; indoorSummary: SessionSummary | null }
-  | { id: number; ok: false; error: string };
+export type { ReadResult };
 
 export interface WorkJob {
   type: 'analyse';
@@ -35,30 +32,8 @@ export type WorkResult =
 
 const NO_TRACK = 'Ingen bane';
 
-function read(j: ReadJob): ReadResult {
-  try {
-    const n = j.name.toLowerCase();
-    if (n.endsWith('.csv') && typeof j.data === 'string') {
-      const t = parseTimingCsv(j.data, j.name);
-      return range(j.id, t);
-    }
-    if (n.endsWith('.fit') && j.data instanceof ArrayBuffer) {
-      if (isVinkFit(j.data)) return range(j.id, parseVinkFit(j.data, j.name));
-      const r = parseRideFit(j.data, j.name);
-      if (!r.samples.length) return { id: j.id, ok: false, error: `${j.name}: ingen data fra sykkelcomputeren.` };
-      const t0 = r.samples[0].ms, t1 = r.samples[r.samples.length - 1].ms;
-      return { id: j.id, ok: true, kind: 'ride', t0, t1, indoor: !!r.indoor, indoorSummary: r.indoor ? summarize('indoor', r, t0) : null };
-    }
-    return { id: j.id, ok: false, error: `${j.name}: bruk .csv eller .fit` };
-  } catch (e) { return { id: j.id, ok: false, error: `${j.name}: kunne ikke leses (${e instanceof Error ? e.message : 'ukjent feil'}).` }; }
-}
-function range(id: number, t: TimingSession): ReadResult {
-  const starts = t.blocks.map((b) => b.startMs), ends = t.blocks.map((b) => b.startMs + (b.passings[b.passings.length - 1] ?? 0) * 1000);
-  return { id, ok: true, kind: 'timing', t, t0: Math.min(...starts), t1: Math.max(...ends) };
-}
-
 self.onmessage = (e: MessageEvent<WorkJob | ReadJob>) => {
-  if (e.data.type === 'read') { (self as unknown as Worker).postMessage(read(e.data)); return; }
+  if (e.data.type === 'read') { (self as unknown as Worker).postMessage(readFile(e.data.id, e.data.name, e.data.data)); return; }
   const j = e.data;
   const t0 = performance.now();
   try {

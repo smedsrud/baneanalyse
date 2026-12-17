@@ -40,3 +40,11 @@ CONTEXT.md
 # Backup fra appen (treningsdata)
 baneanalyse-backup-*.json
 trappetester/
+
+# Sidetestene (Playwright)
+test-results/
+playwright-report/
+
+# Unntak: kunstige testdata (laget av tests/tools/gen-tt.mjs, ingen ekte treninger)
+!tests/data/*.csv
+!tests/data/*.fit

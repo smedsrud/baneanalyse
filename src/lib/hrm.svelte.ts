@@ -33,6 +33,8 @@ export const hrm = $state({
   battery: null as number | null,
   contact: null as boolean | null,
   hr: null as number | null,
+  /** Klokkeslett (ms) for siste pulsmelding fra beltet, til «mottar data» / «mistet forbindelsen». */
+  lastMs: null as number | null,
   error: '' as string,
   startMs: null as number | null,
   beats: [] as Beat[],
@@ -67,6 +69,7 @@ function onMeasure(e: Event) {
   if (flags & 16) for (; i + 1 < v.byteLength; i += 2) rrs.push((v.getUint16(i, true) / 1024) * 1000);
 
   hrm.hr = hr;
+  hrm.lastMs = now;
   if (hrm.startMs === null) hrm.startMs = now;
   if (!rrs.length) return;
   const sum = rrs.reduce((a, b) => a + b, 0);

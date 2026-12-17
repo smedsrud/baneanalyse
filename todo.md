@@ -1,5 +1,38 @@
 # TODO
 
+## F200 er fortsatt for dominerende i koden (kartlagt 17.12)
+F200 er det eneste draget med full analyse. Resten (intervall, tempoløp, serie, sprint) er gjenkjent og har egne sider, men ikke samme dybde.
+| Område | F200 | Resten |
+|---|---|---|
+| Analyse (`analysis.ts`) | ca 840 av 1237 linjer (`f200Report`, overskrift, poeng) | `intervalReport` ca 75 linjer |
+| Fysikkmodell (`ideal.ts`, 690 linjer) | bare F200 | ingen «slik burde det vært kjørt» |
+| Nøkkelfunn (`findings.ts`) | `Finding.report` er alltid en `F200Report` | gir aldri nøkkelfunn på dagen |
+| Avspilling (`playview.ts`) | spøkelse, ideell W′, klokke på gulvet, rundebrikke | tempoløp har klokke på gulvet |
+| Favoritter | eget lagret format (`FavF200`) og egen sammenligning | generisk rad |
+| Lagret sammendrag (`SessionSummary`) | eget felt `f200`, `FeedSummary.nF200` | ingen egne felt |
+| Navigasjon (`route.ts`) | egen kategori `#/f200` | samlet under «Annet» |
+
+Bundet til 200 m-bane: F200 regnes som én flygende runde av `track.length` (`analysis.ts`, `s200/e200`), feil på 250 m der tidtakingen starter ved 200 m-streken. Høydeprofilen (`f200Profile`) og tersklene i `isF200` er målt på Asker (6 F200).
+
+Forslag i rekkefølge (alle er arkitekturvalg som også endrer det brukeren ser, ikke startet):
+- [ ] **Generelle funn:** `Finding` peker på et hvilket som helst drag (ikke `F200Report`), så intervaller, tempoløp og serier gir nøkkelfunn på dagen. Størst gevinst.
+- [ ] **Flygende innsats over en distanse, ikke banelengde:** F200 som 200 m fra 200 m-streken, så den virker på 250 m-baner, og flygende 250/500 og kilo kan bruke samme maskineri (henger sammen med Baneprofil og 250 m-baner).
+- [ ] **Avspilling og favoritter per type drag:** f.eks. spøkelse for jevn fart på tempoløp, felles lagret format for favoritter.
+- [ ] Mindre: egen kategori i navigasjonen for tempoløp/intervaller, og `SessionSummary` med drag generelt i stedet for `f200`-feltet.
+
+## Automatiske tester (17.12)
+`npm test` (Vitest, i `tests/`) og `npm run check` (typesjekk, også av testene). Kjøres av GitHub Actions ved hver push (`.github/workflows/test.yml`); publiseringen til Pages venter ikke på dem.
+- [x] Lesing av filer (`readfile.ts`): gyldige filer og alle feilmeldingene for ødelagte filer.
+- [x] Manglende data: varianter av eksempel-FIT-en uten watt, kadens, puls og fart lages i testen (`tests/helpers.ts`), og «Mangler i dataene» og W′bal sjekkes for hver.
+- [x] Paring av tidtaking og sykkelfiler (`group.ts`) og meldingene når de ikke passer i tid eller dato.
+- [x] Baneprofilen: Asker-målene og at hvert mål har en kilde (fant at `bankBend` manglet kilde).
+- [x] Fasit for hele analysen av eksempeldataene (`tests/__snapshots__/`): synk, drag, F200, funn og sammendraget. Er en endring i tallene ment: `npm test -- -u` og se over diffen.
+- [ ] Ekte filer fra flere dager som fasit (tempoløp, trappetest, økt uten bane, innetrening), lagt i `tests/data/`.
+- [x] Tester av sidene (17.12, Playwright, `e2e/`, `npm run test:sider`): sideteksten på 19 sider med eksempeldataene mot fasit (`e2e/__snapshots__`), på PC og mobil; klikk (rediger intervall, 2D/i banen, tempoløp med bryter); to treninger (feed, kalender, favoritter); feil (ødelagte filer i køen, uten watt, uten kadens, bare rundetider). Testen stopper ved feil i siden. Kjøres i GitHub Actions, med rapport og opptak ved feil. Tar ca 2,5 min.
+  - Fant to feil som er rettet: rekkefølgen i køen hang av hvilken fil workeren leste ferdig først, og synkteksten kunne si «sannsynlig +Infinity til −Infinity s» når beste forskyvning kom fra finjusteringen (`align.ts`, test i `tests/align.test.ts`).
+  - Sammenligner tekst, ikke skjermbilder og stiler (de avhenger av fonter og maskin). Stil og bilder sjekkes fortsatt for hånd ved store flyttinger av CSS.
+- [ ] Regler for gjenkjenning (`detect.ts`), W′bal og CdA med små konstruerte eksempler der svaret er kjent.
+
 ## Konseptet (fugleperspektiv, 16.12)
 **Track Performance er en personlig banetrener som husker.** Du laster opp tidtakingsfila og Karoo-fila fra samme økt. Appen forstår hva du gjorde (F200, tempoløp, drag, intervaller) og spør deg når den er usikker. Den forklarer på dagligtale hvor tid og energi gikk og hva du kan prøve neste gang. Over tid sammenligner den dager, gir og strategier og foreslår neste test. Alt ligger lokalt på enheten.
 - **Data inn:** tidtaking (Sporthive/MyLaps) og Karoo-FIT. Senere RR fra H10 (karoo-rr), venstre/høyre-balanse og eventuelt bevegelse fra H10.
@@ -89,6 +122,7 @@ Lap-trykk bare ved start, ved hvert stopp og ved hvert trinnskifte i trappeteste
   - [x] Liste over lagrede opptak på profilsiden (16.12): dag, start, varighet, slag, feilslag; trykk åpner. «Last ned opptak» (CSV) og «Slett» for det som vises. Ett opptak per post (id = starttid), flere per dag.
   - [x] LT1/LT2 i puls (16.12): rett linje α1 mot snittpuls (2 min) der α1 er 0,3–1,1, lest av ved 0,75 og 0,5. Bare når α1 har gått fra over 0,8 til under 0,7, minst 12 punkter, r ≤ −0,7, og ikke over høyeste puls i testen. LT2 krever α1 ned til 0,55. Vist som tall og markert på pulsstreken. Testet bare på kunstige data.
   - [x] Første ekte trappetest (17.12, 110–335 W, stoppet 1 min inn i 335): rene data (6 feilslag av 5350), men RMSSD bare ca 2 ms over 140 puls, så korte pulsbølger (RR 420 → 449 → 409 ms på 20 s ved 17:30) løftet α1 til 1,5 i nøyaktig 2 min (vinduet). Rettet: trendfjerning med smoothness priors (λ 500, som Kubios) før DFA, og tersklene bare fram til høyeste puls. Gir LT1 152 bpm / 272 W, stabil fra 17:34; LT2 ikke nådd (anslag 171 bpm / ca 345 W, over testens høyeste). Filene ligger i `trappetester/`.
+  - [x] Under testen (17.12): «Skjul graf» (tallene står), og grønn «mottar data» / rød «mistet forbindelsen» ved beltet (ingen melding siste 3 s).
   - [ ] Neste trappetest: fortsett til α1 er under 0,5 i minst ett helt trinn (eller til det ikke går lenger), så LT2 kan leses av. Unngå å drikke eller endre stilling midt i trinnene.
   - [ ] Før helnatt-opptak: RMSSD- og α1-kurvene i `RrChart` leter gjennom alle slag for hvert vindu (for tregt med ca 30 000 slag). Binærsøk til vinduets start.
   - [x] Steg 4 (17.12): opptaket kobles av seg selv på klokkeslett til lagret trening samme dag med watt (Zwift eller Karoo, den som dekker mest). Snittwatt i samme 2-minuttersvindu som α1, egen rett linje α1 mot watt, LT1/LT2 i watt og puls på profilsiden og i grafen. Testet bare på kunstige data. Ingen finjustering av klokka på wattsprangene ennå (Mac og Zwift går på samme nettklokke, og vinduet er 2 min).
@@ -182,10 +216,31 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [ ] Gjennomgå resten av den utfyllende teksten, fortsatt teknisk.
 
 ## Oppdeling av App.svelte (startet 7.12, tunge steg, tas når det er kapasitet)
-Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favoritter, valg per trening), modellen i `modelLog.svelte.ts`, favorittene i `FavLists.svelte`, felles sidestiler i `app.css`. App.svelte er ca 4000 linjer.
-- [ ] Profilsiden som egen komponent (størst av de enkle: ca 120 linjer markup, mange beregninger i App som må følge med eller sendes inn).
-- [ ] Innstillinger som egen komponent.
-- [ ] Dagen, dragsidene (F200, intervall, serie, tempoløp, eget drag) og avspillingen som egne komponenter. Størst og mest risiko.
+Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favoritter, valg per trening), modellen i `modelLog.svelte.ts`, favorittene i `FavLists.svelte`, felles sidestiler i `app.css`, profilsiden i `ProfilePage.svelte`, innstillingene i `SettingsPage.svelte`, dagen og dragsidene i egne `*Page.svelte`, avspillingen i `PlayStage.svelte` (banen) og `PlayPanel.svelte` (skuffen), og resten av sidene (innsikten, F200-lista, Annet, Egne drag, CdA, rapporten). App.svelte er ca 2790 linjer.
+- [x] Profilsiden som egen komponent (17.12): `ProfilePage.svelte`, med RR-opptaket, opptakslisten og LT1/LT2. Spideren (`profAxes`), α1-serien og LT1/LT2, slettedialogen for RR og tallene øverst (FTP, W′, sprintstilling) regnes nå i komponenten. Det som også brukes andre steder (kurvene, CP, stillingene, Crr, testene, makspuls) regnes fortsatt i App og sendes inn som props. Stilene som bare profilen brukte er flyttet; de felles (kort, tabeller, overskrifter) er kopiert inn i komponenten, siden App sine stiler ikke når inn i en komponent. Fire `.tile`-regler som ikke lenger var i bruk noe sted er fjernet fra App.
+  - Sjekket før/etter med to bygg side om side (Chrome, eksempeldata og to kunstige RR-opptak, PC- og mobilbredde): samme sidetekst, samme beregnede stil og plassering for alle elementene, og like skjermbilder, tom profil, med data, med eldste opptak åpnet og med slettedialogen. Knappene (Modellen, Koble til trening, Bekreft som test, kortene, Last opp filer) gjør det samme som før.
+  - Neste gang: de felles stilene som nå finnes både i App og i komponenten bør flyttes til `app.css` (som for favorittene), når innstillinger og dagen også er delt ut og vi ser hvilke som er felles.
+- [x] Innstillinger som egen komponent (17.12): `SettingsPage.svelte`. Verdiene (vekt og vekthistorikk, sykkelvekt, FTP, W′, maks puls, beste kadens, klinge, hjulomkrets, tidsforskyvning) eies fortsatt av App, som lagrer dem, og bindes inn (`bind:`). Listen over forskyvninger (`OFFSETS`) og tannhjulet fra meter per tråkk regnes i komponenten. Stilene som bare innstillingene brukte er flyttet; tabellstilene er kopiert inn.
+  - Sjekket før/etter på samme måte som profilsiden: uten trening, etter endringer (fjernet vektendring, «Anslå fra treningen») og med eksempeldataene lastet («Finn automatisk», «Bruk fila»), PC- og mobilbredde. Samme sidetekst, stil, plassering og skjermbilder, og det som lagres i nettleseren etter klikkene er likt.
+- [x] Dagen, dragsidene og avspillingen som egne komponenter (17.12), én commit per side: `F200Page`, `IntervalPage`, `SeriesPage`, `TTPage`, `MarkPage` (eget drag), `DayPage` (dagen), `PlayPanel` (skuffen i avspillingen) og `PlayStage` (banen med funnboksen). Tallene og grafene regnes fortsatt i App og sendes inn; tilstand som avspillingen trenger (tidspunkt, fart, redigeringsmodus, mål på vinduet og funnboksen) bindes. Notatfeltet og favorittstjerna er snippets fra App.
+  - Sjekket før/etter for hver side (PC- og mobilbredde): samme sidetekst, beregnet stil og plassering for alle elementene, og like skjermbilder, pluss at knappene gjør det samme (adresse, favoritter, lagrede valg). Eksempeldataene dekker F200, intervaller, serien, dagen og avspillingen. Eget drag ble sjekket med to drag lagt inn i nettleseren, tempoløp med en kunstig trening (500 m fra stående start). Eneste forskjell i skjermbildene er den pulserende ringen i funnboksen, som også varierer mellom to kjøringer av samme versjon.
+  - Stilene er kopiert inn i hver komponent (samme regler og rekkefølge som i App); det som ikke lenger kunne treffe noe i App er fjernet derfra.
+- [x] Resten av sidene som egne komponenter (17.12), én commit per side: `F200ListPage`, `OtherPage` og `OwnMarksPage` (kategorisidene), `CdaPage`, `ReportPage` og `InsightPage` (feeden). Favoritter og kalender er bare noen få linjer rundt `FavLists` og `Calendar` og blir stående i App.
+  - Sjekket på samme måte, og til slutt alle sidene mot main fra før oppdelingen startet: like, bortsett fra tilfeldige id-er i hjulene på innstillingene.
+  - Pass på: `main` har klassen `screen <sidenavn>` (for eksempel `screen report`, `screen insight`), så en regel som `.report` eller `.insight` i App kan gjelde både main og en div i en komponent. Slike regler må bli stående i App.
+- [x] Beregningene ut av App (17.12), én commit per gruppe, koden flyttet uendret til rene funksjoner som App kaller i `$derived`:
+  - `dayview.ts`: linjene og dragene i dagsgrafen, grafen og vurderingen på tempoløpssiden.
+  - `playview.ts`: det avspillingen viser (rundebrikken, merkene i banen, W′-batteriet og den ideelle F200-en, spøkelset, klokkene på gulvet, kortet etter et drag, høyden i banen og banefeltet i F200).
+  - `feedview.ts`: dagene i feeden, kalenderdagene og bolkene uten sensordata, med typene for feeden.
+  - `route.ts`: skjermene, tolkningen av adressen, tilbakeknappen og tittelen øverst.
+  - `sessioncalc.ts`: CdA-regnestykket, CdA i intervaller og tallene for egne drag.
+  - `ingest.ts`: lagring av opplastede filer (paring, innetrening, uten bane, sammenslåing av treninger lastet opp hver for seg).
+  - Sjekket hver gang med hele sammenligningen (alle sidene med eksempeldata, tempoløp, to treninger, innstillinger), og avspillingen gjennom hele F200-bolken og tempoløpet; opplastingen i flere omganger og duplikater for `ingest.ts`.
+- [x] Opplastingskøen ut av App (17.12): `queue.svelte.ts` med `UploadQueue` (radene i køen, lesing og gruppering per dag, venting på resten av dagen, lagring og analyse én dag om gangen) og workeren (`readInWorker`, `analyseJob`). App bygger analysejobben med innstillingene og profilen (`analyseInWorker`) og gir køen det den trenger.
+  - Sjekket med hele sammenligningen, og opplasting i omganger (banefil alene, sykkelfil alene, samme par igjen, ny trening), sykkelfila sluppet 2 s etter banefila (samme rad), og en fil som ikke kan leses: like rader, tekster og lagrede treninger før og etter.
+- [ ] Det som er igjen i App (ca 2100 linjer): tilstanden (lastet trening, innstillinger, valg), åpning og analyse av treningen som vises (`analyze`, `openStored`), analyse av flere lagrede (`analyzeMany`), effektene (avspillingsløkka, lagring), dialogene og snippets som brukes flere steder.
+- [ ] Funnet underveis (fantes fra før): prosenten av makspuls i feeden («Puls 127 før start (72 % av makspuls …)») kan bli 70 % i stedet for 72 % når to treninger lastes opp samtidig. Det avhenger av om den andre treningen (med høyere makspuls) er analysert og profilen lastet på nytt før den åpne treningen regnes. Sett i ca 1 av 12 kjøringer, også på koden fra før oppdelingen.
+- [ ] Rydde stilene: de felles reglene (knappene øverst, kortene, tabellene, tallene) finnes nå i flere komponenter. Flytt dem til `app.css`, men sjekk at de ikke treffer elementer i barnekomponenter (for eksempel `.hubbtn svg` ville truffet ikonet i `TrackPlay`).
 - [ ] Etter hvert steg: sammenlign sidetekster og skjermbilder før/etter (to versjoner av appen side om side), som for modellen og favorittene.
 
 ## Watt-balanse venstre/høyre (funnet 7.12)
@@ -212,10 +267,10 @@ Karoo-filene har `leftRightBalance` hvert sekund fra Wahoo-måleren. Snitt ca 48
 - [ ] Skal rolige bolker og drag kunne spilles av på banen? I dag går «Annet» (sprinter, rolige bolker) rett til avspilling.
 
 ## Feilhåndtering (neste runde)
-- [ ] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (F200-panelet har «dette mangler» nå, intervall og resten mangler).
-- [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.
-- [ ] Beregninger som feiler (modellsøk) skal gi en melding og ikke tom visning.
-- [ ] Tekstene når banedata og sykkeldata ikke matcher (ulik tid/dato): i dag dropper analysen sykkeldata uten å si tydelig hvorfor. Skriv om meldingene, og si hva brukeren kan gjøre (velge riktig fil, justere tid).
+- [x] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (17.12): boksen «Mangler i dataene» (`gaps.ts`, `DataGaps.svelte`) på dagen, CdA, intervall, serie og tempoløp sier hva som mangler, hva det betyr og hva du kan gjøre. En strøm uten et eneste tall regnes nå som manglende (ikke en serie med hull), så F200 sier «Ingen watt» i stedet for «Klarte ikke å anslå CdA», fasene vurderes ikke uten watt, og W′bal vises ikke uten watt. Hull i fartssensoren akkurat på en 200 m får egen melding. Testet med varianter av eksempel-FIT-en uten watt, kadens, puls og fart (fitvar.mjs), og kun banedata.
+- [x] Generelle feil ved innlasting (17.12): lesingen er flyttet til `readfile.ts`, og hver feil sier hva som er galt og hva du kan gjøre: tom fil, ukjent filtype (GPX/TCX, zip, regneark), ikke FIT, CSV med feil endelse, ukjente kolonner, ingen runder, dato mangler i VinkSite-filnavnet. Testet med ødelagte filer i køen. Gjenstår: avkuttet FIT leses uten varsel (bare `console.warn`).
+- [x] Beregninger som feiler (17.12): modellsøket på en F200 feiler for seg, med melding i «dette mangler» og målingene vist. Feiler hele analysen av en trening, vises «Kunne ikke analysere treningen» med hva du kan gjøre, i stedet for en tom side.
+- [x] Tekstene når banedata og sykkeldata ikke matcher (17.12): køen sier når rundetidene mangler sykkeldata (og at de kobles når FIT-fila kommer), når filene er fra samme dag men ikke overlapper i tid (koblet, sjekk klokka), og når en sykkelfil er fra en annen dag eller en annen passet bedre. Bolker uten sykkeldata i innsikt sier mulige årsaker og at du kan justere synkroniseringen.
 
 ## Lagring (gjort 2.12)
 - [x] Økter lagres i IndexedDB (src/lib/store.ts), liste på startsiden, åpne og slette.
@@ -284,8 +339,8 @@ Bakgrunn: `detect()` er én lang funksjon i fast rekkefølge (tempoløp → F200
 
 ## Baneprofil (i tillegg til rytterprofil)
 I dag er Asker (Langenga, 200 m) fast i koden (`ASKER` i `track.ts`, `const track = ASKER` i `App.svelte`, blå strek 2,35 m i `analysis.ts`, høyde og dosering fra 3D-modellen). Neste bane er kanskje Sola, deretter utlandet. Hver bane trenger en profil som økter og analyse peker på, på samme måte som rytterprofilen.
-- [ ] **Datamodell for bane (`TrackProfile`):** navn, sted, innendørs/utendørs, svart strek (m), langside, radius, start/mål-posisjon, pursuit-linjer, banehelning i sving og langside, blå strek og vant (mål fra svart), høydeprofil rundt runden, overflate (tre, betong), og hvilken tidtaking som brukes (VinkSite/MyLaps m.fl.). Hvert tall med kilde: målt, tegning eller antakelse, med dato.
-- [ ] **Bytt ut hardkodingen:** fjern `ASKER` og `BLUE_M` som faste verdier. Banen velges per økt (fra tidtakingsfila, eller valgt av deg) og lagres sammen med økta. Alle steder som i dag bruker 200 m, `straight` og `finishAt` leser fra profilen.
+- [x] **Datamodell for bane (`TrackProfile`, 17.12, `trackprofile.ts`):** Asker ligger inne med 2D- og 3D-målene og kilde per mål. Mangler ennå høydeprofil rundt runden og tidtaking per bane brukt i gjenkjenningen. Opprinnelig plan: navn, sted, innendørs/utendørs, svart strek (m), langside, radius, start/mål-posisjon, pursuit-linjer, banehelning i sving og langside, blå strek og vant (mål fra svart), høydeprofil rundt runden, overflate (tre, betong), og hvilken tidtaking som brukes (VinkSite/MyLaps m.fl.). Hvert tall med kilde: målt, tegning eller antakelse, med dato.
+- [~] **Bytt ut hardkodingen (17.12, delvis):** `ASKER` brukes nå bare i baneprofilen; App, pipeline, KjMap, 3D-målene (`defaultParams`) og blå strek i F200 leser fra profilen via `trackFor()`, som gir Asker for alle økter. Ingen synlig endring. Gjenstår: lagre `trackId` per økt og velge bane (brukerreise, venter). Opprinnelig plan: fjern `ASKER` og `BLUE_M` som faste verdier. Banen velges per økt (fra tidtakingsfila, eller valgt av deg) og lagres sammen med økta. Alle steder som i dag bruker 200 m, `straight` og `finishAt` leser fra profilen.
 - [ ] **Registrering av ny bane:** skjema for å legge inn mål, med forhåndsvisning av 2D- og 3D-modellen, så den kan sjekkes mot virkeligheten før bruk. Eksport og import av baneprofil som JSON (deling mellom brukere).
 - [ ] **Ferdige profiler:** Asker først (målt des. 2026). Sola som neste (mål og lengde må hentes inn på banen). Så utenlandske baner (kjente 250 m-baner med standardgeometri, og UCI-mål der de finnes).
 - [ ] **250 m-baner:** 200 m-tidtakingen starter ved 200 m-streken, 50 m etter start/mål, midt i sving 1/2, så F200-profilen og høydeprofilen må forskyves (se «250 m-bane» under Appen). Distanse per runde skal følge banelengden, ikke 200 m.

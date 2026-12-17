@@ -1,0 +1,131 @@
+‹
+søndag 29. nov 2026
+15:16:19–15:29:23
+
+søndag 29. nov 2026 ›
+
+3 × 3:00
+Avrundet – vis eksakt
+Notater
+Drag
+3
+8:59.8 til sammen
+Snittwatt
+343
+W
+Snittfart
+44.1
+km/t
+Siste mot første
+−3.6
+% watt
+Fart, siste mot første
+−0.9
+%
+
+Etter distanse
+Vis bare drag
+
+0
+20
+120
+200
+30
+135
+400
+40
+150
+600
+50
+165
+800
+60
+180
+Runde
+W
+km/t
+bpm
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+344 → 327 W
+146 → 171 bpm
+327 → 307 W
+136 → 174 bpm
+359 → 331 W
+135 → 175 bpm
+Intervall 1
+Intervall 2
+Intervall 3
+15:16
+Watt
+Fart, sensor
+Fart, bane (snitt per 100 m)
+W′bal
+Puls
+Intervall / hardt drag
+
+Intervaller (3)
+Drag	Varighet	Runder	Snittwatt		Watt inn → ut	km/t	Beste 100 m	Jevnhet		Fall i draget	Mot første	Puls	Puls inn → ut	W′bal inn → ut	CdA	Pause før	
+Intervall 1	3:01.9	11	347	
+	344 → 327	44.1	8.00	1.2 %	
+	+2.3 %	+0.0 %	163	146 → 171	20,0 → 13,0	0,273	–	VisTa ut
+Intervall 2	2:59.2	11	346	
+	327 → 307	44.7	7.84	1.9 %	
+	−3.1 %	−0.3 %	166	136 → 174	17,5 → 10,6	0,258	2:00.8	VisTa ut
+Intervall 3	2:58.7	10	335	
+	359 → 331	43.7	7.96	1.4 %	
+	−3.1 %	−3.6 %	165	135 → 175	17,0 → 12,2	0,271	2:04.6	VisTa ut
+Vurdering
+
+Jevn fordeling innen hvert drag og lite fall fra første til siste drag er som regel tegn på god disponering. Tersklene er tommelfingerregler.
+
+✓
+Jevnhet i hvert drag variasjon i rundetid 1.2–1.9 %
+Jevnt kjørt.
+!
+Fall innen draget verste -3.1 % fart fra første til siste tredjedel
+Farten falt mot slutten. Kan tyde på for hard start.
+✓
+Fall fra første til siste watt -3.6 %, fart -0.9 %
+Like sterk i siste som i første.

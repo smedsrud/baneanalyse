@@ -1,0 +1,44 @@
+‹
+Modellen
+Modellen
+versjon 1.2
+Vekt
+85,0
+kg
+Innstillinger
+CdA, Crr, fartsendring, F200-modellen og W/kg
+CdA
+–
+Ingen stilling ennå
+«Kunne spart» i intervaller og tempoløp, fartene i CdA/Crr-testen
+Crr
+0,0025
+Standard for tre
+All CdA, F200-modellen og watt for en gitt fart
+CP
+–
+Wattkurven
+W′bal, intervaller og F200 (W′ brukt)
+W′
+–
+Wattkurven
+W′bal, intervaller og F200 (W′ brukt)
+FTP
+–
+Fra fila
+Hva som regnes som drag, og hvilke runder som gir CdA
+Makspuls
+–
+Høyeste målt
+Pulsaksen i grafene
+Satt av deg
+Automatisk
+Vekt 85,0 kg
+18. des. 2026
+Crr 0,0025
+7. des. 2026
+Modell 1.1 · Gjenkjenning og høyde i banen
+7. des. 2026
+Modell 1.2 · Ryddigere feed
+6. des. 2026
+Modell 1.0 · Første versjon

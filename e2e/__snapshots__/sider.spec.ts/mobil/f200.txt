@@ -1,0 +1,60 @@
+‹
+søndag 29. nov 2026
+3 × F200
+Beste tid
+12.153
+s
+Beste utførelse
+86
+% av ideell innsats
+Snitt
+12.189
+s
+
+Etter distanse
+Vis pauser
+Vis bare drag
+
+0
+20
+100
+300
+30
+120
+600
+40
+140
+900
+50
+160
+1200
+60
+180
+Runde
+W
+km/t
+bpm
+72
+79
+12.153 s
+Peak 1029 W
+12.216 s
+12.199 s
+F200 1
+F200 2
+F200 3
+16:15
+16:32
+16:55
+Watt
+Fart, sensor
+Fart, bane (snitt per 100 m)
+W′bal
+Puls
+F200
+Pause mellom bolker
+
+	F200	Tid	Gir (T/T)	Gear inches	Utførelse	W′ brukt før start/mål	Full innsats før	Siste økning	Fart ved start/mål	Fartsendring på 200	W′ gjenstående
+	F200 1	12.153	ca 60/15	106,7 in	80 %	8.3 kJ	4.5 s	61 m	59.8	−3.5 %	7.4 kJ (37 %)
+	F200 2 (mest potensial)	12.216	ca 60/14	114,7 in	59 %	6.5 kJ	7.0 s	64 m	58.2	−2.1 %	8.5 kJ (42 %)
+	F200 3 (best utført)	12.199	ca 60/14	114,7 in	86 %	6.4 kJ	5.0 s	58 m	58.2	−0.1 %	8.7 kJ (44 %)

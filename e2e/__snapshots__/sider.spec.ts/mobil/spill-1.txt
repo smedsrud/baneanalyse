@@ -1,0 +1,94 @@
+‹
+Avspilling · 15:14:27
+Rytterkamera
+Oversikt
+2D
+3D
+I banen ▾
+Runde 1 av 51
+Snu telefonen for større bane
+0.0
+1×
+Runde
+1
+/ 51
+Fart
+29.2
+km/t
+Watt
+200
+Posisjon
+0m
+ENERGI
+W′bal
+100%
+GRAFER
+Bolk 1 · 14:58:51
+Bolk 2 · 15:14:27
+Bolk 3 · 16:16:17
+Bolk 4 · 16:32:42
+Bolk 5 · 16:55:53
+Bolk 6 · 18:09:18
+Bolk 7 · 18:14:07
+Bolk 8 · 18:29:56
+Bolk 9 · 18:37:34
+Bolk 10 · 18:47:12
+1 runde
+3 runder
+5 runder
+10 runder
+20 runder
+40 runder
+50 runder
+Alle runder
+Tid
+Distanse
+Fart
+Fart
+29.2
+Rundesnitt
+33.0
+km/t
+25
+30
+35
+40
+45
+Watt
+200
+W
+0
+100
+200
+300
+400
+Kadens
+59
+rpm
+0
+20
+40
+60
+80
+W′bal
+20.0
+kJ
+19.9
+20.0
+20.0
+20.0
+Puls
+122
+bpm
+80
+100
+120
+140
+160
+−40.0
+−20.0
+0.0
+20.0
+40.0
+1:00.0
+Rundetider i bolken (51)

@@ -1,0 +1,94 @@
+‹
+Avspilling · 16:32:42
+Start/mål
+100 m
+194
+WATT
+2D
+3D
+I banen ▾
+Tilløp 1 av 2
+0.0
+1×
+Runde
+1
+/ 5
+Fart
+20.4
+km/t
+Watt
+194
+Posisjon
+0m
+ENERGI
+Deg
+100%
+20.0 kJ
+Ideell
+100%
+20.0 kJ
+GRAFER
+Bolk 1 · 14:58:51
+Bolk 2 · 15:14:27
+Bolk 3 · 16:16:17
+Bolk 4 · 16:32:42
+Bolk 5 · 16:55:53
+Bolk 6 · 18:09:18
+Bolk 7 · 18:14:07
+Bolk 8 · 18:29:56
+Bolk 9 · 18:37:34
+Bolk 10 · 18:47:12
+1 runde
+3 runder
+5 runder
+10 runder
+20 runder
+40 runder
+50 runder
+Alle runder
+Tid
+Distanse
+Fart
+Fart
+20.4
+Rundesnitt
+23.1
+km/t
+20
+30
+40
+50
+60
+70
+Watt
+194
+W
+0
+500
+1000
+1500
+Kadens
+43
+rpm
+0
+50
+100
+150
+W′bal
+20.0
+kJ
+5
+10
+15
+20
+Puls
+136
+bpm
+100
+120
+140
+160
+180
+0.0
+50.0
+Rundetider i bolken (5)

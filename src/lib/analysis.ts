@@ -5,9 +5,8 @@ import { mean, energyKJ, max, cv, aboveKJ } from './stats';
 import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName, radius } from './track';
+import { defaultParams } from './track3d';
 import { gearInches } from './gear';
-/** Blå strek, meter fra svart langs dekket (målt i Asker, lik hele veien rundt). */
-const BLUE_M = 2.35;
 import { estimateCdA, flyingActual, idealF200, fitSprint, fitSprintEnvelope, fatigueWeight, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, type DiveRow, type HillCase, holdPowerGain, idealWattAt, idealTotalAt, fitDrag, bestFromLine, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
@@ -410,6 +409,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   let ideal: IdealResult | null = null;
   let cond3: IdealResult | null = null;
   let lineBest: number | null = null;
+  let modelFailed = false;
   if (cdA && ftp && o.wbalSize && o.massKg && entry && wkjApproach !== null && prof) {
     // Sprintmodell fra dine beste wattsnitt i treningen (1–15 s). Uten dem: målt topp og standard fall.
     const fit = o.mmp ? fitSprint(ftp, o.mmp) : null;
@@ -513,25 +513,37 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
     // A. Din ideelle F200: modellen planlegger alt selv fra første passering (holder igjen under terskel, egen opptrapping,
     //    full gass senest ut av sving 4). Sprintkurven og watt mot kadens gjør den personlig.
     const riderA = { ...rider0, baseAt: () => holdW, windFromX: undefined, holdW: undefined };
-    ideal = idealF200(riderA, L, prof!, where(tM).meters, kmhAt(tM) ?? 5, targetV, powerAt, doseS, cadF, budget, jumpS);
-    // B. Gitt utførelsen: beste mulige fra der du var da opptrappingen startet, med energien du hadde igjen
-    const usedW = (over(tM, tW) ?? 0) * 1000;
-    cond3 = ideal && tW > tM + 2 && tW < s200 - 1 && budget - usedW > 0
-      ? idealF200(riderA, L, prof!, where(tW).meters, kmhAt(tW) ?? 5, targetV, powerAt, doseS, cadF, budget - usedW, jumpS)
-      : null;
-    // Og fra streken: full innsats på 200m med farten og friskheten du hadde
-    lineBest = ideal ? bestFromLine(ideal.rider, L, (entry ?? 0) / 3.6, doseS, valueAt(pw, s200) ?? ftp) : null;
+    // Modellsøket kan i sjeldne tilfeller feile på rare data. Da vises målingene uten vurdering, med en melding, ikke en tom side.
+    try {
+      ideal = idealF200(riderA, L, prof!, where(tM).meters, kmhAt(tM) ?? 5, targetV, powerAt, doseS, cadF, budget, jumpS);
+      // B. Gitt utførelsen: beste mulige fra der du var da opptrappingen startet, med energien du hadde igjen
+      const usedW = (over(tM, tW) ?? 0) * 1000;
+      cond3 = ideal && tW > tM + 2 && tW < s200 - 1 && budget - usedW > 0
+        ? idealF200(riderA, L, prof!, where(tW).meters, kmhAt(tW) ?? 5, targetV, powerAt, doseS, cadF, budget - usedW, jumpS)
+        : null;
+      // Og fra streken: full innsats på 200m med farten og friskheten du hadde
+      lineBest = ideal ? bestFromLine(ideal.rider, L, (entry ?? 0) / 3.6, doseS, valueAt(pw, s200) ?? ftp) : null;
+    } catch (e) {
+      console.warn('Modellsøket feilet', seg.id, e);
+      ideal = null; cond3 = null; lineBest = null; modelFailed = true;
+    }
   }
 
   const missing: string[] = [];
   if (!ideal) {
     if (!pw) missing.push('Ingen watt i filen fra sykkelcomputeren. Uten watt kan jeg ikke vurdere utførelsen.');
+    // Fartsserien kan finnes, men ha et hull akkurat her (hjulsensoren falt ut), og da hjelper det ikke å sjekke synk eller vekt
+    const spIn = sp ? sp.t.some((t, i) => t >= s200 && t <= e200 && sp.v[i] !== null) : false;
     if (!sp) missing.push('Ingen fart å regne med. Fart kommer fra hjulsensor, eller fra kadens og utveksling (fastnav). Sjekk kadens og utveksling under «Justering og utstyr».');
-    if (pw && sp && !cdA) missing.push('Klarte ikke å anslå luftmotstand (CdA) fra 200m. Sjekk at fart og watt er synkronisert og at vekten er riktig.');
+    else if (!spIn) missing.push(view.cadence.length
+      ? 'Fartssensoren ga ingen fart under denne 200m (hull i dataene). Sjekk batteriet og festet på hjulsensoren.'
+      : 'Fartssensoren ga ingen fart under denne 200m (hull i dataene), og uten kadens kan farten ikke regnes fra utvekslingen. Sjekk hjulsensoren, og at kadenssensoren er koblet til sykkelcomputeren.');
+    if (pw && spIn && !cdA) missing.push('Klarte ikke å anslå luftmotstand (CdA) fra 200m. Sjekk at fart og watt er synkronisert og at vekten er riktig.');
     if (!ftp) missing.push('Fant ikke terskelwatt (FTP). Legg inn FTP eller last inn en trening med hardere drag.');
     if (!o.massKg) missing.push('Mangler vekt på rytter og sykkel.');
-    if (!entry) missing.push('Fant ikke fart ved start/mål av 200m.');
-    if (pw && sp && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
+    if (spIn && !entry) missing.push('Fant ikke fart ved start/mål av 200m.');
+    if (modelFailed) missing.push('Modellsøket feilet for denne 200m, så det er ingen vurdering mot ideell innsats. Tallene under er fra målingene. Skjer det ofte, ta vare på fila og meld fra.');
+    else if (pw && spIn && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
   } else if (!view.cadence[0]) missing.push('Ingen kadens i filen, så modellen kan ikke justere watt for kadens.');
 
   // Kapasitet på 200m: snittet av Pmaks(τ) over 200m, τ regnet fra når du faktisk gikk i full innsats
@@ -842,7 +854,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         return most.length ? Math.max(...most.map((x) => x.m)) : ks.reduce((a, b) => (b.f > a.f ? b : a)).m;
       })() : null;
       // Høyden som meter over blå strek (snittet for runden der du lå høyest)
-      const overBlue = lane !== null ? lane - BLUE_M : null;
+      const overBlue = lane !== null ? lane - defaultParams(track).blueStraight : null;
       const height = overBlue === null ? '' : Math.abs(overBlue) < 0.3 ? ', lå på blå' : overBlue > 0 ? `, runden du lå høyest var i snitt ${overBlue.toFixed(1)} m over blå` : `, runden du lå høyest var i snitt ${(-overBlue).toFixed(1)} m under blå`;
       ph2.text = `Snitt ${Math.round(ph2.avgW ?? 0)} W${w < 0.05 ? ', under terskel' : `, ${f1(w)} kJ over terskel`}${height}. `
         + (w > 0.4 ? `Du var over terskel her${eq(w, ph2.maxW)}. Hold igjen på watt og la sporvalget gi farten.` : 'Riktig utført.');

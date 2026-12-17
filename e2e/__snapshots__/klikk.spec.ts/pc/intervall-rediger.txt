@@ -1,0 +1,101 @@
+‹
+søndag 29. nov 2026
+15:21:20–15:24:19
+Intervall 2
+Notater
+
+3 × 3:00
+‹
+2 av 3
+›
+
+Tid
+2:59.2
+11 runder
+Snittwatt
+346
+W, inn 327 → ut 307
+Snittfart
+44.7
+km/t
+Jevnhet
+1.9
+% variasjon i rundetid
+Fall i draget
+−3.1
+% fart, siste mot første tredjedel
+Puls
+166
+bpm, inn 136 → ut 174
+Pause før
+2:00.8
+W′bal
+10,6
+kJ ut, inn 17,5 kJ
+CdA
+0,258
+median av 9 jevne runder
+Legg til runde
+Legg til 1 s
+Fjern 1 s
+Fjern runde
+
+Ferdig
+Etter distanse
+
+0
+20
+120
+200
+30
+135
+400
+40
+150
+600
+50
+165
+800
+60
+180
+Runde
+W
+km/t
+bpm
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+15:21
+Watt
+Fart, sensor
+Fart, bane (snitt per 100 m)
+W′bal
+Puls
+
+Legg til runde
+Legg til 1 s
+Fjern 1 s
+Fjern runde
+Rundene
+Runde	Tid	km/t	0–100 m	100–200 m	Watt	Kadens	Puls
+1	16.27	44.3	8.39	7.87	459	87	142
+2	15.81	45.5	7.84	7.97	327	89	155
+3	16.00	45.0	8.00	7.99	352	88	162
+4	16.15	44.6	8.08	8.07	321	87	165
+5	16.04	44.9	8.07	7.96	342	88	167
+6	15.76	45.7	7.91	7.85	338	89	169
+7	16.04	44.9	7.93	8.12	355	89	172
+8	15.85	45.4	7.85	8.00	326	89	174
+9	16.24	44.3	8.08	8.16	327	86	174
+10	16.55	43.5	8.25	8.31	333	85	175
+11	16.67	43.2	8.37	8.31	307	85	174
+
+Rundetiden og 100 m-tidene er målt av tidtakingen.
