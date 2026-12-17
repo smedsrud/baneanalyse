@@ -189,11 +189,10 @@ export function dfaA1(beats: Beat[], endMs: number, winMs = 120_000): number | n
     if (b.bad) bad++; else rr.push(b.rr);
   }
   if (rr.length < 80 || bad > 0.05 * (rr.length + bad)) return null;
-  // Integrert serie: kumulativ sum av avvik fra snittet
-  const mean = rr.reduce((a, b) => a + b, 0) / rr.length;
+  // Integrert serie: kumulativ sum av RR etter at den langsomme trenden er tatt ut
   const y: number[] = [];
   let acc = 0;
-  for (const v of rr) { acc += v - mean; y.push(acc); }
+  for (const v of detrend(rr)) { acc += v; y.push(acc); }
   // F(n): rest etter lineær trend i hver boks på n slag
   const lx: number[] = [], ly: number[] = [];
   for (let n = 4; n <= 16; n++) {
@@ -218,6 +217,29 @@ export function dfaA1(beats: Beat[], endMs: number, winMs = 120_000): number | n
   return num / den;
 }
 
+/**
+ * Tar ut langsom trend i RR med «smoothness priors» (Tarvainen mfl. 2002, λ = 500, som Kubios), så pulsdrift og
+ * korte bølger (et dypt pust, en slurk) ikke løfter α1. Trenden z løser (I + λ²·D₂ᵀD₂)·z = rr, der D₂ er andre
+ * differanse; matrisen er symmetrisk med fem bånd og løses med båndvis eliminasjon. Gir rr − z.
+ */
+function detrend(rr: number[], lam = 500): number[] {
+  const n = rr.length, l2 = lam * lam;
+  // Rad i: kolonnene i−2 … i+2 på plass 0 … 4
+  const A = Array.from({ length: n }, () => [0, 0, 0, 0, 0]);
+  const c = [1, -2, 1];
+  for (let k = 0; k + 2 < n; k++) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) A[k + i][2 + j - i] += l2 * c[i] * c[j];
+  for (let i = 0; i < n; i++) A[i][2] += 1;
+  const y = rr.slice();
+  for (let i = 0; i < n; i++) for (let k = 1; k <= 2 && i + k < n; k++) {
+    const f = A[i + k][2 - k] / A[i][2];
+    for (let j = 0; j <= 2; j++) A[i + k][2 - k + j] -= f * A[i][2 + j];
+    y[i + k] -= f * y[i];
+  }
+  const z = new Array<number>(n);
+  for (let i = n - 1; i >= 0; i--) { let v = y[i]; for (let j = 1; j <= 2 && i + j < n; j++) v -= A[i][2 + j] * z[i + j]; z[i] = v / A[i][2]; }
+  return rr.map((v, i) => v - z[i]);
+}
+
 /** Vis et lagret opptak (bare når beltet ikke er koblet til). */
 export async function openRr(id: string) {
   if (hrm.state !== 'off') return;
@@ -240,40 +262,64 @@ export function rrCsv(): string {
   return 'tid,ms,rr_ms,feilslag\n' + hrm.beats.map((b) => `${new Date(b.ms).toISOString()},${b.ms},${b.rr},${b.bad ? 1 : 0}`).join('\n') + '\n';
 }
 
-/** α1 og snittpuls (gode slag) i samme 2-minuttersvindu, hvert 5. s; v er null der α1 er for usikker. */
-export interface DfaPoint { ms: number; v: number | null; hr: number | null }
-export function dfaSeries(beats: Beat[], startMs: number): DfaPoint[] {
+/**
+ * α1, snittpuls (gode slag) og snittwatt i samme 2-minuttersvindu, hvert 5. s; v er null der α1 er for usikker.
+ * Watt kommer fra treningen som dekker opptaket (Zwift- eller Karoo-fila, lagt på klokkeslett), null uten den eller
+ * når fila mangler mer enn en firedel av sekundene i vinduet.
+ */
+export interface DfaPoint { ms: number; v: number | null; hr: number | null; w: number | null }
+export interface PowerSample { ms: number; w: number }
+export function dfaSeries(beats: Beat[], startMs: number, power: PowerSample[] = []): DfaPoint[] {
   const o: DfaPoint[] = [];
   const end = beats.at(-1)?.ms ?? startMs;
-  let lo = 0;
+  let lo = 0, plo = 0;
   for (let t = startMs + 120_000; t <= end; t += 5000) {
     while (lo < beats.length && beats[lo].ms <= t - 120_000) lo++;
     let s = 0, n = 0;
     for (let k = lo; k < beats.length && beats[k].ms <= t; k++) if (!beats[k].bad) { s += 60000 / beats[k].rr; n++; }
-    o.push({ ms: t, v: dfaA1(beats, t), hr: n ? s / n : null });
+    while (plo < power.length && power[plo].ms <= t - 120_000) plo++;
+    let ws = 0, wn = 0;
+    for (let k = plo; k < power.length && power[k].ms <= t; k++) { ws += power[k].w; wn++; }
+    o.push({ ms: t, v: dfaA1(beats, t), hr: n ? s / n : null, w: wn >= 90 ? ws / wn : null });
   }
   return o;
 }
 
 /**
- * LT1 og LT2 i puls fra α1: rett linje α1 = a + b·puls gjennom punktene der α1 ligger mellom 0,3 og 1,1 (der den
- * faller gjennom testen), lest av ved 0,75 og 0,5 (Rogers mfl. 2021). Bare når α1 faktisk har gått fra over 0,75 til
- * under, med minst 12 punkter og tydelig sammenheng (r ≤ −0,7). LT2 bare når α1 har vært nede ved 0,55 eller lavere.
- * Ikke over høyeste puls i testen. ms er første gang snittpulsen nådde terskelen (til markeringen i grafen).
+ * LT1 og LT2 fra α1: rett linje α1 = a + b·puls (og α1 = a + b·watt når watt finnes) gjennom punktene der α1 ligger
+ * mellom 0,3 og 1,1 (der den faller gjennom testen), lest av ved 0,75 og 0,5 (Rogers mfl. 2021). Bare når α1 faktisk
+ * har gått fra over 0,75 til under, med minst 12 punkter og tydelig sammenheng (r ≤ −0,7). LT2 bare når α1 har vært
+ * nede ved 0,55 eller lavere. Ikke over høyeste puls eller watt i testen, og bare punktene fram til høyeste puls. ms er første gang snittpulsen nådde
+ * terskelen (til markeringen i grafen).
  */
-export interface Lt { hr: number; ms: number | null }
-export function thresholds(pts: DfaPoint[]): { lt1: Lt | null; lt2: Lt | null } {
-  const use = pts.filter((p): p is DfaPoint & { v: number; hr: number } => p.v !== null && p.hr !== null && p.v >= 0.3 && p.v <= 1.1);
-  const none = { lt1: null, lt2: null };
-  if (use.length < 12 || !use.some((p) => p.v > 0.8) || !use.some((p) => p.v < 0.7)) return none;
-  const n = use.length, mx = use.reduce((a, p) => a + p.hr, 0) / n, my = use.reduce((a, p) => a + p.v, 0) / n;
+export interface Lt { hr: number; w: number | null; ms: number | null }
+type Pt = DfaPoint & { v: number; hr: number };
+/** α1 mot puls eller watt: verdien der α1 = v, null når sammenhengen er svak eller verdien ligger over testens høyeste. */
+function fit(use: Pt[], x: (p: Pt) => number): ((v: number) => number | null) | null {
+  const n = use.length;
+  if (n < 12) return null;
+  const mx = use.reduce((a, p) => a + x(p), 0) / n, my = use.reduce((a, p) => a + p.v, 0) / n;
   let sxy = 0, sxx = 0, syy = 0;
-  for (const p of use) { sxy += (p.hr - mx) * (p.v - my); sxx += (p.hr - mx) ** 2; syy += (p.v - my) ** 2; }
-  if (!sxx || !syy) return none;
+  for (const p of use) { sxy += (x(p) - mx) * (p.v - my); sxx += (x(p) - mx) ** 2; syy += (p.v - my) ** 2; }
+  if (!sxx || !syy) return null;
   const b = sxy / sxx, r = sxy / Math.sqrt(sxx * syy);
-  if (b >= 0 || r > -0.7) return none;
-  // Bare innenfor pulsen testen faktisk nådde (ikke forleng linja forbi siste trinn)
-  const top = Math.max(...use.map((p) => p.hr));
-  const at = (v: number): Lt | null => { const hr = mx + (v - my) / b; return hr > top ? null : { hr, ms: pts.find((p) => p.hr !== null && p.hr >= hr)?.ms ?? null }; };
+  if (b >= 0 || r > -0.7) return null;
+  const top = Math.max(...use.map(x));
+  return (v) => { const at = mx + (v - my) / b; return at > top ? null : at; };
+}
+export function thresholds(pts: DfaPoint[]): { lt1: Lt | null; lt2: Lt | null } {
+  // Bare fram til høyeste puls: nedsyklingen etter testen (puls ned, α1 opp) hører ikke med
+  let peak = 0;
+  pts.forEach((p, i) => { if ((p.hr ?? 0) > (pts[peak].hr ?? 0)) peak = i; });
+  pts = pts.slice(0, peak + 1);
+  const use = pts.filter((p): p is Pt => p.v !== null && p.hr !== null && p.v >= 0.3 && p.v <= 1.1);
+  if (!use.some((p) => p.v > 0.8) || !use.some((p) => p.v < 0.7)) return { lt1: null, lt2: null };
+  const byHr = fit(use, (p) => p.hr);
+  if (!byHr) return { lt1: null, lt2: null };
+  const byW = fit(use.filter((p) => p.w !== null), (p) => p.w!);
+  const at = (v: number): Lt | null => {
+    const hr = byHr(v);
+    return hr === null ? null : { hr, w: byW?.(v) ?? null, ms: pts.find((p) => p.hr !== null && p.hr >= hr)?.ms ?? null };
+  };
   return { lt1: at(0.75), lt2: use.some((p) => p.v <= 0.55) ? at(0.5) : null };
 }

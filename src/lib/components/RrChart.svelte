@@ -86,7 +86,7 @@
     {#each [{ l: 'LT1', t: lt1 }, { l: 'LT2', t: lt2 }] as m (m.l)}
       {#if m.t?.ms != null}
         <circle cx={xs(m.t.ms)} cy={yh(m.t.hr)} r="5" class="ltp" />
-        <text x={xs(m.t.ms)} y={yh(m.t.hr) - 9} class="ltl" text-anchor="middle">{m.l} {Math.round(m.t.hr)}</text>
+        <text x={xs(m.t.ms)} y={yh(m.t.hr) - 9} class="ltl" text-anchor="middle">{m.l} {m.t.w != null ? `${Math.round(m.t.w)} W` : Math.round(m.t.hr)}</text>
       {/if}
     {/each}
     {#if hover}

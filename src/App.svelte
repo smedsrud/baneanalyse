@@ -65,7 +65,7 @@
   import FavLists from './lib/components/FavLists.svelte';
   import CdaChart from './lib/components/CdaChart.svelte';
   import RrChart from './lib/components/RrChart.svelte';
-  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1, dfaSeries, thresholds, openRr, deleteShownRr, rrCsv } from './lib/hrm.svelte';
+  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1, dfaSeries, thresholds, openRr, deleteShownRr, rrCsv, type PowerSample } from './lib/hrm.svelte';
   import { deliver } from './lib/exporter';
   import CdaScale from './lib/components/CdaScale.svelte';
   import PickDialog from './lib/components/PickDialog.svelte';
@@ -1991,8 +1991,36 @@
   let delMark = $state<Mark | null>(null);
   /** Spør før det viste RR-opptaket slettes. */
   let delRr = $state(false);
-  /** α1 gjennom opptaket som vises, og LT1/LT2 i puls fra det. */
-  const rrA1 = $derived(hrm.startMs !== null && hrm.beats.length ? dfaSeries(hrm.beats, hrm.startMs) : []);
+  /**
+   * Watt til opptaket som vises: fra den lagrede treningen samme dag som dekker mest av opptaket på klokkeslett
+   * (Zwift-fila på rulla, Karoo på banen). Leses på nytt når treningslista endres, så en fil lastet opp etter testen
+   * kobles på av seg selv.
+   */
+  let rrPower = $state.raw<{ name: string; zwift: boolean; samples: PowerSample[] } | null>(null);
+  $effect(() => {
+    const t0 = hrm.startMs;
+    void sessions;
+    if (t0 === null) { rrPower = null; return; }
+    const t1 = untrack(() => hrm.beats.at(-1)?.ms ?? t0);
+    let gone = false;
+    void allSessions().then((all) => {
+      let best: typeof rrPower = null, bo = 0;
+      for (const x of all) {
+        if (!x.ride || !(x.ride.data instanceof ArrayBuffer) || (x.date !== localDate(t0) && x.date !== localDate(t1))) continue;
+        try {
+          const r = parseRideFit(x.ride.data, x.ride.name);
+          const samples = r.samples.filter((p) => p.power !== null).map((p) => ({ ms: p.ms, w: p.power! }));
+          if (!samples.length) continue;
+          const ov = Math.min(t1, samples.at(-1)!.ms) - Math.max(t0, samples[0].ms);
+          if (ov > bo) { bo = ov; best = { name: x.ride.name, zwift: r.maker === 'zwift', samples }; }
+        } catch { /* fila kan ikke leses */ }
+      }
+      if (!gone) rrPower = best;
+    }).catch(() => { if (!gone) rrPower = null; });
+    return () => { gone = true; };
+  });
+  /** α1 gjennom opptaket som vises, og LT1/LT2 i puls (og watt når treningen finnes) fra det. */
+  const rrA1 = $derived(hrm.startMs !== null && hrm.beats.length ? dfaSeries(hrm.beats, hrm.startMs, rrPower?.samples) : []);
   const rrLt = $derived(thresholds(rrA1));
   function saveMarks(m: Mark[]) { choices.setMarks(curSid, m); }
   /** Tall for et felt i en bolk. */
@@ -2540,11 +2568,15 @@
         <div><span>RR</span><b>{hrm.beats.at(-1)!.rr}</b><small>ms</small></div>
         <div><span>RMSSD</span><b>{rm !== null ? Math.round(rm) : '–'}</b><small>ms · siste min</small></div>
         <div><span>DFA-α1</span><b>{a1 !== null ? nb2(a1) : '–'}</b><small>siste 2 min</small></div>
-        {#if rrLt.lt1}<div><span>LT1</span><b>{Math.round(rrLt.lt1.hr)}</b><small>bpm · α1 0,75</small></div>{/if}
-        {#if rrLt.lt2}<div><span>LT2</span><b>{Math.round(rrLt.lt2.hr)}</b><small>bpm · α1 0,5</small></div>{:else if rrLt.lt1}<div><span>LT2</span><b>–</b><small>α1 kom ikke ned til 0,5</small></div>{/if}
+        {#each [{ l: 'LT1', t: rrLt.lt1, a: '0,75' }, { l: 'LT2', t: rrLt.lt2, a: '0,5' }] as x (x.l)}
+          {#if x.t?.w != null}<div><span>{x.l}</span><b>{Math.round(x.t.w)}</b><small>W · {Math.round(x.t.hr)} bpm · α1 {x.a}</small></div>
+          {:else if x.t}<div><span>{x.l}</span><b>{Math.round(x.t.hr)}</b><small>bpm · α1 {x.a}</small></div>
+          {:else if x.l === 'LT2' && rrLt.lt1}<div><span>LT2</span><b>–</b><small>α1 kom ikke ned til 0,5</small></div>{/if}
+        {/each}
         <div><span>Feilslag</span><b>{nb2((100 * (hrm.beats.length - ok)) / hrm.beats.length, 1)}</b><small>% av {hrm.beats.length} slag</small></div>
       </div>
       <RrChart beats={hrm.beats} startMs={hrm.startMs!} a1={rrA1} lt1={rrLt.lt1} lt2={rrLt.lt2} />
+      {#if rrPower && rrLt.lt1}<p class="gnote">Watt fra {rrPower.zwift ? 'Zwift' : rrPower.name}.</p>{/if}
     {/if}
     {#if hrm.error}<p class="gnote">{hrm.error}</p>{/if}
     <p class="hrmb">
