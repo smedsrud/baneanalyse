@@ -1,5 +1,25 @@
 # TODO
 
+## F200 er fortsatt for dominerende i koden (kartlagt 17.12)
+F200 er det eneste draget med full analyse. Resten (intervall, tempoløp, serie, sprint) er gjenkjent og har egne sider, men ikke samme dybde.
+| Område | F200 | Resten |
+|---|---|---|
+| Analyse (`analysis.ts`) | ca 840 av 1237 linjer (`f200Report`, overskrift, poeng) | `intervalReport` ca 75 linjer |
+| Fysikkmodell (`ideal.ts`, 690 linjer) | bare F200 | ingen «slik burde det vært kjørt» |
+| Nøkkelfunn (`findings.ts`) | `Finding.report` er alltid en `F200Report` | gir aldri nøkkelfunn på dagen |
+| Avspilling (`playview.ts`) | spøkelse, ideell W′, klokke på gulvet, rundebrikke | tempoløp har klokke på gulvet |
+| Favoritter | eget lagret format (`FavF200`) og egen sammenligning | generisk rad |
+| Lagret sammendrag (`SessionSummary`) | eget felt `f200`, `FeedSummary.nF200` | ingen egne felt |
+| Navigasjon (`route.ts`) | egen kategori `#/f200` | samlet under «Annet» |
+
+Bundet til 200 m-bane: F200 regnes som én flygende runde av `track.length` (`analysis.ts`, `s200/e200`), feil på 250 m der tidtakingen starter ved 200 m-streken. Høydeprofilen (`f200Profile`) og tersklene i `isF200` er målt på Asker (6 F200).
+
+Forslag i rekkefølge (alle er arkitekturvalg som også endrer det brukeren ser, ikke startet):
+- [ ] **Generelle funn:** `Finding` peker på et hvilket som helst drag (ikke `F200Report`), så intervaller, tempoløp og serier gir nøkkelfunn på dagen. Størst gevinst.
+- [ ] **Flygende innsats over en distanse, ikke banelengde:** F200 som 200 m fra 200 m-streken, så den virker på 250 m-baner, og flygende 250/500 og kilo kan bruke samme maskineri (henger sammen med Baneprofil og 250 m-baner).
+- [ ] **Avspilling og favoritter per type drag:** f.eks. spøkelse for jevn fart på tempoløp, felles lagret format for favoritter.
+- [ ] Mindre: egen kategori i navigasjonen for tempoløp/intervaller, og `SessionSummary` med drag generelt i stedet for `f200`-feltet.
+
 ## Automatiske tester (17.12)
 `npm test` (Vitest, i `tests/`) og `npm run check` (typesjekk, også av testene). Kjøres av GitHub Actions ved hver push (`.github/workflows/test.yml`); publiseringen til Pages venter ikke på dem.
 - [x] Lesing av filer (`readfile.ts`): gyldige filer og alle feilmeldingene for ødelagte filer.
