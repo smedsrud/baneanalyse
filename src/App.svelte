@@ -32,8 +32,6 @@
   import { stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
-  import TrackView from './lib/components/TrackView.svelte';
-  import Track3D from './lib/components/Track3D.svelte';
   import Chart from './lib/components/Chart.svelte';
   import F200Detail from './lib/components/F200Detail.svelte';
   import F200Page from './lib/components/F200Page.svelte';
@@ -43,6 +41,7 @@
   import MarkPage from './lib/components/MarkPage.svelte';
   import DayPage from './lib/components/DayPage.svelte';
   import PlayPanel from './lib/components/PlayPanel.svelte';
+  import PlayStage from './lib/components/PlayStage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2816,65 +2815,9 @@
 
       {:else if screen.name === 'play' && block && view}
         <div class="player" class:land={dock !== 'bottom'} bind:clientWidth={pw} bind:clientHeight={ph}>
-          <div class="stagebox" class:lopen={layersOpen} bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style:left="{dock === 'left' && !dmin ? snaps[0] : 0}px" style:right="{dock === 'right' && !dmin ? snaps[0] : 0}px" style:bottom="{dock === 'bottom' ? (dmin ? 64 : snaps[0]) : 0}px">
-            {#if mode3d}
-              <Track3D extra={viewTools} config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} cadence={cadNow} hr={hrNow} time={cursor} timer={floorF200?.timer ?? floorTT?.timer ?? null} timerDone={floorF200?.done ?? floorTT?.done ?? false} delta={floorF200?.delta ?? null} remain={floorF200 ? null : floorTT?.remain ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} onghost={(p) => (ghostXY = p)} minimal={!!focus} />
-            {:else}
-              <TrackView config={track} meters={pos?.meters ?? 0} active={pos?.lap != null} watt={powerNow} time={cursor} timer={floorF200?.timer ?? floorTT?.timer ?? null} delta={floorF200?.delta ?? null} remain={floorF200 ? null : floorTT?.remain ?? null} {ghost} {lateral} {marks} wattMax={ridePmax ?? 1000} fill pins={focusPins} pinLats={focusLats} onpins={setPins} />
-            {/if}
-            {#if !mode3d}
-            <div class="ptools" role="group" aria-label="Visning">
-              {@render viewTools()}
-            </div>
-            {/if}
-            {#if mode3d && ghost && ghostXY}
-              <svg class="ghosttag" aria-hidden="true">
-                <path d="M{ghostXY.x} {ghostXY.y} Q{ghostXY.x + 10} {ghostXY.y - 30} {ghostXY.x + 34} {ghostXY.y - 38}" />
-                <circle cx={ghostXY.x} cy={ghostXY.y} r="2.2" />
-                <text x={ghostXY.x + 38} y={ghostXY.y - 35}>Ideell</text>
-              </svg>
-            {/if}
-            {#if lapInfo}
-              <div class="lapchip" aria-live="polite"><b>{lapInfo.lap}</b>{#if lapInfo.role}<span>{lapInfo.role}</span>{/if}</div>
-            {/if}
-            {#if focus && focus.report.segment.block === blockIdx}
-              {@const ph = focus.report.phases.find((p) => p.key === focus!.phase)}
-              <svg class="leader" aria-hidden="true">
-                {#if leader}<path d={leader.d} /><circle cx={leader.x0} cy={leader.y0} r="3.5" class="anchor" />{/if}
-                {#if pinXY}{#if !pinXY.out}<circle cx={pinXY.x} cy={pinXY.y} r="9" class="ring" />{/if}<circle cx={pinXY.x} cy={pinXY.y} r="4.5" class="dot" />{/if}
-                {#each markers as m (m.f.id)}<path class="mline" d="M{m.x} {m.y} L{m.p.x} {m.p.y}" /><circle cx={m.p.x} cy={m.p.y} r="3" class="mdot" />{/each}
-              </svg>
-              {#each markers as m (m.f.id)}
-                <button class="fmark" style:left="{m.x}px" style:top="{m.y}px" onclick={() => openFinding(m.f)} aria-label="Funn {m.i + 1}: {m.f.phaseLabel ?? ''}" title="{m.f.phaseLabel ?? ''}{m.f.lossS !== null ? ` · −${m.f.lossS.toFixed(2).replace('.', ',')} s` : ''}">{m.i + 1}</button>
-              {/each}
-              <div class="fbox {focus.kind}" class:dragging={!!bdrag} bind:this={boxEl} bind:offsetWidth={boxW} bind:offsetHeight={boxH}
-                style:left="{boxPos.x}px" style:top="{boxPos.y}px" role="group" aria-label="Funnet, dra for å flytte"
-                onpointerdown={boxDown} onpointermove={boxMove} onpointerup={boxUp} onpointercancel={boxUp}>
-                <div class="fbhead">
-                  {#if focusList.length > 1}<span class="fbnum" title="Funn {focusIdx + 1} av {focusList.length}">{focusIdx + 1}</span>{:else}{@render findIcon(focus.kind)}{/if}
-                  <span class="fbwhere">{segmentLabel(focus.report.segment)}{focus.phaseLabel ? ` · ${focus.phaseLabel}` : ''}</span>
-                  {#if focus.lossS !== null}<span class="fbcost">−{focus.lossS.toFixed(2).replace('.', ',')} s{#if focus.totalS}<small>av {focus.totalS.toFixed(2).replace('.', ',')} s</small>{/if}</span>{/if}
-                  <button class="fbx" onclick={closeFocus} aria-label="Lukk funnet og vis hele avspilleren">×</button>
-                </div>
-                <p class="fbtext">{focus.text}</p>
-                {#if focus.cause}<div class="fbcause"><CauseTag cause={focus.cause} dark /></div>{/if}
-                {#if focusOpen}
-                  <div class="fbmore">
-                    {#if focus.detail}<p>{focus.detail}</p>{/if}
-                    {#if ph}<p class="fbnums">Snitt {ph.avgW !== null ? Math.round(ph.avgW) : '–'} W{ph.maxW !== null ? ` · topp ${Math.round(ph.maxW)} W` : ''}{ph.kmhOut !== null ? ` · ${ph.kmhOut.toFixed(1)} km/t ut` : ''}</p>{/if}
-                    <button class="fblink" onclick={() => readMore(focus!)}>Alle funn i dette draget ›</button>
-                  </div>
-                {/if}
-                <button class="fbtoggle" onclick={() => (focusOpen = !focusOpen)} aria-expanded={focusOpen}>{focusOpen ? 'Mindre' : 'Mer om funnet'}</button>
-              </div>
-            {/if}
-            {#if portraitHint}
-              <button class="rotate" onclick={() => (portraitHint = false)} aria-label="Lukk tipset">
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M2.5 9.5a8 8 0 0 1 4-5M21.5 14.5a8 8 0 0 1-4 5" /></svg>
-                Snu telefonen for større bane
-              </button>
-            {/if}
-          </div>
+          <PlayStage bind:stageEl bind:stageW bind:stageH bind:boxEl bind:boxW bind:boxH bind:focusOpen bind:ghostXY bind:portraitHint {layersOpen} {dock} {dmin} {snaps} {mode3d} {track} {pos} {powerNow} {cadNow} {hrNow} {cursor}
+            {floorF200} {floorTT} {ghost} {lateral} {marks} {ridePmax} {focusPins} {focusLats} {setPins} {focus} {blockIdx} {leader} {pinXY} {markers} {openFinding} {bdrag} {boxPos} {boxDown} {boxMove} {boxUp}
+            {focusList} {focusIdx} {closeFocus} {readMore} {lapInfo} {viewTools} {findIcon} />
 
           <PlayPanel {dock} {snaps} bind:drawerIdx bind:dmin {setDock} {playing} {togglePlay} {view} bind:cursor {scrub} bind:rate {pos} {block} {speedNow} {powerNow} {wbalView} {idealBat} {wSizeKj} {balNow} {cp} {batSections}
             {timing} {blockIdx} onblock={(i) => { selectBlock(i); history.replaceState(null, '', `#/spill/${i}`); route = { name: 'play', block: i }; }} bind:windowLaps bind:xMode {speedSeries} {win} {bands} {xAxis} {ride} {lapExtra} {detection} {jumpToLap} {track}
@@ -2944,44 +2887,12 @@
   .ficon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .ficon.good { color: var(--brand-yellow); }
   .ficon.good svg { fill: currentColor; stroke: none; }
-  .fbcost small { display: block; font-size: 11px; font-style: normal; font-weight: 600; letter-spacing: 0; text-align: right; color: rgb(239 229 211 / 0.7); }
   /* Nøkkelfunn: konklusjon først, alle F200 i en stripe, så det vi så, nummerert */
   .insight { max-width: 680px; margin: 0 auto; }
   .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
-  .ilead { margin: 8px 0 18px; font-size: 17px; line-height: 1.45; color: var(--text-secondary); text-wrap: pretty; }
-  .ov { display: grid; border-top: 6px solid transparent; border-image: var(--stripes) 1; }
-  .ovh, .ovr { display: grid; grid-template-columns: minmax(9em, 1.1fr) 5.5em 6.2em minmax(0, 2fr) 5em; gap: 8px 12px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--grid); }
-  .ovh { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); padding-top: 8px; padding-bottom: 6px; }
-  .ovt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-  .ovk { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--text-secondary); }
-  .ovn, .ovp { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .ovp small { display: block; font-weight: 400; color: var(--status-good); font-size: 11px; }
-  .ovf { font-size: 13px; line-height: 1.35; color: var(--text-secondary); }
-  .ovl { text-align: right; }
-  .ovnote { margin-top: 8px; }
-  @media (max-width: 640px) {
-    .ovh { display: none; }
-    .ovr { grid-template-columns: 1fr auto auto; grid-template-areas: 't n p' 'f f f' 'l l l'; }
-    .ovt { grid-area: t; } .ovn { grid-area: n; } .ovp { grid-area: p; } .ovf { grid-area: f; } .ovl { grid-area: l; text-align: left; }
-  }
-  .istrip { display: grid; }
-  .istrip::before { content: ''; display: block; height: 6px; background: var(--stripes); }
-  .srow { display: grid; grid-template-columns: 1fr auto 70px 7.5em; align-items: center; gap: 12px; padding: 11px 2px; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0; background: none; text-align: left; font-size: 15px; }
-  .srow:hover { background: var(--surface-2); }
-  .sname { font-weight: 800; font-style: italic; }
   .sbest { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; background: var(--brand-yellow); color: var(--brand-ink); }
-  .stime { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .sbar { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }
   .sbar i { display: block; height: 100%; background: var(--brand-red); border-radius: 3px; }
-  .sgap { font-size: 13px; color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
-  .ilist { list-style: none; margin: 22px 0 0; padding: 0; }
   .ilist li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--grid); animation: tile-in 0.4s ease-out both; animation-delay: calc(var(--i) * 80ms + 120ms); }
-  .inum { font-style: italic; font-weight: 900; font-size: 22px; line-height: 1.1; color: var(--brand-red); }
-  .inote { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; text-wrap: pretty; }
-  .imeta { margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 14px; }
-  .icost { color: var(--brand-red); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .ilink { border: 0; background: none; padding: 2px 0; font-size: 14px; font-weight: 700; color: var(--text-primary); }
-  .ilink:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
   .fcards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .fcard { display: flex; gap: 6px; align-items: stretch; animation: tile-in 0.35s ease-out both; }
   .fco { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
@@ -2996,13 +2907,7 @@
   .fcs .pc svg { fill: currentColor; margin-left: 2px; }
   .fcs:hover .pc { transform: scale(1.08); border-color: var(--text-secondary); }
   .fcs:active .pc { transform: scale(0.94); }
-  .srcp { flex: none; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; white-space: nowrap; }
-  .srcp.data { background: color-mix(in srgb, var(--brand-cyan) 22%, transparent); color: var(--text-primary); }
-  .srcp.test { background: var(--brand-yellow); color: var(--brand-ink); }
-  .srcp.user { background: var(--brand-cream); color: var(--brand-ink); }
-  .srcp.none { background: var(--grid); color: var(--text-secondary); }
   div.fco { cursor: default; }
-  .ptests { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
   .ptests b { color: var(--text-primary); }
   .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
   .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
@@ -3013,7 +2918,6 @@
   .ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .ttsw.inl { flex-direction: row; gap: 10px; padding: 0; margin-top: 8px; background: none; border: 0; font-size: 13px; color: var(--text-primary); }
   .ttsw.big { flex-direction: row; gap: 10px; padding: 10px 14px; font-size: 14px; color: var(--text-primary); }
-  .ttnote { font-size: 15px !important; color: var(--text-primary) !important; }
   .fser { padding: 0; }
   .fserh { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 11px 13px 8px; border: 0; background: none; text-align: left; }
   .freps { list-style: none; margin: 0; padding: 0 6px 6px; display: grid; gap: 2px; }
@@ -3040,7 +2944,6 @@
   @media (max-width: 520px) { .cfg li { grid-template-columns: minmax(0, 1fr) max-content; padding: 4px 0; border-top: 1px solid var(--grid); } .cfg li:first-child { border-top: 0; } .cfg li .cfgs { grid-column: 1 / -1; } }
   .cfgr { color: var(--text-secondary); }
   .cfgs { color: var(--text-secondary); }
-  .cfgf { margin: 6px 0 0; font-size: 12px; color: var(--text-secondary); }
   .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
   .cdav { margin: 10px 0 4px; font-size: 15px; line-height: 1.5; }
   .cdav.warn { color: var(--status-warn); }
@@ -3096,7 +2999,6 @@
   .feed { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .feed .fco { width: 100%; }
   .feed .fco.here { cursor: default; opacity: 0.75; }
-  .feedd::first-letter { text-transform: uppercase; }
   .gpill { display: inline-flex; margin: 10px 0 4px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--grid); }
   .gpill button { padding: 5px 14px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
   .gpill button.on { background: var(--brand-ink); color: var(--brand-cream); }
@@ -3106,39 +3008,16 @@
   .gh small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
   .gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
   .ifoot { margin: 18px 0 20px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
-  @media (max-width: 480px) { .srow { grid-template-columns: 1fr auto 6.5em; } .sbar { display: none; } }
   /* Funnet i avspilleren: flytende boks som kan dras, med strek ned til stedet i banen */
   /* Merkelappen til spøkelset: liten tekst med en myk strek ned til rytteren */
-  .ghosttag { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
-  .ghosttag path { fill: none; stroke: var(--brand-cream); stroke-width: 1.3; stroke-dasharray: 4 3; opacity: 0.8; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5)); }
-  .ghosttag circle { fill: var(--brand-cream); opacity: 0.9; }
-  .ghosttag text { font-size: 12px; font-weight: 800; font-style: italic; fill: var(--brand-cream); paint-order: stroke; stroke: rgb(0 0 0 / 0.45); stroke-width: 3px; }
   .leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
   .leader path { fill: none; stroke: var(--brand-yellow); stroke-width: 2; stroke-dasharray: 5 4; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6)); }
-  .leader .anchor { fill: var(--brand-yellow); }
   /* Rundebrikken nede til venstre i banevinduet */
-  .lapchip { position: absolute; left: 12px; bottom: 12px; z-index: 3; display: flex; align-items: baseline; gap: 8px; padding: 5px 11px; border-radius: 999px;
-    background: rgb(0 0 0 / 0.72); color: var(--brand-cream); font-size: 13px; pointer-events: none; font-variant-numeric: tabular-nums; }
-  .lapchip b { font-weight: 800; }
-  .lapchip span { color: var(--brand-yellow); font-weight: 700; font-size: 12px; }
   /* Lukkede funn: nummererte merker med svak strek til stedet */
-  .leader .mline { fill: none; stroke: var(--brand-yellow); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: 0.55; }
-  .leader .mdot { fill: var(--brand-yellow); opacity: 0.7; }
-  .fmark { position: absolute; z-index: 4; translate: -50% -50%; width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center;
-    background: rgb(0 0 0 / 0.85); color: var(--brand-yellow); border: 1.5px solid var(--brand-yellow); font-size: 12px; font-weight: 800; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); }
-  .fmark:hover { background: var(--brand-yellow); color: var(--brand-ink); }
-  .fbcause { margin: 6px 0 2px; }
-  .fbnum { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-yellow); color: var(--brand-ink); font-size: 12px; font-weight: 800; }
   .leader .dot { fill: var(--brand-yellow); stroke: var(--brand-ink); stroke-width: 1.5; }
   .leader .ring { fill: none; stroke: var(--brand-yellow); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ping 1.4s ease-out infinite; }
   @keyframes ping { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
   /* Åpen «I banen»-meny legger seg over funnet */
-  .stagebox.lopen .fbox { z-index: 3; }
-  .fbox { position: absolute; z-index: 4; width: min(360px, calc(100% - 24px)); padding: 14px 12px 8px; background: rgb(0 0 0 / 0.9); color: var(--brand-cream);
-    box-shadow: 0 8px 26px rgb(0 0 0 / 0.4); cursor: grab; touch-action: none; user-select: none; }
-  .fbox::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--stripes); }
-  .fbox.dragging { cursor: grabbing; box-shadow: 0 14px 36px rgb(0 0 0 / 0.55); }
-  .fbhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .fccause { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
   .fcor { font-size: 11.5px; color: var(--text-secondary); }
   .fcunc { font-size: 11.5px; color: var(--text-secondary); font-style: italic; }
@@ -3147,17 +3026,6 @@
   .fbhead .ficon { color: var(--brand-cream); }
   .fbhead .ficon.good { color: var(--brand-yellow); }
   .fbhead .ficon svg { width: 18px; height: 18px; }
-  .fbwhere { flex: 1; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.75; }
-  .fbcost { text-align: right; line-height: 1.05; font-style: italic; font-weight: 900; font-size: 18px; color: var(--brand-yellow); }
-  .fbx { border: 0; background: none; color: var(--brand-cream); font-size: 22px; line-height: 1; padding: 0 2px; }
-  .fbx:hover { background: none; opacity: 0.7; }
-  .fbtext { margin: 8px 0 4px; font-size: 15px; font-weight: 600; line-height: 1.4; }
-  .fbmore { font-size: 14px; line-height: 1.45; opacity: 0.9; border-top: 1px solid rgb(239 229 211 / 0.2); margin-top: 6px; padding-top: 6px; }
-  .fbmore p { margin: 0 0 6px; }
-  .fbnums { font-variant-numeric: tabular-nums; opacity: 0.75; }
-  .fbtoggle, .fblink { border: 0; background: none; color: var(--brand-yellow); padding: 4px 0; font-size: 13px; font-weight: 700; }
-  .fbtoggle:hover, .fblink:hover { background: none; text-decoration: underline; }
-  .fblink { display: block; }
   .mip { display: inline-flex; align-items: center; gap: 8px; }
   .hub.own .kpis { margin-top: 14px; }
   .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
@@ -3212,11 +3080,7 @@
   @media (prefers-reduced-motion: reduce) { .mi { animation: none; } .burger svg path { transition: none; } }
 
   .screen.cat .group:first-child { margin-top: 0; }
-  .lead2 { margin: 4px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-secondary); max-width: 60ch; }
-  .edit { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
-  .trimtimes { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-top: -6px; }
   .trimtimes b { color: var(--text-primary); font-size: 15px; }
-  .lab2 { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
   .lab2 input { font: inherit; font-size: 16px; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--grid-strong); border-radius: 10px; padding: 10px 12px; }
   .edit .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .edit .chip { border-radius: 999px; padding: 5px 12px; }
@@ -3224,7 +3088,6 @@
   @media (prefers-color-scheme: dark) { .edit .chip.on { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
   .edit .row { display: flex; gap: 8px; }
   /* Funnet */
-  .lead { font-size: 20px; font-weight: 700; margin: 0; }
   .meta { margin: 2px 0 6px; font-size: 13px; color: var(--text-secondary); }
   .group { margin-top: 22px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
@@ -3246,19 +3109,14 @@
   .dot.interval, .dot.tempo { background: var(--brand-cyan); }
   .dot.sprint { background: var(--series-7); }
   .dot.other { background: var(--grid-strong); }
-  .cmp { margin-top: 12px; border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; }
-  .cmp :global(.panel) { border: 0; padding: 8px 0 0; }
   .cmp tr.bestrow { background: var(--highlight); font-weight: 600; }
   .cmp td.fast { font-weight: 700; }
 
   /* Intervall */
-  .ihero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-  .ihero .time b { font-size: 44px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; }
 
   /* Avspilling: banen i fullskjerm, alt annet i skuffen */
   .screen.play { padding: 0; max-width: none; }
   .player { position: fixed; left: 0; right: 0; top: calc(var(--bar-h) + 4px + env(safe-area-inset-top, 0px)); bottom: 0; overflow: hidden; background: var(--surface-2); }
-  .stagebox { position: absolute; left: 0; top: 0; right: 0; bottom: 150px; }
   /* Smal skuff fra siden: tallene i to kolonner */
   .layers { position: relative; }
   .layerbtn { padding: 3px 12px; }
@@ -3288,12 +3146,6 @@
   .seg button { padding: 3px 12px; }
   .seg button.sel { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
   @media (prefers-color-scheme: dark) { .seg button.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
-  .rotate { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
-    border: 0; background: var(--brand-ink); color: var(--brand-cream); font-size: 13px; white-space: nowrap; animation: nudge 1.6s ease-in-out 0.4s 2; }
-  .rotate svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-  @keyframes nudge { 0%, 100% { transform: translateX(-50%) rotate(0); } 40% { transform: translateX(-50%) rotate(-4deg); } 60% { transform: translateX(-50%) rotate(4deg); } }
-  @media (prefers-reduced-motion: reduce) { .rotate { animation: none; } }
-  .wlegend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
   .wlegend .mk { display: inline-flex; align-items: center; gap: 5px; }
   .wlegend .m5 { display: inline-block; width: 16px; height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--brand-red) 45%, transparent); }
   .wlegend .m10 { display: inline-block; width: 16px; height: 10px; border-radius: 2px; background: repeating-linear-gradient(45deg, var(--brand-yellow) 0 3px, transparent 3px 6px); }
@@ -3313,14 +3165,12 @@
   tbody tr:hover { background: var(--surface-2); }
 
   .tdue { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
-  .wheels { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-top: 6px; }
   .wheels label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; max-width: 380px; }
   .wheels label > span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
   .wheels .est { margin-bottom: 8px; }
 
   @media (max-width: 600px) {
     .brand .mk { width: 84px; }
-    .lead { font-size: 18px; }
   }
   @media (max-width: 380px) { .brand { display: none; } }
   /* Telefon liggende: kompakt toppfelt */
