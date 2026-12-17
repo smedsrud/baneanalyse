@@ -37,6 +37,7 @@
   import Chart from './lib/components/Chart.svelte';
   import F200Detail from './lib/components/F200Detail.svelte';
   import F200Page from './lib/components/F200Page.svelte';
+  import IntervalPage from './lib/components/IntervalPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2846,67 +2847,12 @@
       {:else if screen.name === 'interval'}
         {#if curInterval}
           {@const x = curInterval}
-          {@const sr = seriesOf(x.segment.id)}
-          {@const si = sr ? sr.rows.findIndex((y) => y.segment.id === x.segment.id) : -1}
-          {@const pc = partChart([{ block: x.segment.block, a: x.segment.t0, b: x.segment.t1 }])}
-          <div class="hub own">
-            <div class="hubtop">
-              <h1 class="hubh">{segmentLabel(x.segment)}</h1>
-              {#if !isTrackless(x.segment)}<button class="hubbtn" onclick={() => play(x.segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>{/if}
-              {@render star(isFavAny(x.segment.id), () => toggleFavAny({ id: x.segment.id, kind: 'drag', label: segmentLabel(x.segment), now: `${fmtTime(x.duration)}${x.avgW !== null ? ` · ${Math.round(x.avgW)} W` : ''}`, href: `#/intervall/${encodeURIComponent(x.segment.id)}` }))}
-            </div>
-            {@render note(x.segment.id)}
-            {#if x.segment.fromTT}{@const orig = detection?.ttsRejected.find((y) => y.id === x.segment.fromTT)}{#if orig}<p class="serie"><button class="lnk" onclick={() => unrejectTT(orig.id)}>Vis originalen: {orig.event}</button></p>{/if}{/if}
-            {#if choices.notInSeries(curSid).includes(x.segment.id)}<p class="serie"><button class="lnk" onclick={() => setInSeries(x.segment.id, true)}>Legg tilbake i serien</button></p>{/if}
-            {#if sr}
-              <p class="serie">
-                <button class="lnk" onclick={() => nav(`#/serie/${encodeURIComponent(sr.id)}`)}>{sr.label}</button>
-                <span class="sernav">
-                  <button class="sp" disabled={si <= 0} onclick={() => nav(`#/intervall/${encodeURIComponent(sr.rows[si - 1].segment.id)}`)} aria-label="Forrige">‹</button>
-                  {si + 1} av {sr.rows.length}
-                  <button class="sp" disabled={si >= sr.rows.length - 1} onclick={() => nav(`#/intervall/${encodeURIComponent(sr.rows[si + 1].segment.id)}`)} aria-label="Neste">›</button>
-                </span>
-              </p>
-            {/if}
-            <div class="kpis">
-              <div><span>Tid</span><b>{fmtTime(x.duration)}</b>{#if x.laps}<small>{x.laps} runder</small>{:else}<small>{NO_TRACK.toLowerCase()}</small>{/if}</div>
-              {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W{x.wIn !== null && x.wOut !== null ? `, inn ${Math.round(x.wIn)} → ut ${Math.round(x.wOut)}` : ''}</small></div>{/if}
-              {#if x.kmh && !indoor}<div><span>Snittfart</span><b><Roll value={x.kmh} digits={1} /></b><small>km/t</small></div>{/if}
-              <div><span>Jevnhet</span><b>{x.lapCv.toFixed(1)}</b><small>{isTrackless(x.segment) ? '% variasjon i watt (10 s)' : '% variasjon i rundetid'}</small></div>
-              {#if isTrackless(x.segment)}{#if x.fadeW !== null}<div><span>Fall i draget</span><b>{x.fadeW >= 0 ? '+' : '−'}{Math.abs(x.fadeW).toFixed(1)}</b><small>% watt, siste mot første tredjedel</small></div>{/if}{:else}<div><span>Fall i draget</span><b>{x.fadeKmh >= 0 ? '+' : '−'}{Math.abs(x.fadeKmh).toFixed(1)}</b><small>% fart, siste mot første tredjedel</small></div>{/if}
-              {#if x.avgHr !== null}<div><span>Puls</span><b>{Math.round(x.avgHr)}</b><small>bpm{x.hrStart !== null && x.hrEnd !== null ? `, inn ${Math.round(x.hrStart)} → ut ${Math.round(x.hrEnd)}` : ''}{ride?.hrSimulated ? ' (simulert)' : ''}</small></div>{/if}
-              {#if x.restBefore !== null}<div><span>Pause før</span><b>{fmtTime(x.restBefore)}</b></div>{/if}
-              {#if wbalBySeg[x.segment.id]?.[0] != null && wbalBySeg[x.segment.id]?.[1] != null}<div><span>W′bal</span><b>{nb2(wbalBySeg[x.segment.id][1]!, 1)}</b><small>kJ ut, inn {nb2(wbalBySeg[x.segment.id][0]!, 1)} kJ</small></div>{/if}
-              {#if intervalCda(x.segment)}{@const c = intervalCda(x.segment)!}<div><span>CdA</span><b>{nb2(c.cda, 3)}</b><small>median av {c.n} jevne runder</small></div>{/if}
-            </div>
-            <div class="segwrap">
-              {#if editLen}
-                <div class="lenb">
-                  <button onclick={() => adjSeg(x.segment, 'a', 'lap', -1)}>Legg til runde</button>
-                  <button onclick={() => adjSeg(x.segment, 'a', 'sec', -1)}>Legg til 1 s</button>
-                  <button onclick={() => adjSeg(x.segment, 'a', 'sec', 1)}>Fjern 1 s</button>
-                  <button onclick={() => adjSeg(x.segment, 'a', 'lap', 1)}>Fjern runde</button>
-                </div>
-              {/if}
-              <div class="segchart">
-                <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} segs={[]} hrMax={hrMaxUse} wholeLabel="Vis hele intervallet">
-                  {#snippet links()}
-                    {#if !isTrackless(x.segment)}<button type="button" class="lnk" onclick={() => (editLen = !editLen)}>{editLen ? 'Ferdig' : 'Rediger lengde på intervall'}</button>{/if}
-                    {#if segFix[x.segment.id]}<button type="button" class="lnk" onclick={() => { const { [x.segment.id]: _, ...rest } = segFix; saveSegFix(rest); }}>Tilbakestill</button>{/if}
-                  {/snippet}
-                </DayChart>
-              </div>
-              {#if editLen}
-                <div class="lenb">
-                  <button onclick={() => adjSeg(x.segment, 'b', 'lap', 1)}>Legg til runde</button>
-                  <button onclick={() => adjSeg(x.segment, 'b', 'sec', 1)}>Legg til 1 s</button>
-                  <button onclick={() => adjSeg(x.segment, 'b', 'sec', -1)}>Fjern 1 s</button>
-                  <button onclick={() => adjSeg(x.segment, 'b', 'lap', -1)}>Fjern runde</button>
-                </div>
-              {/if}
-            </div>
-            {#if x.laps}<LapTable row={x} />{/if}
-          </div>
+          <IntervalPage row={x} series={seriesOf(x.segment.id)} chart={partChart([{ block: x.segment.block, a: x.segment.t0, b: x.segment.t1 }])} trackless={isTrackless(x.segment)} {indoor}
+            hrSimulated={!!ride?.hrSimulated} orig={x.segment.fromTT ? detection?.ttsRejected.find((y) => y.id === x.segment.fromTT) ?? null : null} outOfSeries={choices.notInSeries(curSid).includes(x.segment.id)}
+            wbal={wbalBySeg[x.segment.id]} cda={intervalCda(x.segment)} fixed={!!segFix[x.segment.id]} fav={isFavAny(x.segment.id)} hrMax={hrMaxUse} {track} bind:editLen
+            onplay={() => play(x.segment)} ontogglefav={() => toggleFavAny({ id: x.segment.id, kind: 'drag', label: segmentLabel(x.segment), now: `${fmtTime(x.duration)}${x.avgW !== null ? ` · ${Math.round(x.avgW)} W` : ''}`, href: `#/intervall/${encodeURIComponent(x.segment.id)}` })}
+            onunreject={unrejectTT} onputback={() => setInSeries(x.segment.id, true)} onresetfix={() => { const { [x.segment.id]: _, ...rest } = segFix; saveSegFix(rest); }}
+            adj={(edge, kind, dir) => adjSeg(x.segment, edge, kind, dir)} {nav} {note} {star} />
         {:else}
           <p class="muted">Fant ikke dette intervallet i treningen.</p>
         {/if}
@@ -3446,7 +3392,6 @@
   .favlnk { margin: 0 0 8px; }
   .favhl { color: var(--text-primary); font-weight: 800; }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
-  .sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
   .sp:disabled { opacity: 0.3; cursor: default; }
   .segwrap { display: flex; align-items: center; gap: 12px; }
