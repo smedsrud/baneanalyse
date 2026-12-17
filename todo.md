@@ -231,7 +231,7 @@ Karoo-filene har `leftRightBalance` hvert sekund fra Wahoo-måleren. Snitt ca 48
 - [ ] Skal rolige bolker og drag kunne spilles av på banen? I dag går «Annet» (sprinter, rolige bolker) rett til avspilling.
 
 ## Feilhåndtering (neste runde)
-- [ ] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (F200-panelet har «dette mangler» nå, intervall og resten mangler).
+- [x] Tydelig melding ved manglende watt, kadens, fart, FTP, vekt (17.12): boksen «Mangler i dataene» (`gaps.ts`, `DataGaps.svelte`) på dagen, CdA, intervall, serie og tempoløp sier hva som mangler, hva det betyr og hva du kan gjøre. En strøm uten et eneste tall regnes nå som manglende (ikke en serie med hull), så F200 sier «Ingen watt» i stedet for «Klarte ikke å anslå CdA», fasene vurderes ikke uten watt, og W′bal vises ikke uten watt. Hull i fartssensoren akkurat på en 200 m får egen melding. Testet med varianter av eksempel-FIT-en uten watt, kadens, puls og fart (fitvar.mjs), og kun banedata.
 - [ ] Generelle feil ved innlasting: ugyldig FIT/CSV, tom fil, feil format, filer fra ulike dager.
 - [ ] Beregninger som feiler (modellsøk) skal gi en melding og ikke tom visning.
 - [ ] Tekstene når banedata og sykkeldata ikke matcher (ulik tid/dato): i dag dropper analysen sykkeldata uten å si tydelig hvorfor. Skriv om meldingene, og si hva brukeren kan gjøre (velge riktig fil, justere tid).

@@ -1,6 +1,8 @@
 <script lang="ts">
   /** Intervallsiden: ett drag med nøkkeltall, grafen, redigering av lengden og rundetabellen. */
   import type { Snippet } from 'svelte';
+  import type { DataGap } from '../gaps';
+  import DataGaps from './DataGaps.svelte';
   import type { IntervalRow } from '../analysis';
   import type { TrackConfig } from '../track';
   import type { TT } from '../tt';
@@ -11,10 +13,12 @@
   import Roll from './Roll.svelte';
   import TrackPlay from './TrackPlay.svelte';
 
-  let {
+  let { gaps,
     row: x, series: sr, chart: pc, trackless, indoor, hrSimulated, orig, outOfSeries, wbal, cda, fixed, fav, hrMax, track, editLen = $bindable(),
     onplay, ontogglefav, onunreject, onputback, onresetfix, adj, nav, note, star,
   }: {
+    /** Det som mangler i dataene for treningen. */
+    gaps: DataGap[];
     row: IntervalRow;
     /** Serien draget hører til, hvis noen. */
     series: { id: string; label: string; rows: IntervalRow[] } | null;
@@ -67,6 +71,7 @@
       </span>
     </p>
   {/if}
+  <DataGaps {gaps} />
   <div class="kpis">
     <div><span>Tid</span><b>{fmtTime(x.duration)}</b>{#if x.laps}<small>{x.laps} runder</small>{:else}<small>{NO_TRACK.toLowerCase()}</small>{/if}</div>
     {#if x.avgW !== null}<div><span>Snittwatt</span><b><Roll value={x.avgW} /></b><small>W{x.wIn !== null && x.wOut !== null ? `, inn ${Math.round(x.wIn)} → ut ${Math.round(x.wOut)}` : ''}</small></div>{/if}

@@ -109,7 +109,9 @@ export function analyseFull(inp: FullInput) {
   const cp = detection.ftp ?? null;
   const wMinKj = rawRide && cp ? minW0(rawRide.samples, cp) / 1000 : null;
   const wSizeKj = S.wSizeSet ?? (P.cpFit ? Math.max(P.cpFit.wPrime / 1000, wMinKj ?? 0) : wMinKj ? Math.max(20, Math.ceil(wMinKj)) : 20);
-  const balAll = rawRide && cp ? wbal(rawRide.samples, cp, wSizeKj * 1000) : null;
+  // Uten et eneste wattall i opptaket blir W′bal bare en flat linje på full tank, så den vises ikke
+  const hasPow = !!rawRide?.samples.some((x) => x.power !== null);
+  const balAll = rawRide && cp && hasPow ? wbal(rawRide.samples, cp, wSizeKj * 1000) : null;
   const wbalViews = views.map((v, i) => (balAll && rawRide && v.hasRide ? wbalSeries(rawRide.samples, balAll, timing.blocks[i].startMs + offsetMs, v.t0, v.t1, 'var(--status-good)') : null));
   const cadFit = rawRide && detection.ftp ? fitCadence(rawRide.samples, detection.ftp, S.cadOptSet ?? CAD_OPT_DEFAULT) : null;
   const rideMmp = rawRide ? meanMax(rawRide.samples.map((s) => s.power ?? 0)) : null;

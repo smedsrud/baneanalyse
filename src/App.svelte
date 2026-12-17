@@ -77,6 +77,7 @@
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import { parseHash, screenKeyOf, parentOf, barTitleOf, type Route } from './lib/route';
   import { saveNoTrack, mergeOrphans as mergeOrphansIn } from './lib/ingest';
+  import { dataGaps } from './lib/gaps';
   import { cdaCalcOf, intervalCdaOf, markStatsOf } from './lib/sessioncalc';
   import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
   import { batSectionsOf, latAtOf, laneOfF200, lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
@@ -1103,6 +1104,8 @@
    * Bolker uten sensordata: inne i opptaket uten watt, kadens og puls (Karoo var ikke med, eller mistet sensorene),
    * eller utenfor opptaket (før start eller etter stopp på Karoo). Samlet i sammenhengende strekk med klokkeslett.
    */
+  /** Det som mangler i dataene for treningen som er åpen (vises på dagen og dragsidene). */
+  const gaps = $derived(timing ? dataGaps({ rawRide, views, ftp: detection?.ftp ?? null, hasBlocks: timing.blocks.length > 0 }) : []);
   const sensorGaps = $derived.by(() => (rawRide && timing ? sensorGapsOf(timing, views) : []));
   const clock = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 
@@ -1722,14 +1725,14 @@
       {:else if screen.name === 'report'}
         <ReportPage {dayStartMs} timingName={timing.name} rideName={ride?.name ?? null} summary={detection.summary} {findings} {f200s} {teethOf} {potF200} {bestF200} {fastestF200} {lanes} {intervals} {indoor} />
       {:else if screen.name === 'found'}
-        <DayPage {nDrag} {storedMv} onupdate={updateSummary} ritt={sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'} fav={isFavAny('ritt')}
+        <DayPage {gaps} {nDrag} {storedMv} onupdate={updateSummary} ritt={sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'} fav={isFavAny('ritt')}
           ontogglefav={() => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' })} hasBlocks={timing.blocks.length > 0} onplayall={() => playBlock(0)}
           blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={[...dayGroups, ...f200Group]}
           posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }} hidden={dayHidden} onlyDrag={dayOnly} {saveHidden}
-          ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} ttsRejected={detection?.ttsRejected ?? []} onunreject={unrejectTT} fitHint={!rawRide && efforts.length > 0} {star} />
+          ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} ttsRejected={detection?.ttsRejected ?? []} onunreject={unrejectTT} {star} />
 
       {:else if screen.name === 'cda'}
-        <CdaPage {riderKg} {bikeKg} {lapsCda} {stancesNow} bind:cdaPick bind:cdaSel {cdaCalc} intervalRows={intervals?.rows ?? []} {intervalCda} {crrSrc} {aeroTip} {crrDay}
+        <CdaPage {gaps} {riderKg} {bikeKg} {lapsCda} {stancesNow} bind:cdaPick bind:cdaSel {cdaCalc} intervalRows={intervals?.rows ?? []} {intervalCda} {crrSrc} {aeroTip} {crrDay}
           confirmed={ttMarks.cda === 'yes'} {markCda} {stanceStatus} lapCount={timing.blocks.map((b) => b.lapTimes.length)} {bestOther} {highDays} {cdaDay}
           fromCadence={rawRide?.speedSource === 'cadence'} {nav} {dragNow} {dragNote} />
       {:else if screen.name === 'cat'}
@@ -1760,7 +1763,7 @@
       {:else if screen.name === 'tt'}
         {#if curTT}
           {@const t = curTT}
-          <TTPage {t} wbalView={wbalViews[t.block]} {lapsCda} {ttGear} {ttMarks} {ttChart} {ttLapLabel} hrMax={hrMaxUse} {wSizeKj} {ttRead} {bestStance} {riderKg} {bikeKg} {crrDay} {track}
+          <TTPage {gaps} {t} wbalView={wbalViews[t.block]} {lapsCda} {ttGear} {ttMarks} {ttChart} {ttLapLabel} hrMax={hrMaxUse} {wSizeKj} {ttRead} {bestStance} {riderKg} {bikeKg} {crrDay} {track}
             distAt={(_bi, x) => { const b = timing?.blocks[t.block], v = views[t.block]; return b && v && x >= t.ts && x <= t.tf ? Math.min(t.dist, Math.round(ttCovered(t, b.passings, v, track.length, x))) : null; }}
             fav={isFavAny(t.id)} ontogglefav={() => toggleFavAny({ id: t.id, kind: 'tt', label: t.event, now: `${fmtTT(t.time)} s`, href: `#/tempo/${encodeURIComponent(t.id)}` })} {markTT}
             onplay={() => { focus = null; cursor = Math.max(0, t.ts - 5); blockIdx === t.block || selectBlock(t.block); cursor = Math.max(0, t.ts - 5); nav(`#/spill/${t.block}`); }} {nav} {note} {star} />
@@ -1771,7 +1774,7 @@
       {:else if screen.name === 'interval'}
         {#if curInterval}
           {@const x = curInterval}
-          <IntervalPage row={x} series={seriesOf(x.segment.id)} chart={partChart([{ block: x.segment.block, a: x.segment.t0, b: x.segment.t1 }])} trackless={isTrackless(x.segment)} {indoor}
+          <IntervalPage {gaps} row={x} series={seriesOf(x.segment.id)} chart={partChart([{ block: x.segment.block, a: x.segment.t0, b: x.segment.t1 }])} trackless={isTrackless(x.segment)} {indoor}
             hrSimulated={!!ride?.hrSimulated} orig={x.segment.fromTT ? detection?.ttsRejected.find((y) => y.id === x.segment.fromTT) ?? null : null} outOfSeries={choices.notInSeries(curSid).includes(x.segment.id)}
             wbal={wbalBySeg[x.segment.id]} cda={intervalCda(x.segment)} fixed={!!segFix[x.segment.id]} fav={isFavAny(x.segment.id)} hrMax={hrMaxUse} {track} bind:editLen
             onplay={() => play(x.segment)} ontogglefav={() => toggleFavAny({ id: x.segment.id, kind: 'drag', label: segmentLabel(x.segment), now: `${fmtTime(x.duration)}${x.avgW !== null ? ` · ${Math.round(x.avgW)} W` : ''}`, href: `#/intervall/${encodeURIComponent(x.segment.id)}` })}
@@ -1785,7 +1788,7 @@
         {#if curSeries && seriesReport}
           {@const sr = curSeries}
           {@const parts = partsOf(sr.rows.map((x) => x.segment))}
-          <SeriesPage series={sr} report={seriesReport} chart={partChart(parts)} day={dayStartMs ? dayName(dayStartMs) : null} trackless={isTrackless(sr.rows[0].segment)} {indoor}
+          <SeriesPage {gaps} series={sr} report={seriesReport} chart={partChart(parts)} day={dayStartMs ? dayName(dayStartMs) : null} trackless={isTrackless(sr.rows[0].segment)} {indoor}
             fav={isFavSeries(sr.id)} round={roundSeries} hrMax={hrMaxUse} {track} bind:seriesOnly cda={cdaBySeg} wbal={wbalBySeg}
             segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))}
             onjump={play} ontogglefav={() => toggleFavSeries(sr)} onround={setRoundSeries} onremove={(id) => setInSeries(id, false)} {nav} {note} />

@@ -1,6 +1,8 @@
 <script lang="ts">
   /** Tempoløpssiden: tid, gir, bekreftelse, watt i starten og underveis, grafen, deltider og det appen leser ut. */
   import type { Snippet } from 'svelte';
+  import type { DataGap } from '../gaps';
+  import DataGaps from './DataGaps.svelte';
   import type { TT, TTSplit } from '../tt';
   import type { TrackConfig } from '../track';
   import { valueAt } from '../model';
@@ -8,10 +10,12 @@
   import { speedAt } from '../profile';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayMark } from './DayChart.svelte';
 
-  let {
+  let { gaps,
     t, wbalView, lapsCda, ttGear, ttMarks, ttChart, ttLapLabel, distAt, hrMax, wSizeKj, ttRead, bestStance, riderKg, bikeKg, crrDay, track,
     fav, ontogglefav, markTT, onplay, nav, note, star,
   }: {
+    /** Det som mangler i dataene for treningen. */
+    gaps: DataGap[];
     t: TT;
     /** W′bal gjennom bolken løpet ligger i. */
     wbalView: Parameters<typeof valueAt>[0] | null;
@@ -60,6 +64,7 @@
     <button class="linkbtn" onclick={() => { markTT(t.id, 'no'); nav('#/funnet'); }}>Det var ikke et tempoløp</button>
   </div>
   <p class="gnote">Gjenkjent fra {t.reasons.join(', ')}.</p>
+  <DataGaps {gaps} />
   <div class="kpis ttk">
     <div><span>Snitt</span><b>{t.avgW === null ? '–' : Math.round(t.avgW)}</b><small>W</small></div>
     <div><span>Toppwatt</span><b>{wv(t.w.peak)}</b><small>W</small></div>

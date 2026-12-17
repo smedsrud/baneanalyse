@@ -526,12 +526,17 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
   const missing: string[] = [];
   if (!ideal) {
     if (!pw) missing.push('Ingen watt i filen fra sykkelcomputeren. Uten watt kan jeg ikke vurdere utførelsen.');
+    // Fartsserien kan finnes, men ha et hull akkurat her (hjulsensoren falt ut), og da hjelper det ikke å sjekke synk eller vekt
+    const spIn = sp ? sp.t.some((t, i) => t >= s200 && t <= e200 && sp.v[i] !== null) : false;
     if (!sp) missing.push('Ingen fart å regne med. Fart kommer fra hjulsensor, eller fra kadens og utveksling (fastnav). Sjekk kadens og utveksling under «Justering og utstyr».');
-    if (pw && sp && !cdA) missing.push('Klarte ikke å anslå luftmotstand (CdA) fra 200m. Sjekk at fart og watt er synkronisert og at vekten er riktig.');
+    else if (!spIn) missing.push(view.cadence.length
+      ? 'Fartssensoren ga ingen fart under denne 200m (hull i dataene). Sjekk batteriet og festet på hjulsensoren.'
+      : 'Fartssensoren ga ingen fart under denne 200m (hull i dataene), og uten kadens kan farten ikke regnes fra utvekslingen. Sjekk hjulsensoren, og at kadenssensoren er koblet til sykkelcomputeren.');
+    if (pw && spIn && !cdA) missing.push('Klarte ikke å anslå luftmotstand (CdA) fra 200m. Sjekk at fart og watt er synkronisert og at vekten er riktig.');
     if (!ftp) missing.push('Fant ikke terskelwatt (FTP). Legg inn FTP eller last inn en trening med hardere drag.');
     if (!o.massKg) missing.push('Mangler vekt på rytter og sykkel.');
-    if (!entry) missing.push('Fant ikke fart ved start/mål av 200m.');
-    if (pw && sp && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
+    if (spIn && !entry) missing.push('Fant ikke fart ved start/mål av 200m.');
+    if (pw && spIn && ftp && cdA && !missing.length) missing.push('Modellen fikk ikke nok data til å regne ut ideell innsats for denne 200m.');
   } else if (!view.cadence[0]) missing.push('Ingen kadens i filen, så modellen kan ikke justere watt for kadens.');
 
   // Kapasitet på 200m: snittet av Pmaks(τ) over 200m, τ regnet fra når du faktisk gikk i full innsats

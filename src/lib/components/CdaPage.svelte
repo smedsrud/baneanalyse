@@ -4,6 +4,8 @@
    * med typiske verdier, regnestykket for én runde og CdA i intervallene.
    */
   import type { Snippet } from 'svelte';
+  import type { DataGap } from '../gaps';
+  import DataGaps from './DataGaps.svelte';
   import type { IntervalRow } from '../analysis';
   import type { Segment } from '../detect';
   import type { CdaLap, DragTest, Stance } from '../profile';
@@ -14,10 +16,12 @@
   import CdaChart from './CdaChart.svelte';
   import CdaScale from './CdaScale.svelte';
 
-  let {
+  let { gaps,
     riderKg, bikeKg, lapsCda, stancesNow, cdaPick = $bindable(), cdaSel = $bindable(), cdaCalc, intervalRows, intervalCda, crrSrc, aeroTip, crrDay,
     confirmed, markCda, stanceStatus, lapCount, bestOther, highDays, cdaDay, fromCadence, nav, dragNow, dragNote,
   }: {
+    /** Det som mangler i dataene for treningen. */
+    gaps: DataGap[];
     riderKg: number; bikeKg: number;
     /** CdA per jevn runde i treningen. */
     lapsCda: CdaLap[];
@@ -62,6 +66,7 @@
 
 <div class="hub own">
   <div class="hubtop"><h1 class="hubh">CdA</h1></div>
+  <DataGaps {gaps} />
   {#if lapsCda.length}
     <div class="kpis">
       {#if byCda.length}<div><span>Beste stilling</span><b>{nb2(byCda[0].cda)}</b><small>{rl(byCda[0])}</small></div>{/if}
@@ -174,7 +179,7 @@
 {#if !calc}<p class="cdaf">Regnet med {nb2(m, 1)} kg og rullemotstand {crrTxt(crrDay)}. {fromCadence ? 'Fart regnes fra kadens og utveksling' : 'Fart måles fra sykkelens fartssensor'}, delt på rundetid fra banen.</p>{/if}
     {#if confirmed}<p><button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button></p>{/if}
   {:else}
-    <p class="gnone">Ingen jevne runder med watt å regne CdA fra.</p>
+    <p class="gnone">Ingen jevne runder med både fart og watt å regne CdA fra.</p>
   {/if}
 </div>
 

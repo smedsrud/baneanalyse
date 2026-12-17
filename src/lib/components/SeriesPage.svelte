@@ -1,6 +1,8 @@
 <script lang="ts">
   /** Seriesiden: alle dragene i en serie med snitt, utvikling fra første til siste, grafen og tabellen. */
   import type { Snippet } from 'svelte';
+  import type { DataGap } from '../gaps';
+  import DataGaps from './DataGaps.svelte';
   import type { IntervalReport, IntervalRow } from '../analysis';
   import type { Segment } from '../detect';
   import type { TrackConfig } from '../track';
@@ -10,10 +12,12 @@
   import Roll from './Roll.svelte';
   import TrackPlay from './TrackPlay.svelte';
 
-  let {
+  let { gaps,
     series: sr, report, chart: pc, segs, day, trackless, indoor, fav, round, hrMax, track, seriesOnly = $bindable(), cda, wbal,
     onjump, ontogglefav, onround, onremove, nav, note,
   }: {
+    /** Det som mangler i dataene for treningen. */
+    gaps: DataGap[];
     series: { id: string; label: string; rows: IntervalRow[] };
     report: IntervalReport;
     chart: { blocks: DayBlock[]; lines: DayLine[]; posAt: (i: number, t: number) => number | null };
@@ -49,6 +53,7 @@
     <button class="lnk rnd" onclick={() => onround(!round)}>{round ? 'Avrundet – vis eksakt' : 'Rund av'}</button>
   </div>
   {@render note(sr.id)}
+  <DataGaps {gaps} />
   <div class="kpis">
     <div><span>Drag</span><b>{sr.rows.length}</b><small>{fmtTime(sr.rows.reduce((a, x) => a + x.duration, 0))} til sammen</small></div>
     {#if wAvg !== null}<div><span>Snittwatt</span><b><Roll value={wAvg} /></b><small>W</small></div>{/if}

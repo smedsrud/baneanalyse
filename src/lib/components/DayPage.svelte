@@ -1,6 +1,8 @@
 <script lang="ts">
   /** Dagen: hvor mange drag analysen fant, avspilling av hele treningen og dagsgrafen med alle dragene. */
   import type { Snippet } from 'svelte';
+  import type { DataGap } from '../gaps';
+  import DataGaps from './DataGaps.svelte';
   import type { TrackConfig } from '../track';
   import type { TT } from '../tt';
   import { MODEL_VERSION } from '../constants';
@@ -9,10 +11,12 @@
   import Roll from './Roll.svelte';
   import TrackPlay from './TrackPlay.svelte';
 
-  let {
+  let { gaps,
     nDrag, storedMv, onupdate, ritt, fav, ontogglefav, hasBlocks, onplayall, blocks, lines, segs, hrMax, onsegment, track, groups, posAt, hidden, onlyDrag, saveHidden,
-    ondelete, ttsRejected, onunreject, fitHint, star,
+    ondelete, ttsRejected, onunreject, star,
   }: {
+    /** Det som mangler i dataene for treningen. */
+    gaps: DataGap[];
     /** Antall drag analysen fant. */
     nDrag: number;
     /** Modellversjonen sammendraget ble laget med (null uten lagret sammendrag). */
@@ -37,8 +41,6 @@
     /** Tempoløp du har avvist (kan vises igjen). */
     ttsRejected: TT[];
     onunreject: (id: string) => void;
-    /** Vis hintet om å laste inn FIT-fila. */
-    fitHint: boolean;
     star: Snippet<[boolean, () => void]>;
   } = $props();
 
@@ -53,19 +55,18 @@
     {#if ritt}{@render star(fav, ontogglefav)}{/if}
     {#if hasBlocks}<button class="hubbtn play" onclick={onplayall} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>{/if}
   </div>
+  <DataGaps {gaps} />
   <DayChart {blocks} {lines} {segs} {hrMax} {onsegment} {track} {groups}
     {posAt}
     {hidden} {onlyDrag} {ononly}
     {onhide}
     {ondelete} />
 {#if ttsRejected.length}<p class="serie">{#each ttsRejected as r (r.id)}<button class="lnk" onclick={() => onunreject(r.id)}>Vis originalen: {r.event}</button>{/each}</p>{/if}
-{#if fitHint}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
 
 </div>
 
 <style>
   /* Kopiert fra App.svelte: reglene som treffer denne siden, i samme rekkefølge. */
-  .muted { color: var(--text-secondary); font-size: 13px; }
   .avup { font-size: 13px; color: var(--text-secondary); }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
