@@ -4,7 +4,7 @@
   import { parseRideFit, isIndoorFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
   import { ASKER, radius } from './lib/track';
-  import { COLORS, fmtClock, fmtLap, fmtTime, valueAt, type BlockView } from './lib/model';
+  import { fmtClock, fmtLap, fmtTime, valueAt, type BlockView } from './lib/model';
   import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
   import { gearInches } from './lib/gear';
   import { withSimulatedHr } from './lib/fake';
@@ -74,6 +74,7 @@
   import { TESTS, KIND_LABEL, testDef, checkTest, type TestId, type SessionMeta } from './lib/tests';
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
+  import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup, type DayMark } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
@@ -608,33 +609,7 @@
     void settle().then(updateSummary);
   }
   /** Grafen på tempoløpssiden: bare løpet, med snittwatt (stiplet), beste 5 og 10 s (tykke streker) og delene under. */
-  const ttChart = $derived.by(() => {
-    const t = curTT;
-    if (!t) return null;
-    const pc = partChart([{ block: t.block, a: t.ts, b: t.tf }]);
-    const bar = (a: number, len: number, v: number) => [{ t: [a, a + len], v: [v, null] as (number | null)[] }];
-    // Tempoløp: kraft (Nm) til venstre der farten ellers står, W′bal og puls til høyre. Farten er av (slås på under grafen,
-    // og tar da plassen til kraften: én enhet per akse).
-    const lines: DayLine[] = pc.lines.map((l) => (l.key === 'wb' ? { ...l, startOff: false } : l.axis === 'right' ? { ...l, startOff: true } : l));
-    // Kraft på pedalen: watt / vinkelfart, snitt per omdreining (pedalene sender ett tall per omdreining). Under 20 rpm er kadensen for usikker.
-    const v = views[t.block], pwS = v?.power[0], cadS = v?.cadence[0];
-    if (pwS && cadS) {
-      const tt: number[] = [], vv: (number | null)[] = [];
-      for (let i = 0; i < pwS.t.length; i++) {
-        const x = pwS.t[i];
-        if (x < t.ts - 1 || x > t.tf + 1) continue;
-        const w = pwS.v[i], c = valueAt(cadS, x);
-        tt.push(x); vv.push(w != null && c != null && c >= 20 ? w / ((2 * Math.PI * c) / 60) : null);
-      }
-      lines.push({ key: 'nm', label: 'Kraft (Nm, snitt per omdreining)', axis: 'right', unit: 'Nm', color: 'var(--series-2)', data: [{ t: tt, v: vv }] });
-    }
-    if (t.avgW !== null) lines.push({ key: 'tavg', label: 'Snittwatt', axis: 'left', unit: 'W', color: COLORS.power, step: true, dashed: true, data: bar(t.ts, t.time, t.avgW) });
-    const marks: DayMark[] = [];
-    if (t.w.best10 !== null && t.w.best10At !== null) marks.push({ block: 0, t0: t.w.best10At, t1: t.w.best10At + 10, label: `Beste 10 s · ${t.w.best10} W`, color: COLORS.power, strength: 0.12 });
-    if (t.w.best5 !== null && t.w.best5At !== null) marks.push({ block: 0, t0: t.w.best5At, t1: t.w.best5At + 5, label: `Beste 5 s · ${t.w.best5} W`, color: COLORS.power, strength: 0.3 });
-    const segs: DaySeg[] = t.parts.map((x, k) => ({ id: `tp${k}`, block: 0, t0: x.a, t1: x.b, label: x.label, kind: 'part', go: () => {}, note: x.w === null ? undefined : `${Math.round(x.w)} W` }));
-    return { ...pc, lines, segs, marks };
-  });
+  const ttChart = $derived.by(() => (curTT ? ttChartOf(curTT, partChart([{ block: curTT.block, a: curTT.ts, b: curTT.tf }]), views) : null));
   /** Rundeboksene på tempoløpssiden: rundetid og snittwatt for hele runder i løpet. */
   const ttLapLabel = (_bi: number, k: number): string | null => {
     const t = curTT, b = t ? timing?.blocks[t.block] : null;
@@ -647,32 +622,7 @@
   /** Utvekslingen i bolken med tempoløpet. */
   const ttGear = $derived.by(() => (curTT ? gearOf(curTT.block) : null));
   /** Vurdering av delene: hvor toppfarten kom, om den holdt, og hvor watten falt. Bare målte tall. */
-  const ttRead = $derived.by((): string[] => {
-    const t = curTT;
-    if (!t) return [];
-    const out: string[] = [];
-    const sp = t.parts.filter((x) => x.kmh !== null);
-    if (sp.length >= 2) {
-      const top = sp.reduce((m, x) => (x.kmh! > m.kmh! ? x : m)), last = sp[sp.length - 1];
-      out.push(top === last ? `Toppfarten kom på siste del, ${last.label} (${nb2(last.kmh!, 1)} km/t).`
-        : `Toppfart ${nb2(top.kmh!, 1)} km/t på ${top.label}. ${last.kmh! >= top.kmh! - 0.5 ? 'Holdt den til mål.' : `Siste del ${nb2(top.kmh! - last.kmh!, 1)} km/t lavere.`}`);
-    }
-    const lastW = t.parts[t.parts.length - 1]?.w;
-    if (lastW != null && t.avgW && lastW < 0.85 * t.avgW) out.push(`Watten på siste del var ${Math.round((100 * lastW) / t.avgW)} % av snittet.`);
-    const st = t.parts[0], f = t.start;
-    if (st?.label === 'Første 5 s' && t.w.peak !== null) out.push(`Starten: ${st.w === null ? '–' : Math.round(st.w)} W de første 5 s, toppwatt ${t.w.peak} W${t.peakCad ? ` ved ${Math.round(t.peakCad)} rpm` : ''}.`);
-    if (f.torque !== null && f.torqueAt !== null) out.push(`Største kraft ${f.torque} Nm (snitt over en omdreining) ved ${f.torqueRpm} rpm, ${nb2(f.torqueAt, 1)} s etter start.`);
-    // Lav kadens i starten: watt = kraft × tråkkfart, så watten er lav selv med full kraft
-    if (f.cad5 !== null && f.cad5 < 60 && st?.label === 'Første 5 s') out.push(`Første 5 s er begrenset av kadensen (snitt ${f.cad5} rpm), ikke av kraften.`);
-    // Platå: beste 5 og 10 s nesten like
-    if (t.w.best5 !== null && t.w.best10 !== null && t.w.best10At !== null && t.w.best10 >= 0.97 * t.w.best5) {
-      const cad = views[t.block]?.cadence[0];
-      const c0 = cad ? valueAt(cad, t.w.best10At) : null, c1 = cad ? valueAt(cad, t.w.best10At + 10) : null;
-      const top5 = curveTrack[5]?.w;
-      out.push(`Beste 5 s og 10 s er nesten like: et platå på ca ${t.w.best10} W${c0 !== null && c1 !== null ? ` mens kadensen gikk fra ${Math.round(c0)} til ${Math.round(c1)} rpm` : ''}.${top5 && t.w.best5 < 0.9 * top5 ? ` Din beste 5 s er ${Math.round(top5)} W.` : ''}`);
-    }
-    return out;
-  });
+  const ttRead = $derived.by((): string[] => (curTT ? ttReadOf(curTT, views, curveTrack) : []));
   /** Er tempoløpet bekreftet (i hvilken som helst trening)? */
   const ttYes = (sid: string | undefined, id: string) => choices.tt(sid || curSid)[id] === 'yes';
 
@@ -2018,8 +1968,6 @@
   /** Spill av et eget drag på banen. */
   function playMark(m: Mark) { play({ id: m.id, type: 'interval', block: m.block, lapFrom: 0, lapTo: 0, t0: m.a, t1: m.b } as unknown as Segment); }
   /** Bolker uten F200 eller intervall (de ligger allerede under sine egne overskrifter). */
-  /** Hele dagen til grafen på dagsiden: watt (når det finnes), fart fra sensor og fart per runde fra banen, per bolk. */
-  type RawSample = NonNullable<typeof ride>['samples'][number];
   /**
    * Sykkeldata uten bane: perioder i sykkelfila utenfor bolkene på banen der du var i bevegelse (watt over 30 W eller
    * fart over 8 km/t), for eksempel oppvarming på rulla eller ute. Hull over 15 s deler periodene; kortere enn 60 s
@@ -2033,8 +1981,6 @@
     // Perioder uten bane etter bolkene (i tidtakingens klokke, så de sorteres riktig i tid)
     return [...track, ...rideOnly.map((r) => ({ startMs: r.startMs - offsetMs, a: 0, b: (r.endMs - r.startMs) / 1000, passings: [], lap0: 0, noTrack: true }))];
   });
-  /** Serier for en periode uten bane: tid (s) fra periodens start. */
-  const rideOnlySeries = (r: (typeof rideOnly)[number], f: (x: RawSample) => number | null) => ({ t: r.samples.map((x) => (x.ms - r.startMs) / 1000), v: r.samples.map(f) });
   /** Et drag som ligger i en periode uten bane (blokkindeksen er etter bolkene på banen). */
   const isTrackless = (sg: { block: number }) => !!timing && sg.block >= timing.blocks.length;
   /** Drag funnet i watten der det ikke er bane: intervaller og spurter, nummerert per type over hele dagen. */
@@ -2066,74 +2012,8 @@
     const f = rows[0], l = rows[rows.length - 1];
     return { rows, dropW: f?.avgW && l?.avgW ? ((l.avgW - f.avgW) / f.avgW) * 100 : null, dropKmh: f?.kmh && l?.kmh ? ((l.kmh - f.kmh) / f.kmh) * 100 : 0, checks: [] };
   }
-  const dayLines = $derived.by((): DayLine[] => {
-    if (!timing) return [];
-    const has = (sr: { v: (number | null)[] } | undefined) => !!sr && sr.v.some((x) => x !== null);
-    const none = { t: [] as number[], v: [] as (number | null)[] };
-    const out: DayLine[] = [];
-    const ro = rideOnly;
-    if (views.some((v) => has(v.power[0])) || ro.some((r) => r.samples.some((x) => x.power !== null))) out.push({ key: 'w', label: 'Watt', axis: 'left', unit: 'W', color: COLORS.power, data: [...views.map((v) => v.power[0] ?? none), ...ro.map((r) => rideOnlySeries(r, (x) => x.power))] });
-    // Fart fra sykkelcomputeren (hjul eller kadens), når den finnes; siste fartsserie er alltid rundesnittet fra tidtakingen
-    if (views.some((v) => v.speed.length > 1 && has(v.speed[0])) || ro.some((r) => r.samples.some((x) => x.speed !== null && x.speed > 0))) out.push({ key: 'vs', label: 'Fart, sensor', axis: 'right', unit: 'km/t', color: COLORS.speed, data: [...views.map((v) => (v.speed.length > 1 ? v.speed[0] : none)), ...ro.map((r) => rideOnlySeries(r, (x) => (x.speed === null ? null : x.speed * 3.6)))] });
-    // Fart fra banen: snitt per 100 m når tidtakingen har 100 m-passeringer (Sporthive/MyLaps), ellers per runde
-    const any100 = timing.blocks.some((bl) => bl.mids?.some((m) => m !== null));
-    if (timing.blocks.length) out.push({ key: 'vb', label: `Fart, bane (snitt per ${any100 ? '100 m' : 'runde'})`, axis: 'right', unit: 'km/t', color: COLORS.speed, step: true, dashed: true,
-      data: timing.blocks.map((bl) => {
-        const p = bl.passings, t: number[] = [], vv: (number | null)[] = [];
-        const half = track.length / 2;
-        for (let k = 0; k + 1 < p.length; k++) {
-          const m = bl.mids?.[k] ?? null;
-          if (m !== null && m > p[k] && m < p[k + 1]) {
-            t.push(p[k], m); vv.push((half / (m - p[k])) * 3.6, (half / (p[k + 1] - m)) * 3.6);
-          } else { t.push(p[k]); vv.push((track.length / (p[k + 1] - p[k])) * 3.6); }
-        }
-        t.push(p[p.length - 1]); vv.push(null);
-        return { t, v: vv };
-      }).concat(ro.map(() => none)) });
-    // W′bal (kJ), av når grafen åpnes: bolkene på banen fra W′bal-seriene, periodene uten bane fra samme beregning
-    if (balAll && rawRide) {
-      const idx = new Map(rawRide.samples.map((x, i) => [x, i] as const));
-      const bal = balAll;
-      out.push({ key: 'wb', label: 'W′bal', axis: 'kj', unit: 'kJ', color: 'var(--status-good)', startOff: true,
-        data: [...views.map((_, i) => wbalViews[i] ?? none), ...ro.map((r) => ({ t: r.samples.map((x) => (x.ms - r.startMs) / 1000), v: r.samples.map((x) => { const k = idx.get(x); return k === undefined ? null : bal[k] / 1000; }) }))] });
-    }
-    // Puls (ikke simulert) som egen linje med egen akse ytterst til høyre
-    if (!ride?.hrSimulated && (views.some((v) => has(v.hr[0])) || ro.some((r) => r.samples.some((x) => x.hr !== null && x.hr > 0)))) out.push({ key: 'hr', label: 'Puls', axis: 'hr', unit: 'bpm', color: COLORS.hr, data: [...views.map((v) => v.hr[0] ?? none), ...ro.map((r) => rideOnlySeries(r, (x) => x.hr))] });
-    return out;
-  });
-  /** Fargen på et eget segment, ut fra navnet du har valgt (samme farger som analysen bruker). Ellers egen farge. */
-  function ownKind(label: string): DaySeg['kind'] {
-    const l = label.toLowerCase();
-    if (/500 m|kilometer|\bkilo\b|forfølgelse|pursuit|temporitt|time trial/.test(l)) return 'tt';
-    if (/flying 200|\bf200\b/.test(l)) return 'f200';
-    if (/sprint|standing start|flying start|start/.test(l)) return 'sprint';
-    if (/intervall|interval|terskel|vo2|tempo|kapasitet|over-under|tabata/.test(l)) return 'interval';
-    return 'own';
-  }
-  const daySegs = $derived.by((): DaySeg[] => {
-    const out: DaySeg[] = [];
-    for (const s of efforts) {
-      const kind = s.type === 'f200' ? 'f200' : s.type === 'sprint' ? 'sprint' : 'interval';
-      const go = s.type === 'f200' ? () => nav(`#/f200/${encodeURIComponent(s.id)}`)
-        : s.type === 'sprint' ? () => play(s)
-        : () => nav(`#/intervall/${encodeURIComponent(s.id)}`);
-      const lab = segmentLabel(s);
-      const row = kind === 'interval' ? intervals?.rows.find((x) => x.segment.id === s.id) : undefined;
-      out.push({ id: s.id, block: s.block, t0: s.t0, t1: s.t1, label: lab, kind, go, note: row ? inOut(row) : undefined, noteTop: row ? hrInOut(row) : undefined });
-    }
-    for (const x of tracklessEfforts) {
-      const row = x.e.kind === 'interval' ? tracklessRows.find((y) => y.segment.id === x.seg.id) : undefined;
-      if (row) out.push({ id: x.seg.id, block: x.seg.block, t0: x.seg.t0, t1: x.seg.t1, label: segmentLabel(x.seg), kind: 'interval', note: inOut(row), noteTop: hrInOut(row), go: () => nav(`#/intervall/${encodeURIComponent(x.seg.id)}`) });
-      else if (x.e.kind === 'sprint') out.push({ id: x.seg.id, block: x.seg.block, t0: x.seg.t0, t1: x.seg.t1, label: segmentLabel(x.seg), kind: 'sprint', note: x.e.best.s5 ? `5 s ${x.e.best.s5} W` : undefined, noteTop: [x.e.best.s10 ? `10 s ${x.e.best.s10}` : '', x.e.best.s20 ? `20 s ${x.e.best.s20} W` : ''].filter(Boolean).join(' · ') || undefined, go: () => {} });
-    }
-    for (const t of detection?.tts ?? []) out.push({ id: t.id, block: t.block, t0: t.ts, t1: t.tf, label: t.event, kind: 'tt', go: () => nav(`#/tempo/${encodeURIComponent(t.id)}`) });
-    for (const i of otherBlocks) {
-      const p = timing!.blocks[i].passings;
-      out.push({ id: `rolig${i}`, block: i, t0: p[0], t1: p[p.length - 1], label: 'Rolig', kind: 'other', go: () => playBlock(i) });
-    }
-    for (const m of ownMarks) out.push({ id: m.id, block: m.block, t0: m.a, t1: m.b, label: m.label || 'Drag', kind: ownKind(m.label), own: true, go: () => nav(`#/merket/${encodeURIComponent(m.id)}`) });
-    return out;
-  });
+  const dayLines = $derived.by((): DayLine[] => (timing ? dayLinesOf({ timing, views, rideOnly, track, balAll, rawRide, wbalViews, ride }) : []));
+  const daySegs = $derived.by((): DaySeg[] => (timing ? daySegsOf({ efforts, intervals, tracklessEfforts, tracklessRows, detection, otherBlocks, timing, ownMarks, inOut, hrInOut, nav, play, playBlock }) : []));
   const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo') && !detection?.tts.some((t) => t.block === i)) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
