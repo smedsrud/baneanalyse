@@ -21,8 +21,7 @@
   import { send, receive } from './lib/flip';
   import Drawer from './lib/components/Drawer.svelte';
   import { mean } from './lib/stats';
-  import { type TimingItem, type RideItem } from './lib/group';
-  import { getSession, deleteSession, listSessions, usage as storageUsage, exportAll, importAll, allSessions, localDate, setSummary, setIndoorSummary, setMeta, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
+  import { getSession, deleteSession, listSessions, usage as storageUsage, exportAll, importAll, allSessions, localDate, setSummary, setIndoorSummary, setMeta, listIndoor, deleteIndoor, fileHashes, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
   import { type TT, type TTSplit } from './lib/tt';
@@ -56,7 +55,8 @@
   import { notes } from './lib/notes.svelte';
   import { choices, type SegFix, type Mark } from './lib/choices.svelte';
   import { analyseSession, type SessionAnalysis } from './lib/session';
-  import type { WorkJob, WorkResult, ReadJob, ReadResult } from './lib/analyse.worker';
+  import type { WorkJob, WorkResult } from './lib/analyse.worker';
+  import { UploadQueue, analyseJob } from './lib/queue.svelte';
   import LapTable from './lib/components/LapTable.svelte';
   import TrackPlay from './lib/components/TrackPlay.svelte';
   import SegmentDialog, { type DaySel } from './lib/components/SegmentDialog.svelte';
@@ -76,7 +76,7 @@
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import { parseHash, screenKeyOf, parentOf, barTitleOf, type Route } from './lib/route';
-  import { ingest, saveNoTrack, rideInfo, mergeOrphans as mergeOrphansIn } from './lib/ingest';
+  import { saveNoTrack, mergeOrphans as mergeOrphansIn } from './lib/ingest';
   import { cdaCalcOf, intervalCdaOf, markStatsOf } from './lib/sessioncalc';
   import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
   import { batSectionsOf, latAtOf, laneOfF200, lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
@@ -886,148 +886,25 @@
     if (r?.start) void placeName(r.start.lat, r.start.lon).then((name) => { if (name) set({ kind: 'outdoor', label: name }); });
   }
 
-  /**
-   * Opplastingskøen: filene leses og grupperes per dag så snart de slippes, og hver dag analyseres for seg, én om
-   * gangen, mens du slipper flere. En dag med bare banedata eller bare sykkeldata venter 5 s på resten, med mindre resten allerede er lagret.
-   */
-  type QKind = 'Banedata' | 'Sykkeldata' | 'Innetrening';
-  interface QItem { key: string; date: string; files: { name: string; kind: QKind }[]; status: 'venter' | 'analyserer' | 'ferdig' | 'fantes' | 'feil'; waitUntil: number; sids: string[]; msg: string }
-  let queue = $state<QItem[]>([]);
-  /** Filene per kø-rad (utenfor tilstanden, så de ikke gjøres reaktive). */
-  const qData = new Map<string, { timings: TimingItem[]; rides: RideItem[] }>();
-  const WAIT = 5000;
-  async function enqueue(files: File[]) {
-    error = ''; notice = '';
-    // Lesingen skjer i workeren, så siden ikke hakker mens store FIT-filer dekodes
-    const read: { timings: TimingItem[]; rides: RideItem[]; notes: string[] } = { timings: [], rides: [], notes: [] };
-    await Promise.all(files.map(async (f) => {
-      const r = await readInWorker(f);
-      if (!r.ok) { read.notes.push(r.error); return; }
-      const lower = f.name.toLowerCase();
-      if (r.kind === 'timing') {
-        const data = lower.endsWith('.csv') ? await f.text() : await f.arrayBuffer();
-        read.timings.push({ file: f, stored: { name: f.name, kind: lower.endsWith('.csv') ? 'csv' : 'fit', data, size: f.size }, t: r.t, t0: r.t0, t1: r.t1 });
-      } else {
-        const item: RideItem = { file: f, stored: { name: f.name, kind: 'fit', data: await f.arrayBuffer(), size: f.size }, t0: r.t0, t1: r.t1 };
-        rideInfo.set(item, { indoor: r.indoor, summary: r.indoorSummary });
-        read.rides.push(item);
-      }
-    }));
-    for (const n of read.notes) queue.push({ key: `e${Date.now()}${Math.random()}`, date: '', files: [], status: 'feil', waitUntil: 0, sids: [], msg: n });
-    // Duplikater med en gang: filer som allerede ligger i en trening får sin egen rad med lenke, og går ikke i køen
-    const known = await fileHashes().catch(() => new Map<string, string>());
-    const mine = new Set<string>();
-    const dupRow = (date: string, name: string, kind: QKind, sid: string) => {
-      const it = queue.find((x) => mine.has(x.key) && x.date === date && x.sids.includes(sid));
-      if (it) { if (!it.files.some((f) => f.name === name)) it.files.push({ name, kind }); return; }
-      const key = `d${Date.now()}${Math.random()}`;
-      mine.add(key);
-      queue.push({ key, date, files: [{ name, kind }], status: 'fantes', waitUntil: 0, sids: [sid], msg: '' });
-    };
-    for (const t of [...read.timings]) {
-      const sid = known.get(await hashOf([t.stored.data]));
-      if (sid) { dupRow(localDate(t.t0), t.file.name, 'Banedata', sid); read.timings.splice(read.timings.indexOf(t), 1); }
-    }
-    for (const r of [...read.rides]) {
-      const sid = known.get(await hashOf([r.stored.data]));
-      if (sid) { dupRow(localDate(r.t0), r.file.name, rideInfo.get(r)?.indoor ? 'Innetrening' : 'Sykkeldata', sid); read.rides.splice(read.rides.indexOf(r), 1); }
-    }
-    const add = (date: string, f: { name: string; kind: QKind }, put: (d: { timings: TimingItem[]; rides: RideItem[] }) => void) => {
-      let it = queue.find((x) => x.date === date && x.status === 'venter');
-      if (!it) { queue.push({ key: `${date}-${Date.now()}-${Math.random()}`, date, files: [], status: 'venter', waitUntil: 0, sids: [], msg: '' }); it = queue[queue.length - 1]; qData.set(it.key, { timings: [], rides: [] }); }
-      if (!it.files.some((x) => x.name === f.name)) { it.files.push(f); put(qData.get(it.key)!); }
-      const d = qData.get(it.key)!;
-      // Komplett når dagen har både bane og sykkel, bare innetrening, eller når makkeren allerede ligger lagret
-      // (banetrening uten sykkeldata, eller sykkeldata uten bane, samme dag): da trengs ingen venting
-      const storedTrackNoRide = sessions.some((x) => x.date === date && x.timing.name !== NO_TRACK && !x.ride);
-      const storedLooseRide = sessions.some((x) => x.date === date && x.timing.name === NO_TRACK && whereMap[x.id]?.kind !== 'indoor');
-      const complete = d.timings.length > 0 ? d.rides.length > 0 || storedLooseRide : d.rides.every((r) => rideInfo.get(r)?.indoor) || storedTrackNoRide;
-      it.waitUntil = complete ? 0 : Date.now() + WAIT;
-    };
-    for (const t of read.timings) add(localDate(t.t0), { name: t.file.name, kind: 'Banedata' }, (d) => d.timings.push(t));
-    for (const r of read.rides) {
-      const ind = rideInfo.get(r)?.indoor ?? false;
-      add(localDate(r.t0), { name: r.file.name, kind: ind ? 'Innetrening' : 'Sykkeldata' }, (d) => d.rides.push(r));
-    }
-    void pump();
-  }
-  /** Analysen i egen tråd (Web Worker), så siden ikke hakker mens køen går. Startes ved første bruk. */
-  let worker: Worker | null = null;
-  let workSeq = 0;
-  const workWait = new Map<number, (r: WorkResult | ReadResult) => void>();
-  function getWorker(): Worker {
-    if (!worker) {
-      worker = new Worker(new URL('./lib/analyse.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<WorkResult | ReadResult>) => { workWait.get(e.data.id)?.(e.data); workWait.delete(e.data.id); };
-    }
-    return worker;
-  }
-  /** Les en fil i workeren (dekoding av FIT er tungt): banedata eller sykkeldata, tidsrom og om det er innetrening. */
-  async function readInWorker(f: File): Promise<ReadResult> {
-    const w = getWorker(), id = ++workSeq;
-    const data = f.name.toLowerCase().endsWith('.csv') ? await f.text() : await f.arrayBuffer();
-    return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage({ type: 'read', id, name: f.name, data } satisfies ReadJob); });
-  }
   function analyseInWorker(rec: StoredSession): Promise<WorkResult> {
-    const w = getWorker();
-    const id = ++workSeq;
     // Valg du har gjort på treningen tidligere (tempoløp, rettede drag), på treningens id
-    const job: WorkJob = {
-      type: 'analyse', id, sid: rec.id,
+    const job: Omit<WorkJob, 'id'> = {
+      type: 'analyse', sid: rec.id,
       timing: { name: rec.timing.name, data: rec.timing.data },
       ride: rec.ride ? { name: rec.ride.name, data: rec.ride.data as ArrayBuffer } : null,
       settings: { riderKg: weightAt(weightLog, rec.startMs, riderKgSet), bikeKg, wSizeSet, ftpSet, cadOptSet, maxHrSet, chainring, circMm, gearSet, roundSeries },
       profile: (() => { const md = modelStore.at(rec.startMs); return { cpFit: md.cp != null ? { cp: md.cp, wPrime: md.wp ?? cpFit?.wPrime ?? 20000 } : cpFit ? { cp: cpFit.cp, wPrime: cpFit.wPrime } : null, trackFtp, profDragCrr: md.crr ?? profDrag?.test.crr ?? null, profBestCda: md.cda ?? cdaUse, profMaxHr: md.maxHr ?? profMaxHr?.v ?? null }; })(),
       ttMarks: $state.snapshot(choices.tt(rec.id)), segFix: $state.snapshot(choices.segFix(rec.id)), notInSeries: $state.snapshot(choices.notInSeries(rec.id)),
     };
-    return new Promise((res) => { workWait.set(id, res as (r: WorkResult | ReadResult) => void); w.postMessage(job); });
+    return analyseJob(job);
   }
   const mergeOrphans = () => mergeOrphansIn(whereMap, refreshSessions);
-  let pumping = false;
-  async function pump() {
-    if (pumping) return;
-    pumping = true;
-    try {
-      for (;;) {
-        const now = Date.now();
-        const it = queue.find((x) => x.status === 'venter' && x.waitUntil <= now);
-        if (!it) {
-          const w = queue.filter((x) => x.status === 'venter');
-          if (!w.length) break;
-          await new Promise((r) => setTimeout(r, Math.max(100, Math.min(...w.map((x) => x.waitUntil)) - now + 50)));
-          continue;
-        }
-        it.status = 'analyserer';
-        try {
-          const d = qData.get(it.key) ?? { timings: [], rides: [] };
-          const res = await ingest(d.timings, d.rides, () => void loadProfile());
-          await refreshSessions();
-          for (const rec of [...res.recs].sort((a, b) => a.startMs - b.startMs)) {
-            const r = await analyseInWorker(rec);
-            if (!r.ok) throw new Error(r.error);
-            await setSummary(rec.id, r.summary as SessionSummary);
-            resolveWhere(rec.id, rec.timing.name, r.ride ? ({ indoor: r.ride.indoor, maker: r.ride.maker, start: r.ride.start } as Ride) : null);
-            it.sids.push(rec.id);
-            void refreshSessions();
-          }
-          if (res.recs.length) void loadProfile();
-          // Hører noe sammen med det som allerede er lagret (lastet opp hver for seg)? Koble og analyser på nytt
-          const merged = await mergeOrphans();
-          for (const rec of merged) {
-            const r = await analyseInWorker(rec);
-            if (r.ok) { await setSummary(rec.id, r.summary as SessionSummary); resolveWhere(rec.id, rec.timing.name, null); }
-            it.sids.push(rec.id);
-          }
-          // Duplikat: lenke til treningen fila allerede ligger i (finnes den fortsatt)
-          if (!res.recs.length && !merged.length) for (const id of res.dupSids) if (sessions.some((x) => x.id === id)) it.sids.push(id);
-          it.status = res.recs.length || merged.length ? 'ferdig' : res.dup ? 'fantes' : 'feil';
-          it.msg = [merged.length ? `Koblet sammen med ${merged.length === 1 ? 'sykkeldata' : 'sykkeldata og banedata'} lastet opp tidligere.` : '', ...res.notes.filter((n) => !(merged.length && /ingen sykkelcomputer-fil/.test(n)))].filter(Boolean).join(' ');
-          qData.delete(it.key);
-        } catch (e) { it.status = 'feil'; it.msg = String(e instanceof Error ? e.message : e); }
-        await refreshSessions();
-      }
-    } finally { pumping = false; }
-  }
+  /** Opplastingskøen (radene vises på opplastingssiden). */
+  const uploads = new UploadQueue({
+    sessions: () => sessions, whereMap: () => whereMap, analyse: analyseInWorker, refreshSessions, loadProfile, resolveWhere, mergeOrphans,
+    onstart: () => { error = ''; notice = ''; },
+  });
+  const enqueue = (files: File[]) => uploads.enqueue(files);
   function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void } = {}) {
     return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }), opts);
   }
@@ -1754,7 +1631,7 @@
 {#if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
   <main class="screen"></main>
 {:else if screen.name === 'home'}
-  <Home onanalyze={enqueue} {queue} kindCheck={(sid) => { const m = sessions.find((x) => x.id === sid)?.meta; if (m?.kind !== 'test' || !m.tests?.length) return null; const c = testCheck(sid, m.tests[0]); return { ok: c.ok, text: c.ok ? `Godkjent som ${testDef(m.tests[0]).noun}. ${c.why}` : `Ikke godkjent som ${testDef(m.tests[0]).noun}: ${c.why}` }; }} kindOf={(sid) => kindText(sessions.find((x) => x.id === sid)?.meta) || 'Trening'} onkind={(sid) => (kindPick = { sid })} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+  <Home onanalyze={enqueue} queue={uploads.items} kindCheck={(sid) => { const m = sessions.find((x) => x.id === sid)?.meta; if (m?.kind !== 'test' || !m.tests?.length) return null; const c = testCheck(sid, m.tests[0]); return { ok: c.ok, text: c.ok ? `Godkjent som ${testDef(m.tests[0]).noun}. ${c.why}` : `Ikke godkjent som ${testDef(m.tests[0]).noun}: ${c.why}` }; }} kindOf={(sid) => kindText(sessions.find((x) => x.id === sid)?.meta) || 'Trening'} onkind={(sid) => (kindPick = { sid })} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
 {:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'model' || screen.name === 'insight' || screen.name === 'favs' || screen.name === 'cal')}
   <header class="bar">
     {#if screen.name !== 'insight'}<button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>{/if}
