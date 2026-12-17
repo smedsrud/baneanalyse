@@ -1,12 +1,12 @@
 import type { Block, Ride, Series } from './types';
 
 export const COLORS = {
-  speed: 'var(--series-1)',
-  speedRaw: 'var(--series-2)',
+  speed: 'var(--c-speed)',
+  speedRaw: 'var(--c-nm)',
   speedLap: 'var(--text-secondary)',
-  cadence: 'var(--series-3)',
-  hr: 'var(--series-8)',
-  power: 'var(--series-7)',
+  cadence: 'var(--c-cad)',
+  hr: 'var(--c-hr)',
+  power: 'var(--c-power)',
 };
 
 const KMH = 3.6;

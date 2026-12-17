@@ -15,7 +15,7 @@
   let cw = $state(680);
   const W = $derived(Math.max(300, Math.round(cw)));
   const H = 260, padL = 44, y0 = 22, y1 = 226;
-  const NM = 'var(--series-2)';
+  const NM = 'var(--c-nm)';
   const hasNm = $derived(SHOW_DURS.some((d) => nm[d]));
   const padR = $derived(hasNm ? 44 : 16);
   const iw = $derived(W - padL - padR);

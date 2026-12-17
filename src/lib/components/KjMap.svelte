@@ -145,10 +145,10 @@
   svg { display: block; max-width: 100%; touch-action: pan-y; }
   .cap { font-size: 12px; font-weight: 600; fill: var(--text-primary, currentColor); }
   .dim { font-weight: 400; fill: var(--text-secondary); }
-  .wfill { fill: var(--series-7); opacity: 0.22; }
+  .wfill { fill: var(--c-power); opacity: 0.22; }
   .idealw { fill: none; stroke: var(--text-secondary); stroke-width: 1.2; stroke-dasharray: 1.5 3; opacity: 0.9; }
   .ideal { fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-dasharray: 5 3; }
-  .you { fill: none; stroke: var(--series-7); stroke-width: 1.8; }
+  .you { fill: none; stroke: var(--c-power); stroke-width: 1.8; }
   .start { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; }
   .jump { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
   .mark { font-size: 11px; fill: var(--text-secondary); }
@@ -166,9 +166,9 @@
   .cursor { stroke: var(--text-primary, currentColor); stroke-width: 1; opacity: 0.5; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin: 2px 0 0 4px; flex-wrap: wrap; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--series-7); }
+  .sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--c-power); }
   .sw.ideal { border-top: 2px dashed var(--text-secondary); }
-  .sw.wfc { height: 8px; border: 0; background: var(--series-7); opacity: 0.3; border-radius: 2px; }
+  .sw.wfc { height: 8px; border: 0; background: var(--c-power); opacity: 0.3; border-radius: 2px; }
   .sw.idw { border-top: 1.5px dotted var(--text-secondary); }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 2.6em; line-height: 1.4; }
   .read b { color: var(--text-primary, currentColor); }

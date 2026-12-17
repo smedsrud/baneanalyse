@@ -9,7 +9,8 @@
  * fanen lukkes. Hvert opptak er én post (id = starttid), flere per dag går fint. Siste opptak lastes inn igjen når
  * appen åpnes, og tidligere opptak kan åpnes fra lista (hrm.list).
  */
-import { saveRr, listRr, deleteRr, type RrRecording } from './store';
+import { saveRr, listRr, deleteRr, allSessions, localDate, type RrRecording, type StoredSession } from './store';
+import { parseRideFit } from './parse/fit';
 
 /** Minimale typer for Web Bluetooth (ikke med i TypeScript sin DOM-lib). */
 interface BtChar extends EventTarget { value?: DataView; startNotifications(): Promise<BtChar>; readValue(): Promise<DataView> }
@@ -40,6 +41,8 @@ export const hrm = $state({
   beats: [] as Beat[],
   /** Lagrede opptak, nyeste først. */
   list: [] as RrMeta[],
+  /** Opptak koblet til en lagret trening (samme dag, overlapper på klokkeslett), med LT1/LT2 derfra. */
+  links: [] as RrLink[],
 });
 
 let server: BtServer | null = null;
@@ -261,8 +264,61 @@ export async function deleteShownRr() {
 }
 
 /** Opptaket som vises, som CSV: klokkeslett (ISO og ms), RR (ms), feilslag (0/1). */
+const CSV_HEAD = 'tid,ms,rr_ms,feilslag';
 export function rrCsv(): string {
-  return 'tid,ms,rr_ms,feilslag\n' + hrm.beats.map((b) => `${new Date(b.ms).toISOString()},${b.ms},${b.rr},${b.bad ? 1 : 0}`).join('\n') + '\n';
+  return CSV_HEAD + '\n' + hrm.beats.map((b) => `${new Date(b.ms).toISOString()},${b.ms},${b.rr},${b.bad ? 1 : 0}`).join('\n') + '\n';
+}
+export const isRrCsv = (text: string) => text.trimStart().startsWith(CSV_HEAD);
+
+/**
+ * Lagre et opptak lastet ned fra appen (rrCsv), f.eks. tatt opp på en annen maskin. Starttiden er første slag minus
+ * RR-en dens. Gir id-en (også når opptaket allerede finnes, samme første slag) og om det fantes.
+ */
+export async function importRrCsv(text: string, name: string): Promise<{ id: string; startMs: number; dup: boolean }> {
+  const beats: Beat[] = [];
+  for (const line of text.trim().split(/\r?\n/).slice(1)) {
+    const [, ms, rr, bad] = line.split(',');
+    if (Number.isFinite(+ms) && +rr > 0) beats.push({ ms: +ms, rr: +rr, bad: bad?.trim() === '1' });
+  }
+  if (!beats.length) throw new Error(`${name}: ingen slag i fila.`);
+  const all = await listRr();
+  const had = all.find((r) => r.beats[0]?.ms === beats[0].ms);
+  if (had) return { id: had.id, startMs: had.startMs, dup: true };
+  const rec: RrRecording = { id: String(beats[0].ms - beats[0].rr), startMs: beats[0].ms - beats[0].rr, name: 'Fra fil', beats };
+  await saveRr(rec);
+  hrm.list = [metaOf(rec), ...hrm.list].sort((a, b) => b.startMs - a.startMs);
+  await linkRr();
+  return { id: rec.id, startMs: rec.startMs, dup: false };
+}
+
+/** Treningen samme dag som dekker mest av tidsrommet på klokkeslett (Zwift-fila på rulla, Karoo på banen), med watten. */
+export interface RideMatch { sid: string; name: string; zwift: boolean; samples: PowerSample[] }
+export function rideFor(t0: number, t1: number, all: StoredSession[]): RideMatch | null {
+  let best: RideMatch | null = null, bo = 0;
+  for (const x of all) {
+    if (!x.ride || !(x.ride.data instanceof ArrayBuffer) || (x.date !== localDate(t0) && x.date !== localDate(t1))) continue;
+    try {
+      const r = parseRideFit(x.ride.data, x.ride.name);
+      const samples = r.samples.filter((p) => p.power !== null).map((p) => ({ ms: p.ms, w: p.power! }));
+      if (!samples.length) continue;
+      const ov = Math.min(t1, samples.at(-1)!.ms) - Math.max(t0, samples[0].ms);
+      if (ov > bo) { bo = ov; best = { sid: x.id, name: x.ride.name, zwift: r.maker === 'zwift', samples }; }
+    } catch { /* fila kan ikke leses */ }
+  }
+  return best;
+}
+
+/** Koble hvert lagret opptak til treningen det overlapper, med LT1/LT2 (puls og watt). Kjøres når treningene endres. */
+export interface RrLink { id: string; startMs: number; sid: string; lt1: Lt | null; lt2: Lt | null }
+export async function linkRr() {
+  const [recs, all] = await Promise.all([listRr(), allSessions()]);
+  const out: RrLink[] = [];
+  for (const r of recs) {
+    const t1 = r.beats.at(-1)?.ms ?? r.startMs;
+    const m = rideFor(r.startMs, t1, all);
+    if (m) out.push({ id: r.id, startMs: r.startMs, sid: m.sid, ...thresholds(dfaSeries(r.beats, r.startMs, m.samples)) });
+  }
+  hrm.links = out;
 }
 
 /**

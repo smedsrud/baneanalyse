@@ -22,13 +22,14 @@
   import { send, receive } from './lib/flip';
   import Drawer from './lib/components/Drawer.svelte';
   import { mean } from './lib/stats';
-  import { getSession, deleteSession, listSessions, usage as storageUsage, exportAll, importAll, allSessions, localDate, setSummary, setIndoorSummary, setMeta, listIndoor, deleteIndoor, fileHashes, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
+  import { getSession, deleteSession, listSessions, usage as storageUsage, exportAll, importAll, allSessions, localDate, setSummary, setIndoorSummary, setMeta, listIndoor, deleteIndoor, fileHashes, listRr, type SessionInfo, type StoredSession, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
   import { type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
   import { CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
-  import { stances, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
+  import { linkRr, openRr, hrm, dfaSeries, thresholds, type RrLink } from './lib/hrm.svelte';
+  import { stances, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, stepTest, STEP_RULE, latestDragTest, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import Chart from './lib/components/Chart.svelte';
@@ -840,7 +841,8 @@
   let testPick = $state<TestId | null>(null);
   /** Type i feeden: «Ritt», «Test: Sprint», eller «Test: Sprint, ikke godkjent» når sjekken ikke består. */
   function feedKind(sid: string) {
-    const m = sessions.find((x) => x.id === sid)?.meta, t = kindText(m);
+    const x = sessions.find((y) => y.id === sid), m = x?.meta, t = kindText(m);
+    if (!m?.kind && x?.summary?.steps) return testDef('step').name;
     return m?.kind === 'test' && m.tests?.length && !testCheck(sid, m.tests[0]).ok ? `${t}, ikke godkjent` : t;
   }
   async function setKind(sid: string, v: string) {
@@ -855,8 +857,10 @@
       await refreshSessions(); await loadProfile();
     } catch { /* lagring utilgjengelig */ }
   }
+  /** Åpne et RR-opptak i profilen. */
+  function openRrPage(id: string) { void openRr(id); void loadProfile(); nav('#/profil'); }
   async function refreshSessions() {
-    try { sessions = await listSessions(); choices.migrate(sessions); usageInfo = await storageUsage(); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
+    try { sessions = await listSessions(); choices.migrate(sessions); usageInfo = await storageUsage(); void linkRr().catch(() => { /* ingen opptak */ }); } catch (e) { sessions = []; notice = `Lagringen virker ikke her: ${e instanceof Error ? e.message : e}`; }
     sessionsReady = true;
   }
   /** Åpnes appen på en adresse inne i en trening (#/funnet, #/f200/… osv.), lastes treningen inn igjen i stedet for å vise skjemaet. */
@@ -927,12 +931,15 @@
       const [tr, ind] = await Promise.all([allSessions(), listIndoor()]);
       // Kraftkurven fikk nye varigheter (6.12): regn den om fra sykkelfila der den mangler (én gang per trening)
       // og en kraftkurve (Nm)
-      const recurve = (r: { data: string | ArrayBuffer; name: string }) => { const ride = parseRideFit(r.data as ArrayBuffer, r.name); return { curve: powerCurve(ride), nm: torqueCurve(ride) }; };
+      // og trappa (17.12, progressiv belastningstest)
+      const recurve = (r: { data: string | ArrayBuffer; name: string }) => { const ride = parseRideFit(r.data as ArrayBuffer, r.name); return { curve: powerCurve(ride), nm: torqueCurve(ride), steps: stepTest(ride), stepRule: STEP_RULE }; };
       // Eldre sammendrag kan mangle kurven helt: da regnes den også ut (før stoppet en slik trening hele profilen)
       // Sammendrag fra eldre versjoner kan mangle felt; tomme verdier i stedet, så én gammel trening ikke stopper profilen
       const full = (x: SessionSummary): SessionSummary => ({ ...x, curve: x.curve ?? {}, stances: x.stances ?? [], f200: x.f200 ?? [], sprints: x.sprints ?? [] });
-      const stale = (x: SessionSummary) => !x.curve || x.curve[20] === undefined || x.nm === undefined;
-      for (const x of tr) if (x.summary && x.ride?.data instanceof ArrayBuffer && stale(x.summary)) { try { x.summary = { ...x.summary, ...recurve(x.ride) }; await setSummary(x.id, x.summary); } catch { /* beholder den gamle */ } }
+      const stale = (x: SessionSummary) => !x.curve || x.curve[20] === undefined || x.nm === undefined || (x.stepRule ?? 0) < STEP_RULE;
+      let patched = false;
+      for (const x of tr) if (x.summary && x.ride?.data instanceof ArrayBuffer && stale(x.summary)) { try { x.summary = { ...x.summary, ...recurve(x.ride) }; await setSummary(x.id, x.summary); patched = true; } catch { /* beholder den gamle */ } }
+      if (patched) void refreshSessions();
       for (const x of ind) if (x.ride.data instanceof ArrayBuffer && stale(x.summary)) { try { x.summary = { ...x.summary, ...recurve(x.ride) }; await setIndoorSummary(x.id, x.summary); } catch { /* beholder den gamle */ } }
       profMissing = tr.filter((x) => !x.summary && x.ride).length;
       profReady = true;
@@ -1437,8 +1444,61 @@
     const f = rows[0], l = rows[rows.length - 1];
     return { rows, dropW: f?.avgW && l?.avgW ? ((l.avgW - f.avgW) / f.avgW) * 100 : null, dropKmh: f?.kmh && l?.kmh ? ((l.kmh - f.kmh) / f.kmh) * 100 : 0, checks: [] };
   }
-  const dayLines = $derived.by((): DayLine[] => (timing ? dayLinesOf({ timing, views, rideOnly, track, balAll, rawRide, wbalViews, ride }) : []));
-  const daySegs = $derived.by((): DaySeg[] => (timing ? daySegsOf({ efforts, intervals, tracklessEfforts, tracklessRows, detection, otherBlocks, timing, ownMarks, inOut, hrInOut, nav, play, playBlock }) : []));
+  /** Trappa i sykkelfila (progressiv belastningstest). */
+  const stepsNow = $derived(rawRide ? stepTest(rawRide) : null);
+  /** RR-opptaket som overlapper sykkelfila: α1 hvert 5. s med watten derfra, og LT1/LT2. */
+  let rrDay = $state.raw<(RrLink & { pts: ReturnType<typeof dfaSeries> }) | null>(null);
+  $effect(() => {
+    const r = rawRide, sid = curSid;
+    const t0 = r?.samples[0]?.ms, t1 = r?.samples.at(-1)?.ms;
+    const m = t0 !== undefined && t1 !== undefined ? hrm.list.find((x) => x.startMs < t1 && x.endMs > t0) : undefined;
+    if (!r || !m) { rrDay = null; return; }
+    let gone = false;
+    void listRr().then((all) => {
+      const rec = all.find((x) => x.id === m.id);
+      if (gone || !rec) return;
+      const pts = dfaSeries(rec.beats, rec.startMs, r.samples.filter((p) => p.power !== null).map((p) => ({ ms: p.ms, w: p.power! })));
+      rrDay = { id: rec.id, startMs: rec.startMs, sid: sid ?? '', pts, ...thresholds(pts) };
+    }).catch(() => { /* ingen opptak */ });
+    return () => { gone = true; };
+  });
+  /** Tid i ridefilas klokke → bolk og sekund i grafen (bare periodene uten bane, der innetreningene ligger). */
+  const roAt = (ms: number) => { const j = rideOnly.findIndex((x) => ms >= x.startMs && ms <= x.endMs); return j < 0 || !timing ? null : { block: timing.blocks.length + j, t: (ms - rideOnly[j].startMs) / 1000 }; };
+  const dayLines = $derived.by((): DayLine[] => {
+    if (!timing) return [];
+    const out = dayLinesOf({ timing, views, rideOnly, track, balAll, rawRide, wbalViews, ride });
+    if (rrDay) out.push({ key: 'a1', label: 'DFA-α1', axis: 'kj', unit: 'α1', color: 'var(--c-a1)', every: 5, data: [...timing.blocks.map(() => ({ t: [] as number[], v: [] as (number | null)[] })),
+      ...rideOnly.map((x) => { const p = rrDay!.pts.filter((q) => q.ms >= x.startMs && q.ms <= x.endMs); return { t: p.map((q) => (q.ms - x.startMs) / 1000), v: p.map((q) => q.v) }; })] });
+    return out;
+  });
+  /** LT1 og LT2 som markeringer i grafen (der snittpulsen først nådde terskelen). */
+  const dayMarks = $derived.by((): DayMark[] => {
+    const out: DayMark[] = [];
+    for (const [n, lt] of [['LT1', rrDay?.lt1], ['LT2', rrDay?.lt2]] as const) {
+      const at = lt?.ms != null ? roAt(lt.ms) : null;
+      if (lt && at) out.push({ block: at.block, t0: at.t, t1: at.t, label: `${n} ${lt.w != null ? `${Math.round(lt.w)} W · ` : ''}${Math.round(lt.hr)} bpm`, color: 'var(--text-primary)', strength: 0.12 });
+    }
+    return out;
+  });
+  const daySegs = $derived.by((): DaySeg[] => {
+    if (!timing) return [];
+    const out = daySegsOf({ efforts, intervals, tracklessEfforts, tracklessRows, detection, otherBlocks, timing, ownMarks, inOut, hrInOut, nav, play, playBlock });
+    if (!stepsNow) return out;
+    // Trappa: hvert trinn som eget drag, i stedet for dragene analysen fant oppå den
+    const a = roAt(stepsNow.ms), b = roAt(stepsNow.steps.at(-1)!.end);
+    if (!a || !b) return out;
+    // Fargen etter Seilers tre soner: watt mot LT1/LT2 (puls i trinnet når terskelen bare finnes i puls); uten LT nøytral
+    const l1 = rrDay?.lt1, l2 = rrDay?.lt2;
+    const zone = (x: { ms: number; end: number; w: number }): DaySeg['kind'] => {
+      if (!l1) return 'part';
+      let v: number | null = x.w;
+      if (l1.w == null) { const hr = rawRide!.samples.filter((p) => p.ms >= x.ms && p.ms < x.end && p.hr).map((p) => p.hr!); v = hr.length ? hr.reduce((a, b) => a + b, 0) / hr.length : null; }
+      const t1 = l1.w ?? l1.hr, t2 = l2 ? (l1.w != null ? l2.w : l2.hr) : null;
+      return v === null ? 'part' : v < t1 ? 'z1' : t2 != null && v >= t2 ? 'z3' : 'z2';
+    };
+    const steps = stepsNow.steps.flatMap((x, k) => { const p = roAt(x.ms), q = roAt(x.end); return p && q ? [{ id: `trinn${k}`, block: p.block, t0: p.t, t1: q.t, label: `Trinn ${k + 1}`, kind: zone(x), note: `${x.w} W`, go: () => {} }] : []; });
+    return [...out.filter((x) => x.own || x.block !== a.block || x.t1 <= a.t || x.t0 >= b.t), ...steps];
+  });
   const otherBlocks = $derived(timing ? timing.blocks.map((_, i) => i).filter((i) => !blockTypes(i).some((t) => t === 'f200' || t === 'interval' || t === 'tempo') && !detection?.tts.some((t) => t.block === i)) : []);
   const curF200 = $derived(screen.name === 'f200' ? f200s.find((x) => x.segment.id === screen.id) ?? null : null);
   const curTT = $derived(screen.name === 'tt' ? detection?.tts.find((x) => x.id === screen.id) ?? null : null);
@@ -1529,7 +1589,7 @@
 {#snippet insightBody()}
   <InsightPage {testsDue} bind:groupBy {feedRows} {favs} {favSeries} {favAny} {feed} {feedShown} {onlyTrack} {setOnlyTrack} {curSid} {dayName} {whereMap} {inSession} {nav}
     {dragNow} {stancesNow} cdaOk={ttMarks.cda === 'yes'} {sensorGaps} {clock} noLapPress={!!rawRide && !rawRide.lapPresses.length && !!timing?.blocks.length} {align} {sign}
-    cdaOkOf={(sid) => !!sessions.find((x) => x.id === sid)?.summary?.cdaOk} {analyzingN} {analyzeMissing} {feedKind} ontests={() => { void loadProfile(); nav('#/profil'); }}
+    cdaOkOf={(sid) => !!sessions.find((x) => x.id === sid)?.summary?.cdaOk} {analyzingN} {analyzeMissing} {feedKind} ontests={() => { void loadProfile(); nav('#/profil'); }} onrr={openRrPage} stepsOf={(sid) => sessions.find((x) => x.id === sid)?.summary?.steps ?? null}
     {fcard} {whereTag} {dragNote} {stanceNote} />
 {/snippet}
 
@@ -1565,7 +1625,7 @@
   <li class="fcard">
     <div class="fco fser">
       <button class="fserh" onclick={() => inSession(r.sid, () => nav(r.href))}>
-        <span class="fct"><b>{r.label}</b><span class="fcres">{r.now}</span></span>
+        <span class="fct"><b class="tk {r.kind}">{r.label}</b><span class="fcres">{r.now}</span></span>
         <small>{sub ? `${sub} · ` : ''}{r.group.texts.join(' ')}</small>
       </button>
       {#if r.group.tally.length}
@@ -1581,7 +1641,7 @@
   <li class="fcard">
     <div class="fco fser">
       <button class="fserh" onclick={() => inSession(r.sid, () => nav(r.href))}>
-        <span class="fct"><b>{r.label}</b>{#if r.href.startsWith('#/serie/') && favSeries.some((f) => f.sid === r.sid && `#/serie/${encodeURIComponent(f.seriesId)}` === r.href)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}<span class="fcres">{r.now}</span></span>
+        <span class="fct"><b class="tk {r.kind}">{r.label}</b>{#if r.href.startsWith('#/serie/') && favSeries.some((f) => f.sid === r.sid && `#/serie/${encodeURIComponent(f.seriesId)}` === r.href)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}<span class="fcres">{r.now}</span></span>
         <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
       </button>
       <ol class="freps">
@@ -1596,7 +1656,7 @@
   {:else}
   <li class="fcard">
     <button class="fco" onclick={() => inSession(r.sid, () => nav(r.href))}>
-      <span class="fct"><b>{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if favStore.has(r.sid, r.id)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if notes.get(r.sid, r.id)}<svg class="fnote" viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="Notat"><title>{notes.get(r.sid, r.id)}</title><path d="M6 3.5h9l3.5 3.5v13.5H6z M15 3.5V7h3.5 M8.5 11h7 M8.5 14.5h7 M8.5 18h4" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
+      <span class="fct"><b class="tk {r.kind}">{r.label.startsWith(r.type) ? r.label : `${r.type} · ${r.label}`}</b>{#if favStore.has(r.sid, r.id)}<svg class="fstar" viewBox="0 0 24 24" width="15" height="15" aria-label="Favoritt"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>{/if}{#if notes.get(r.sid, r.id)}<svg class="fnote" viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="Notat"><title>{notes.get(r.sid, r.id)}</title><path d="M6 3.5h9l3.5 3.5v13.5H6z M15 3.5V7h3.5 M8.5 11h7 M8.5 14.5h7 M8.5 18h4" /></svg>{/if}{#if r.best}<i class="sbest">Best</i>{/if}<span class="fcres">{r.now}{#if r.potential}<i>&nbsp;→ {r.potential}</i>{/if}</span></span>
       <small>{sub ? `${sub} · ` : ''}{r.finding}</small>
       {#if r.cause}
         {@const alts = (r.causeAlt ?? []).filter((c) => c !== r.cause && (c === 'krefter') !== (r.cause === 'krefter'))}
@@ -1642,7 +1702,7 @@
 {#if screen.name === 'home' && !timing && route.name !== 'home' && (!sessionsReady || restoring)}
   <main class="screen"></main>
 {:else if screen.name === 'home'}
-  <Home onanalyze={enqueue} queue={uploads.items} kindCheck={(sid) => { const m = sessions.find((x) => x.id === sid)?.meta; if (m?.kind !== 'test' || !m.tests?.length) return null; const c = testCheck(sid, m.tests[0]); return { ok: c.ok, text: c.ok ? `Godkjent som ${testDef(m.tests[0]).noun}. ${c.why}` : `Ikke godkjent som ${testDef(m.tests[0]).noun}: ${c.why}` }; }} kindOf={(sid) => kindText(sessions.find((x) => x.id === sid)?.meta) || 'Trening'} onkind={(sid) => (kindPick = { sid })} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
+  <Home onanalyze={enqueue} queue={uploads.items} kindCheck={(sid) => { const m = sessions.find((x) => x.id === sid)?.meta; if (m?.kind !== 'test' || !m.tests?.length) return null; const c = testCheck(sid, m.tests[0]); return { ok: c.ok, text: c.ok ? `Godkjent som ${testDef(m.tests[0]).noun}. ${c.why}` : `Ikke godkjent som ${testDef(m.tests[0]).noun}: ${c.why}` }; }} kindOf={(sid) => feedKind(sid) || 'Trening'} onkind={(sid) => (kindPick = { sid })} onqueueopen={(sid) => inSession(sid, () => nav('#/funnet'))} ontest={() => { curSid = null; loadTestData(); }} {error} {notice} {sessions} usage={usageInfo} onopen={(id) => openSession(id)} ondelete={removeSession} onbackup={backup} onrestore={restore} oncontinue={timing || sessions.length ? () => nav('#/') : null} onsettings={() => nav('#/innstillinger')} onprofile={() => { void loadProfile(); nav('#/profil'); }} />
 {:else if !timing && (screen.name === 'settings' || screen.name === 'profile' || screen.name === 'model' || screen.name === 'insight' || screen.name === 'favs' || screen.name === 'cal')}
   <header class="bar">
     {#if screen.name !== 'insight'}<button class="icon back" onclick={() => nav('#/')} aria-label="Tilbake">‹</button>{/if}
@@ -1750,7 +1810,8 @@
           ontogglefav={() => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' })} hasBlocks={timing.blocks.length > 0} onplayall={() => playBlock(0)}
           blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={[...dayGroups, ...f200Group]}
           posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }} hidden={dayHidden} onlyDrag={dayOnly} {saveHidden}
-          ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} ttsRejected={detection?.ttsRejected ?? []} onunreject={unrejectTT} {star} />
+          ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} ttsRejected={detection?.ttsRejected ?? []} onunreject={unrejectTT} {star}
+          steps={stepsNow} rr={rrDay} marks={dayMarks} onrr={openRrPage} />
 
       {:else if screen.name === 'cda'}
         <CdaPage {gaps} {riderKg} {bikeKg} {lapsCda} {stancesNow} bind:cdaPick bind:cdaSel {cdaCalc} intervalRows={intervals?.rows ?? []} {intervalCda} {crrSrc} {aeroTip} {crrDay}
@@ -1900,6 +1961,10 @@
   .fco:hover { border-color: var(--grid-strong); }
   .fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .fct b { font-size: 15px; }
+  /* Tittelen i fargen til dragtypen (som i stripen i dagsgrafen), blandet med tekstfargen så den kan leses i lys og mørk modus */
+  .tk.f200, .tk.f200sum { color: color-mix(in srgb, var(--brand-red) 75%, var(--text-primary)); }
+  .tk.interval { color: color-mix(in srgb, var(--brand-cyan) 65%, var(--text-primary)); }
+  .tk.tt { color: color-mix(in srgb, var(--series-3) 75%, var(--text-primary)); }
   .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .fcres i { font-style: normal; color: var(--brand-red); }
   .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }

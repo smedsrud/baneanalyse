@@ -9,10 +9,9 @@
   import type { TestDef, TestId } from '../tests';
   import { RHO, ETA, MODEL_VERSION } from '../constants';
   import { localDate, allSessions } from '../store';
-  import { parseRideFit } from '../parse/fit';
   import { untrack } from 'svelte';
   import { deliver } from '../exporter';
-  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1, dfaSeries, thresholds, openRr, deleteShownRr, rrCsv, type PowerSample } from '../hrm.svelte';
+  import { hrm, btSupported, connectHrm, disconnectHrm, clearHrm, rmssd, dfaA1, dfaSeries, thresholds, openRr, deleteShownRr, rrCsv, rideFor, type RideMatch } from '../hrm.svelte';
   import PowerCurve from './PowerCurve.svelte';
   import ScoreSpider from './ScoreSpider.svelte';
   import RrChart from './RrChart.svelte';
@@ -105,27 +104,14 @@
    * (Zwift-fila på rulla, Karoo på banen). Leses på nytt når profilen lastes på nytt (etter opplasting), så en fil
    * lastet opp etter testen kobles på av seg selv.
    */
-  let rrPower = $state.raw<{ name: string; zwift: boolean; samples: PowerSample[] } | null>(null);
+  let rrPower = $state.raw<RideMatch | null>(null);
   $effect(() => {
     const t0 = hrm.startMs;
     void profIn;
     if (t0 === null) { rrPower = null; return; }
     const t1 = untrack(() => hrm.beats.at(-1)?.ms ?? t0);
     let gone = false;
-    void allSessions().then((all) => {
-      let best: typeof rrPower = null, bo = 0;
-      for (const x of all) {
-        if (!x.ride || !(x.ride.data instanceof ArrayBuffer) || (x.date !== localDate(t0) && x.date !== localDate(t1))) continue;
-        try {
-          const r = parseRideFit(x.ride.data, x.ride.name);
-          const samples = r.samples.filter((p) => p.power !== null).map((p) => ({ ms: p.ms, w: p.power! }));
-          if (!samples.length) continue;
-          const ov = Math.min(t1, samples.at(-1)!.ms) - Math.max(t0, samples[0].ms);
-          if (ov > bo) { bo = ov; best = { name: x.ride.name, zwift: r.maker === 'zwift', samples }; }
-        } catch { /* fila kan ikke leses */ }
-      }
-      if (!gone) rrPower = best;
-    }).catch(() => { if (!gone) rrPower = null; });
+    void allSessions().then((all) => { if (!gone) rrPower = rideFor(t0, t1, all); }).catch(() => { if (!gone) rrPower = null; });
     return () => { gone = true; };
   });
   /** α1 gjennom opptaket som vises, og LT1/LT2 i puls (og watt når treningen finnes) fra det. */
@@ -362,8 +348,7 @@
   .gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
   .kpis.ttk { margin-top: 20px; }
   .hrmb { display: flex; gap: 16px; margin: 6px 0 0; }
-  .dl { display: inline-flex; align-items: center; gap: 5px; }
-  .dl svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .dl svg { vertical-align: -2px; margin-right: 5px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .rx { font-weight: 600; }
   .rx::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: currentColor; vertical-align: 1px; }
   .rx.ok { color: var(--status-good); }

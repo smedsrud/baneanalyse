@@ -2,12 +2,16 @@
   import Logo from './Logo.svelte';
   import { isVinkFit } from '../parse/vinksite';
   import type { SessionInfo } from '../store';
+  import { hrm } from '../hrm.svelte';
+  import { flip } from 'svelte/animate';
+  import { crossfade, scale, slide } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
 
   let { onanalyze, queue = [], kindOf, kindCheck, onkind, onqueueopen, ontest, oncontinue = null, onsettings, onprofile, error = '', notice = '', sessions = [], usage = null, onopen, ondelete, onbackup, onrestore }: {
     /** Legg filene i køen: de grupperes per dag og analyseres én dag om gangen. */
     onanalyze: (files: File[]) => void;
     /** Køen: én rad per dag med filene, status og treningene som ble analysert. */
-    queue?: { key: string; date: string; files: { name: string; kind: string }[]; status: string; sids: string[]; msg: string }[];
+    queue?: { rr?: string; key: string; date: string; files: { name: string; kind: string }[]; status: string; sids: string[]; msg: string }[];
     /** Type per trening (Trening, Ritt, Test: …) som lenke; trykk åpner valget. */
     kindOf?: (sid: string) => string;
     /** Sjekken når treningen er merket som test: godkjent eller ikke, og hvorfor. */
@@ -45,6 +49,27 @@
   /** «onsdag 2. des 2026» */
   const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.(?= \d{4})/, '');
   const pick = (e: Event) => { take((e.currentTarget as HTMLInputElement).files); (e.currentTarget as HTMLInputElement).value = ''; };
+  /**
+   * Et RR-opptak som er koblet til treningen i en annen rad, smelter inn i den raden: fila flyr over, og raden den
+   * lå i krymper bort.
+   */
+  const [send, receive] = crossfade({ duration: 500, easing: cubicOut, fallback: (n) => scale(n, { start: 0.9, duration: 250 }) });
+  const rows = $derived.by(() => {
+    const extra = new Map<string, QRow['files']>(), gone = new Set<string>();
+    for (const q of queue) {
+      const sid = q.rr ? hrm.links.find((l) => l.id === q.rr)?.sid : undefined;
+      const host = sid ? queue.find((x) => !x.rr && x.sids.includes(sid)) : undefined;
+      if (host) { gone.add(q.key); extra.set(host.key, [...(extra.get(host.key) ?? []), ...q.files]); }
+    }
+    return queue.filter((q) => !gone.has(q.key)).map((q) => (extra.has(q.key) ? { ...q, files: [...q.files, ...extra.get(q.key)!] } : q));
+  });
+  type QRow = (typeof queue)[number];
+  /** Lagrede treninger, 5 per side (nyeste først). */
+  const PER = 5;
+  let page = $state(0);
+  const pages = $derived(Math.max(1, Math.ceil(sessions.length / PER)));
+  $effect(() => { if (page >= pages) page = pages - 1; });
+  const shownSessions = $derived(sessions.slice(page * PER, (page + 1) * PER));
   function drop(e: DragEvent) { e.preventDefault(); over = false; take(e.dataTransfer?.files); }
 </script>
 
@@ -74,8 +99,8 @@
     </label>
     {#if queue.length}
       <ul class="queue" aria-live="polite">
-        {#each [...queue].reverse() as q (q.key)}
-          <li class="q {q.status}">
+        {#each [...rows].reverse() as q (q.key)}
+          <li class="q {q.status}" animate:flip={{ duration: 400, easing: cubicOut }} out:slide={{ duration: 400, easing: cubicOut }}>
             <div class="qh">
               <b>{q.date ? dayLabel(q.date) : 'Fil'}</b>
               {#if q.sids.length && onkind && kindOf && (q.status === 'ferdig' || q.status === 'fantes')}<button class="qkl" onclick={() => onkind(q.sids[q.sids.length - 1])} title="Type trening">{kindOf(q.sids[q.sids.length - 1])}</button>{/if}
@@ -84,7 +109,7 @@
             </div>
             {#if q.files.length}
               <ul class="qf">
-                {#each q.files as f (f.name)}<li><span class="chip {f.kind === 'Banedata' ? 'tr' : f.kind === 'Innetrening' ? 'in' : 'ri'}">{f.kind}</span><span class="fn" title={f.name}>{short(f.name)}</span></li>{/each}
+                {#each q.files as f (f.name)}<li in:receive={{ key: f.name }} out:send|global={{ key: f.name }}><span class="chip {f.kind === 'Banedata' ? 'tr' : f.kind === 'Innetrening' ? 'in' : 'ri'}">{f.kind}</span><span class="fn" title={f.name}>{short(f.name)}</span></li>{/each}
               </ul>
             {/if}
             {#if q.msg}<small class="qm">{q.msg}</small>{/if}
@@ -104,7 +129,7 @@
     {#if sessions.length}
       <h2 class="sess-h">Lagrede treninger</h2>
       <ul class="sess">
-        {#each sessions as s (s.id)}
+        {#each shownSessions as s (s.id)}
           <li>
             <button class="open" onclick={() => onopen?.(s.id)}>
               <b>{dayLabel(s.date)}</b>
@@ -114,6 +139,13 @@
           </li>
         {/each}
       </ul>
+      {#if pages > 1}
+        <nav class="pg" aria-label="Sider med lagrede treninger">
+          <button onclick={() => (page = Math.max(0, page - 1))} disabled={page === 0} aria-label="Nyere"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg></button>
+          <span>{page + 1} av {pages}</span>
+          <button onclick={() => (page = Math.min(pages - 1, page + 1))} disabled={page === pages - 1} aria-label="Eldre"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg></button>
+        </nav>
+      {/if}
     {/if}
 
     {#if onbackup || onrestore}
@@ -182,6 +214,11 @@
   .priv { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
   .ok { color: var(--status-good); font-size: 14px; margin: 0; }
   .sess-h { font-size: 15px; margin: 8px 0 0; }
+  .pg { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .pg button { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-secondary); cursor: pointer; }
+  .pg svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .pg button:hover:not(:disabled) { color: var(--text-primary); }
+  .pg button:disabled { opacity: 0.35; cursor: default; }
   .sess .open b::first-letter { text-transform: uppercase; }
   .sess { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .sess li { display: flex; gap: 6px; align-items: stretch; }

@@ -272,6 +272,10 @@ export interface SessionSummary {
   dragFound?: DragTest | null;
   /** Spurtene i treningen (til sjekken av sprinttest). Mangler i eldre sammendrag. */
   sprints?: SprintEffort[];
+  /** Trappa i treningen (til sjekken av progressiv belastningstest). Mangler i eldre sammendrag. */
+  steps?: StepTest | null;
+  /** Versjonen av trapperegelen steps ble funnet med (mangler eller lavere enn STEP_RULE: finnes på nytt). */
+  stepRule?: number;
   /** Funnene slik de ble vist (radene på funnsiden), så feeden kan vise alle dager uten å analysere på nytt. */
   feed?: FeedSummary;
 }
@@ -282,7 +286,7 @@ export interface FeedSummary { kicker: string; ftp: number | null; nF200: number
 export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound' | 'mv'> = {}): SessionSummary {
   const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
-  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, nm: ride ? torqueCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], ...extra };
+  return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, nm: ride ? torqueCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], steps: ride ? stepTest(ride) : null, stepRule: STEP_RULE, ...extra };
 }
 
 /** En spurt: start, lengde over terskelen (s) og beste 5 s i spurten. */
@@ -311,6 +315,58 @@ export function sprintEfforts(ride: Ride): SprintEffort[] {
     }
   }
   return out;
+}
+
+/** Trapperegelen: øk når stepTest endres, så lagrede treninger sjekkes på nytt (2: krever topp til slutt og minst 12 min, 17.12). */
+export const STEP_RULE = 2;
+/** En trapp: start, antall hele trinn, lengde per trinn (s), økning per trinn (W), første og siste trinn (W), og hvert trinn (også et kort siste). */
+export interface StepTest { ms: number; n: number; stepS: number; stepW: number; fromW: number; toW: number; steps: { ms: number; end: number; w: number }[] }
+/**
+ * Lengste trapp i treningen: trinn med jevn watt der hvert trinn er like langt (±15 s) og øker omtrent like mye
+ * (minst 10 W, innen 10 W eller 30 % av medianøkningen). Siste trinn kan være kortere (stoppet når det ble for
+ * tungt). Det som kommer før (oppvarming) spiller ingen rolle. Trinnene finnes fra 10-s-medianer: blokker som ligger
+ * innen 6 W eller 5 % av trinnets median hører til samme trinn, trinn under 40 s er overganger. Minst 4 hele trinn og
+ * minst 12 min, og ingen 60 s etter trappa over siste trinn (en oppvarmingsrampe før intervaller er ingen test).
+ */
+export function stepTest(ride: Ride): StepTest | null {
+  const s = ride.samples;
+  if (!s.length) return null;
+  const t0 = s[0].ms, n = Math.round((s[s.length - 1].ms - t0) / 1000) + 1;
+  const p = new Float64Array(n);
+  for (const x of s) { const i = Math.round((x.ms - t0) / 1000); if (i >= 0 && i < n) p[i] = x.power ?? 0; }
+  const med = (a: number[]) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+  const groups: { a: number; b: number; w: number[] }[] = [];
+  for (let i = 0; i + 10 <= n; i += 10) {
+    const m = med(Array.from(p.subarray(i, i + 10)));
+    const g = groups.at(-1), gm = g ? med(g.w) : 0;
+    if (g && g.b === i && Math.abs(m - gm) <= Math.max(6, 0.05 * gm)) { g.w.push(m); g.b = i + 10; } else groups.push({ a: i, b: i + 10, w: [m] });
+  }
+  const st = groups.filter((g) => g.b - g.a >= 40 && med(g.w) >= 50).map((g) => ({ a: g.a, b: g.b, w: med(g.w) }));
+  /** Beste snitt over 60 s fra og med sekund a. */
+  const best60 = (a: number) => { let sum = 0, top = 0; for (let j = a; j < n; j++) { sum += p[j]; if (j - a >= 60) sum -= p[j - 60]; if (j - a >= 59) top = Math.max(top, sum / 60); } return top; };
+  let best: StepTest | null = null;
+  for (let i = 0; i < st.length; i++) {
+    // Trinnlengden fra start til start (overgangen hører til trinnet), økningen fra første par
+    const len = (k: number) => st[k + 1].a - st[k].a;
+    if (i + 1 >= st.length) break;
+    const L = len(i), dW = st[i + 1].w - st[i].w;
+    if (dW < 10) continue;
+    let k = i + 1;
+    const ups = [dW];
+    for (; k + 1 < st.length; k++) {
+      const d = st[k + 1].w - st[k].w;
+      if (Math.abs(len(k) - L) > 15 || d < 10 || Math.abs(d - med(ups)) > Math.max(10, 0.3 * med(ups))) break;
+      ups.push(d);
+    }
+    // k er siste trinn: helt eller kortere (stoppet)
+    const full = st[k].b - st[k].a >= L - 30 ? k - i + 1 : k - i;
+    // En test går til toppen: minst 12 min med hele trinn, og ingenting etterpå er tyngre enn siste trinn
+    // (ellers er det en oppvarmingsrampe før intervaller)
+    if (full * L < 720 || best60(st[k].b) > 1.05 * st[k].w) continue;
+    if (full >= 4 && (!best || full > best.n)) best = { ms: t0 + st[i].a * 1000, n: full, stepS: Math.round(L / 30) * 30, stepW: Math.round(med(ups)), fromW: Math.round(st[i].w), toW: Math.round(st[k].w),
+      steps: st.slice(i, k + 1).map((g, j) => ({ ms: t0 + g.a * 1000, end: t0 + (i + j < k ? st[i + j + 1].a : g.b) * 1000, w: Math.round(g.w) })) };
+  }
+  return best;
 }
 
 /** Kilde for et tall i profilen. */

@@ -11,6 +11,7 @@ import type { Ride } from './types';
 import type { Where } from './where';
 import { localDate, setSummary, hashOf, fileHashes } from './store';
 import { ingest, rideInfo } from './ingest';
+import { isRrCsv, importRrCsv } from './hrm.svelte';
 
 const NO_TRACK = 'Ingen bane';
 
@@ -42,8 +43,8 @@ export function analyseJob(job: Omit<WorkJob, 'id'>): Promise<WorkResult> {
  * Opplastingskøen: filene leses og grupperes per dag så snart de slippes, og hver dag analyseres for seg, én om
  * gangen, mens du slipper flere. En dag med bare banedata eller bare sykkeldata venter 5 s på resten, med mindre resten allerede er lagret.
  */
-export type QKind = 'Banedata' | 'Sykkeldata' | 'Innetrening';
-export interface QItem { key: string; date: string; files: { name: string; kind: QKind }[]; status: 'venter' | 'analyserer' | 'ferdig' | 'fantes' | 'feil'; waitUntil: number; sids: string[]; msg: string }
+export type QKind = 'Banedata' | 'Sykkeldata' | 'Innetrening' | 'RR-opptak';
+export interface QItem { /** RR-opptaket raden gjelder (id), så den kan smelte sammen med treningen det kobles til. */ rr?: string; key: string; date: string; files: { name: string; kind: QKind }[]; status: 'venter' | 'analyserer' | 'ferdig' | 'fantes' | 'feil'; waitUntil: number; sids: string[]; msg: string }
 const WAIT = 5000;
 
 /** Det køen trenger fra appen. */
@@ -72,6 +73,21 @@ export class UploadQueue {
 
   async enqueue(files: File[]) {
     this.d.onstart();
+    // RR-opptak lastet ned fra appen: rett til opptakene, koblet til treningen de overlapper
+    const rest: File[] = [];
+    for (const f of files) {
+      const text = f.name.toLowerCase().endsWith('.csv') ? await f.text() : '';
+      if (!isRrCsv(text)) { rest.push(f); continue; }
+      const row: QItem = { key: `r${Date.now()}${Math.random()}`, date: '', files: [{ name: f.name, kind: 'RR-opptak' }], status: 'ferdig', waitUntil: 0, sids: [], msg: '' };
+      try {
+        const r = await importRrCsv(text, f.name);
+        row.rr = r.id; row.date = localDate(r.startMs);
+        if (r.dup) row.status = 'fantes';
+      } catch (e) { row.status = 'feil'; row.msg = e instanceof Error ? e.message : String(e); }
+      this.items.push(row);
+    }
+    files = rest;
+    if (!files.length) return;
     // Lesingen skjer i workeren, så siden ikke hakker mens store FIT-filer dekodes
     const read: { timings: TimingItem[]; rides: RideItem[]; notes: string[] } = { timings: [], rides: [], notes: [] };
     // Leses samtidig, men behandles i rekkefølgen filene kom i, så radene i køen ikke avhenger av hvilken som ble lest ferdig først

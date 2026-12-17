@@ -3,7 +3,7 @@
 ## Farger og uttrykk i grafene: sett av en hel kveld (17.12)
 Ikke landet. Ta det samlet, ikke bit for bit.
 - Regel som står: kropp i varme farger, sykkel i kalde, én farge per mål i alle grafer, terskler (LT1/LT2) nøytrale. Fargene ligger som `--c-*` i `src/app.css`.
-- Nå i appen: paletten «Kropp varm / Sykkel kald» (`Til inspirasjon/Screenshot 2026-12-17 at 21.45.14.png`). Ble for dempet: linjene har lik lyshet og flyter sammen.
+- Nå i appen: paletten «Bold & premium» (`Til inspirasjon/Screenshot 2026-12-17 at 23.22.55.png`, forslag `bold`), lagt inn sent 17.12. Første forsøk, «Kropp varm / Sykkel kald» (`…21.45.14.png`), ble for dempet.
 - Prøvd 17.12, med ekte data fra trappetesten (`Til inspirasjon/fargeforslag 17.12/`, åpne .html i nettleseren):
   - `farger`: hierarki, én farge per familie, mer mettet. Ikke valgt.
   - `polert`: mørkt glass, lys emalje, neon. For glødende.

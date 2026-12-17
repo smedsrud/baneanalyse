@@ -11,12 +11,16 @@
   import type { Where } from '../where';
   import type { TestStatus } from './ProfilePage.svelte';
   import FavLists from './FavLists.svelte';
+  import { hrm } from '../hrm.svelte';
+  import RrCard from './RrCard.svelte';
+  import StepCard from './StepCard.svelte';
+  import type { StepTest } from '../profile';
 
   const NO_TRACK = 'Ingen bane';
   let {
     testsDue, groupBy = $bindable(), feedRows, favs, favSeries, favAny, feed, feedShown, onlyTrack, setOnlyTrack, curSid, dayName, whereMap, inSession, nav,
     dragNow, stancesNow, cdaOk, sensorGaps, clock, noLapPress, align, sign, cdaOkOf, analyzingN, analyzeMissing, feedKind, ontests,
-    fcard, whereTag, dragNote, stanceNote,
+    fcard, whereTag, dragNote, stanceNote, onrr, stepsOf,
   }: {
     /** Tester som er gått ut eller går ut snart. */
     testsDue: TestStatus[];
@@ -47,6 +51,10 @@
     analyzeMissing: () => void;
     feedKind: (sid: string) => string;
     ontests: () => void;
+    /** Åpne RR-opptaket i profilen. */
+    onrr: (id: string) => void;
+    /** Trappa i treningen (progressiv belastningstest), fra sammendraget. */
+    stepsOf: (sid: string) => StepTest | null;
     fcard: Snippet<[MultiRow, string]>;
     whereTag: Snippet<[Where]>;
     dragNote: Snippet<[DragTest]>;
@@ -56,9 +64,9 @@
 
 <div class="insight">
   <button class="upl" onclick={() => nav('#/last-opp')}>
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
-    <span>Last opp treningsdata</span>
+    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>Last opp treningsdata
   </button>
+  <h2 class="gh fz">Feed zone</h2>
   {#if testsDue.length}
     <p class="tdue">{testsDue.map((x) => x.state === 'ute' ? `${x.t.name.split(' (')[0]} gikk ut ${new Date(x.until!).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' })}` : `${x.t.name.split(' (')[0]} går ut om ${x.left} ${x.left === 1 ? 'dag' : 'dager'}`).join(' · ')} · <button class="lnk" onclick={ontests}>Tester ›</button></p>
   {/if}
@@ -92,10 +100,16 @@
   {:else}
     {#each feedShown as d (d.sid)}
       <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small class="where">{@render whereTag(whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor', label: NO_TRACK } : { kind: 'track', label: 'Asker' }))}{feedKind(d.sid) ? ` · ${feedKind(d.sid)}` : ''}{d.kicker && !d.noTrack ? ` · ${d.kicker.replace(/\bF200\b/g, 'Flying 200m')}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
+      {@const st = stepsOf(d.sid)}
+      {@const rrs = hrm.links.filter((l) => l.sid === d.sid)}
+      <!-- Trappetest: ett kort med trinnene og DFA-α1, i stedet for intervallen analysen fant oppå trappa -->
+      {#if st}<ul class="fcards"><StepCard steps={st} rr={rrs[0] ?? null} onclick={() => inSession(d.sid, () => nav('#/funnet'))} /></ul>
+      {:else if rrs.length}<ul class="fcards">{#each rrs as l (l.id)}<RrCard {l} {onrr} />{/each}</ul>{/if}
       {#if d.rows}
-        {#if d.rows.length}
-          <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
-        {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
+        {@const rows = st ? d.rows.filter((r) => r.kind !== 'interval') : d.rows}
+        {#if rows.length}
+          <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
+        {:else if !st}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
         {#if d.live}
           {#if dragNow}{@render dragNote(dragNow)}{/if}
           {#if stancesNow.length}{@render stanceNote(stancesNow, null, cdaOk)}{/if}
@@ -146,15 +160,17 @@
   .cfgl:hover { background: none; color: var(--text-primary); }
   .fday { display: flex; flex-direction: column; gap: 2px; margin: 26px 0 10px; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 17px; font-weight: 800; }
   .insight > .fday:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
-  .fday .fdd { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px; font: inherit; color: var(--text-primary); }
+  .fday .fdd { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px; font: inherit; color: var(--day-c); }
   .fday .fdd:hover { color: var(--brand-cyan); }
   .fday .fdd:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; border-radius: 4px; }
   .fday .fdd::first-letter { text-transform: uppercase; }
   .fdgo { font-size: 20px; font-weight: 400; color: var(--text-secondary); }
-  .upl { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 4px 0 14px; padding: 12px 16px; border-radius: 12px;
-    border: 1.5px dashed var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-weight: 700; cursor: pointer; }
-  .upl:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }
-  .upl svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  /* Vanlig grå knapp (som Kalender), ikke en stiplet slippsone: selve opplastingsområdet er på opplastingssiden */
+  .upl { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--grid-strong);
+    background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+  .upl:hover { color: var(--text-primary); }
+  .upl svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .fz { margin-top: 14px; }
   .fday small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
   .fpend { width: 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
   .fpgo { flex: none; font-size: 13px; font-weight: 700; color: var(--brand-yellow); }

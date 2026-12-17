@@ -103,17 +103,17 @@
   .rc { margin: 10px 0 6px; }
   svg { display: block; max-width: 100%; touch-action: pan-y; }
   .grid { stroke: var(--grid); stroke-width: 1; }
-  .thr { stroke: var(--series-1); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; }
+  .thr { stroke: var(--c-a1); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; }
   .tick { font-size: 11px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
-  .tick.hr { fill: var(--series-8); }
-  .tick.rm { fill: var(--series-1); }
+  .tick.hr { fill: var(--c-hr); }
+  .tick.rm { fill: var(--c-a1); }
   .ln { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-  .hrl { stroke: var(--series-8); }
-  .rml { stroke: var(--series-1); stroke-width: 2; opacity: 0.85; }
+  .hrl { stroke: var(--c-hr); }
+  .rml { stroke: var(--c-a1); stroke-width: 2; opacity: 0.85; }
   .bad { fill: none; stroke: var(--text-secondary); stroke-width: 3; stroke-linecap: round; opacity: 0.4; }
   .ltp { fill: var(--surface-1); stroke: var(--text-primary); stroke-width: 2; }
   .ltl { font-size: 11px; font-weight: 700; fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; }
-  .hv { fill: var(--series-8); stroke: var(--surface-1); stroke-width: 2; }
+  .hv { fill: var(--c-hr); stroke: var(--surface-1); stroke-width: 2; }
   .cursor { stroke: var(--text-primary); stroke-width: 1; opacity: 0.45; pointer-events: none; }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 1.4em; }
   .read b { color: var(--text-primary); }

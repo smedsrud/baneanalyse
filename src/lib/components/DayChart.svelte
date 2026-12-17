@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** part: deler av ett drag (for eksempel 100 m i et tempoløp), nøytrale og uten forklaring. */
-  export type DayKind = 'f200' | 'interval' | 'tt' | 'sprint' | 'own' | 'other' | 'part';
+  export type DayKind = 'f200' | 'interval' | 'tt' | 'sprint' | 'own' | 'other' | 'part' | 'z1' | 'z2' | 'z3';
   export interface DayBlock {
     /** Klokketid for bolkens første passering (epoch ms). */
     startMs: number;
@@ -21,13 +21,15 @@
     /** Venstre akse (watt) eller høyre akse (fart). */
     /** Venstre akse (watt), høyre (fart), pulsaksen ytterst til høyre, eller W′bal (kJ) ytterst til venstre. Kraft (Nm) bruker samme akse som W′bal. */
     axis: 'left' | 'right' | 'hr' | 'kj';
-    unit: 'W' | 'km/t' | 'bpm' | 'kJ' | 'Nm';
+    unit: 'W' | 'km/t' | 'bpm' | 'kJ' | 'Nm' | 'α1' | 'rpm';
     /** Av når grafen åpnes (slås på under grafen). */
     startOff?: boolean;
     color: string;
     /** Trapp: én verdi per intervall (t[i] til t[i+1]), som snittfart per runde. */
     step?: boolean;
     dashed?: boolean;
+    /** Sekunder mellom verdiene når de er glisne (α1 hvert 5. s): linja brytes først ved dobbelt så stort hull. */
+    every?: number;
     data: { t: number[]; v: (number | null)[] }[];
   }
   export interface DaySeg {
@@ -251,7 +253,7 @@
    * Snitt i små tidsbøtter (minst 2 s og minst 2 px), så linja verken blir en vegg av punkter eller hakkete.
    * Tomme bøtter hoppes over; linja brytes bare der det mangler verdier i mer enn 5 s (null = brudd).
    */
-  function bucket(pi: number, d: { t: number[]; v: (number | null)[] } | undefined): Pt[] {
+  function bucket(pi: number, d: { t: number[]; v: (number | null)[] } | undefined, every = 1): Pt[] {
     const p = pieces[pi];
     if (!d) return [];
     const bs = Math.max(1, 2 / pxPerS);
@@ -269,7 +271,7 @@
     for (let k = 0; k < n; k++) {
       if (!cnt[k]) continue;
       const t = p.a + (k + 0.5) * bs;
-      if (t - lastT > Math.max(5, bs * 2.5) && pts.length) pts.push({ x: x(t), v: null });
+      if (t - lastT > Math.max(5, 2 * every, bs * 2.5) && pts.length) pts.push({ x: x(t), v: null });
       pts.push({ x: x(t), v: sum[k] / cnt[k] });
       lastT = t;
     }
@@ -288,7 +290,7 @@
     }
     return pts;
   }
-  const pts = $derived(lines.map((l) => pieces.map((pc, pi) => (l.step ? steps(pi, l.data[pc.bi]) : bucket(pi, l.data[pc.bi])))));
+  const pts = $derived(lines.map((l) => pieces.map((pc, pi) => (l.step ? steps(pi, l.data[pc.bi]) : bucket(pi, l.data[pc.bi], l.every)))));
 
   /** Fem like rutenett-linjer, og tallene på hver akse på samme høyde. */
   const N_GRID = 4;
@@ -301,6 +303,8 @@
     if (!ls.length || !vis) return null;
     let hi = -Infinity, lo = Infinity;
     for (const l of ls) for (const bl of pts[lines.indexOf(l)]) for (const p of bl) if (p.v !== null) { hi = Math.max(hi, p.v); lo = Math.min(lo, p.v); }
+    // DFA-α1: fast 0–1,6, så 0,75 (LT1) og 0,5 (LT2) ligger på samme sted hver gang
+    if (vis.unit === 'α1') return { min: 0, max: 1.6, unit: vis.unit, color: vis.color };
     // W′bal: fra 0 til toppen (batteriets størrelse), 5 kJ om gangen
     if (side === 'kj') {
       const g = Math.max(1, Math.ceil((Number.isFinite(hi) ? Math.max(hi, 1) : 20) / N_GRID));
@@ -316,7 +320,8 @@
       return { min: 0, max: 200, unit: ls[0].unit, color: ls[0].color };
     }
     // Runde tall på hver rutenett-linje: 50 W, 5 km/t eller 10 Nm om gangen. Kraft (Nm) fra 0.
-    const nm = ls[0].unit === 'Nm';
+    // Kraft (Nm) og kadens (rpm) fra 0, 10 om gangen
+    const nm = ls[0].unit === 'Nm' || ls[0].unit === 'rpm';
     const unitStep = side === 'left' ? 50 : nm ? 10 : 5;
     if (!Number.isFinite(hi)) return { min: 0, max: unitStep * N_GRID, unit: ls[0].unit, color: ls[0].color };
     const min = side === 'left' || nm ? 0 : Math.max(0, Math.min(20, Math.floor(lo / 10) * 10));
@@ -419,7 +424,7 @@
   /** Skjulte drag, til lista under grafen (vis igjen). */
   const hiddenSegs = $derived(segs.filter((s) => hid.has(s.id)));
   const kinds = $derived([...new Set(placed.map((s) => s.kind))].filter((k) => k !== 'part'));
-  const KIND_LABEL: Record<DayKind, string> = { f200: 'F200', interval: 'Intervall / hardt drag', tt: 'Tempoløp', sprint: 'Sprint', own: 'Egne drag', other: 'Rolig bolk', part: '' };
+  const KIND_LABEL: Record<DayKind, string> = { f200: 'F200', interval: 'Intervall / hardt drag', tt: 'Tempoløp', sprint: 'Sprint', own: 'Egne drag', other: 'Rolig bolk', part: '', z1: 'Sone 1 (under LT1)', z2: 'Sone 2 (LT1–LT2)', z3: 'Sone 3 (over LT2)' };
 
   const clock = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
   const clockS = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Oslo' });
@@ -525,7 +530,7 @@
       dur: parts.reduce((s, p) => s + p.t1 - p.t0, 0), lapFrom: inside[0]?.n ?? null, lapTo: inside[inside.length - 1]?.n ?? null,
     };
   });
-  const fmt = (v: number, unit: DayLine['unit']) => unit === 'Nm' ? `${Math.round(v)} Nm` : unit === 'kJ' ? `${v.toFixed(1).replace('.', ',')} kJ` : unit === 'W' ? `${Math.round(v)} W`
+  const fmt = (v: number, unit: DayLine['unit']) => unit === 'α1' ? `α1 ${v.toFixed(2).replace('.', ',')}` : unit === 'Nm' || unit === 'rpm' ? `${Math.round(v)} ${unit}` : unit === 'kJ' ? `${v.toFixed(1).replace('.', ',')} kJ` : unit === 'W' ? `${Math.round(v)} W`
     : unit === 'bpm' ? `${Math.round(v)} bpm${hrMax ? ` (${Math.round((100 * v) / hrMax)} %)` : ''}`
     : `${v.toFixed(1).replace('.', ',')} km/t`;
   /** Verdien til en linje der markøren står. */
@@ -567,7 +572,7 @@
       {#if axL}<text x={padL - 6} y={y0 - 14} class="unit" text-anchor="end" style:fill={axL.color}>{axL.unit}</text>{/if}
       {#if axR}<text x={padL - (axL ? 40 : 6)} y={y0 - 14} class="unit" text-anchor="end" style:fill={axR.color}>{axR.unit}</text>{/if}
       {#if axH}<text x={W - padR + 6} y={y0 - 14} class="unit" style:fill={axH.color}>{axH.unit}</text>{/if}
-      {#if axK}<text x={W - padR + (axH ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axK.color}>{axK.unit === 'Nm' ? 'Nm' : 'W′ kJ'}</text>{/if}
+      {#if axK}<text x={W - padR + (axH ? 38 : 6)} y={y0 - 14} class="unit" style:fill={axK.color}>{axK.unit === 'Nm' || axK.unit === 'α1' ? axK.unit : 'W′ kJ'}</text>{/if}
       <g clip-path="url(#{clipId})">
       {#each groupsP as g (g.id)}
         <g class="grp {g.kind ?? 'interval'}" role="button" tabindex="0" aria-label="Åpne {g.label}" onclick={g.go} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.go(); } }}>
@@ -737,13 +742,18 @@
   .band { opacity: 0.12; }
   .mark { fill: var(--text-primary); opacity: 0.08; }
   .markedge { stroke: var(--text-secondary); stroke-width: 1; opacity: 0.8; }
-  .marklab { font-size: 11px; font-weight: 700; fill: var(--text-primary); }
+  .marklab { font-size: 11px; font-weight: 700; fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
   .band.f200, .seg.f200 rect, .box.f200 { fill: var(--brand-red); background: var(--brand-red); }
   .band.interval, .seg.interval rect, .box.interval { fill: var(--brand-cyan); background: var(--brand-cyan); }
   .band.sprint, .seg.sprint rect, .box.sprint { fill: var(--series-7); background: var(--series-7); }
   .band.tt, .seg.tt rect, .box.tt { fill: var(--series-3); background: var(--series-3); }
   .band.own, .seg.own rect, .box.own { fill: var(--brand-yellow); background: var(--brand-yellow); }
-  .band.other, .band.part { opacity: 0; }
+  .band.other, .band.part, .band.z1, .band.z2, .band.z3 { opacity: 0; }
+  /* Seilers tre soner (trinnene i en trappetest): én varm farge, sterkere jo høyere sone, bare i stripen */
+  .seg.z1 rect, .box.z1 { fill: color-mix(in srgb, var(--c-zone) 30%, var(--surface-1)); background: color-mix(in srgb, var(--c-zone) 30%, var(--surface-1)); }
+  .seg.z2 rect, .box.z2 { fill: color-mix(in srgb, var(--c-zone) 60%, var(--surface-1)); background: color-mix(in srgb, var(--c-zone) 60%, var(--surface-1)); }
+  .seg.z3 rect, .box.z3 { fill: var(--c-zone); background: var(--c-zone); }
+  .seg.z1 text, .seg.z2 text { fill: var(--text-primary); }
   .seg.part rect { fill: var(--grid-strong); }
   .seg.part text { fill: var(--text-primary); font-weight: 600; }
   .seg.other rect, .box.other { fill: var(--grid-strong); background: var(--grid-strong); }

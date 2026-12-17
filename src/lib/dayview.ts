@@ -33,7 +33,7 @@ export function ttChartOf<P extends Part>(t: TT, pc: P, views: BlockView[]) {
       const w = pwS.v[i], c = valueAt(cadS, x);
       tt.push(x); vv.push(w != null && c != null && c >= 20 ? w / ((2 * Math.PI * c) / 60) : null);
     }
-    lines.push({ key: 'nm', label: 'Kraft (Nm, snitt per omdreining)', axis: 'right', unit: 'Nm', color: 'var(--series-2)', data: [{ t: tt, v: vv }] });
+    lines.push({ key: 'nm', label: 'Kraft (Nm, snitt per omdreining)', axis: 'right', unit: 'Nm', color: 'var(--c-nm)', data: [{ t: tt, v: vv }] });
   }
   if (t.avgW !== null) lines.push({ key: 'tavg', label: 'Snittwatt', axis: 'left', unit: 'W', color: COLORS.power, step: true, dashed: true, data: bar(t.ts, t.time, t.avgW) });
   const marks: DayMark[] = [];
@@ -77,8 +77,10 @@ export function dayLinesOf(p: { timing: TimingSession; views: BlockView[]; rideO
   const out: DayLine[] = [];
   const ro = rideOnly;
   if (views.some((v) => has(v.power[0])) || ro.some((r) => r.samples.some((x) => x.power !== null))) out.push({ key: 'w', label: 'Watt', axis: 'left', unit: 'W', color: COLORS.power, data: [...views.map((v) => v.power[0] ?? none), ...ro.map((r) => rideOnlySeries(r, (x) => x.power))] });
-  // Fart fra sykkelcomputeren (hjul eller kadens), når den finnes; siste fartsserie er alltid rundesnittet fra tidtakingen
-  if (views.some((v) => v.speed.length > 1 && has(v.speed[0])) || ro.some((r) => r.samples.some((x) => x.speed !== null && x.speed > 0))) out.push({ key: 'vs', label: 'Fart, sensor', axis: 'right', unit: 'km/t', color: COLORS.speed, data: [...views.map((v) => (v.speed.length > 1 ? v.speed[0] : none)), ...ro.map((r) => rideOnlySeries(r, (x) => (x.speed === null ? null : x.speed * 3.6)))] });
+  // Fart fra sykkelcomputeren (hjul eller kadens), når den finnes; siste fartsserie er alltid rundesnittet fra tidtakingen.
+  // Inne (rulle, Zwift) er farten virtuell og sier ingenting: da kadens på fartsaksen i stedet.
+  const indoor = !!rawRide?.indoor;
+  if (!indoor && (views.some((v) => v.speed.length > 1 && has(v.speed[0])) || ro.some((r) => r.samples.some((x) => x.speed !== null && x.speed > 0)))) out.push({ key: 'vs', label: 'Fart, sensor', axis: 'right', unit: 'km/t', color: COLORS.speed, data: [...views.map((v) => (v.speed.length > 1 ? v.speed[0] : none)), ...ro.map((r) => rideOnlySeries(r, (x) => (x.speed === null ? null : x.speed * 3.6)))] });
   // Fart fra banen: snitt per 100 m når tidtakingen har 100 m-passeringer (Sporthive/MyLaps), ellers per runde
   const any100 = timing.blocks.some((bl) => bl.mids?.some((m) => m !== null));
   if (timing.blocks.length) out.push({ key: 'vb', label: `Fart, bane (snitt per ${any100 ? '100 m' : 'runde'})`, axis: 'right', unit: 'km/t', color: COLORS.speed, step: true, dashed: true,
@@ -94,11 +96,14 @@ export function dayLinesOf(p: { timing: TimingSession; views: BlockView[]; rideO
       t.push(p[p.length - 1]); vv.push(null);
       return { t, v: vv };
     }).concat(ro.map(() => none)) });
+  // Kadens: på inne, av ellers (samme akse som farten, så den ene slår av den andre)
+  if (views.some((v) => has(v.cadence[0])) || ro.some((r) => r.samples.some((x) => x.cadence !== null && x.cadence > 0))) out.push({ key: 'cad', label: 'Kadens', axis: 'right', unit: 'rpm', color: COLORS.cadence, startOff: !indoor,
+    data: [...views.map((v) => v.cadence[0] ?? none), ...ro.map((r) => rideOnlySeries(r, (x) => x.cadence))] });
   // W′bal (kJ), av når grafen åpnes: bolkene på banen fra W′bal-seriene, periodene uten bane fra samme beregning
   if (balAll && rawRide) {
     const idx = new Map(rawRide.samples.map((x, i) => [x, i] as const));
     const bal = balAll;
-    out.push({ key: 'wb', label: 'W′bal', axis: 'kj', unit: 'kJ', color: 'var(--status-good)', startOff: true,
+    out.push({ key: 'wb', label: 'W′bal', axis: 'kj', unit: 'kJ', color: 'var(--c-wbal)', startOff: true,
       data: [...views.map((_, i) => wbalViews[i] ?? none), ...ro.map((r) => ({ t: r.samples.map((x) => (x.ms - r.startMs) / 1000), v: r.samples.map((x) => { const k = idx.get(x); return k === undefined ? null : bal[k] / 1000; }) }))] });
   }
   // Puls (ikke simulert) som egen linje med egen akse ytterst til høyre

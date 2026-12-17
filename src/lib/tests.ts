@@ -5,7 +5,7 @@
  */
 import type { SessionSummary } from './profile';
 
-export type TestId = 'sprint' | 'cp' | 'cdacrr' | 'stance';
+export type TestId = 'sprint' | 'cp' | 'step' | 'cdacrr' | 'stance';
 export type SessionKind = 'trening' | 'test' | 'ritt';
 /** Type og tester per trening (lagres med treningen). */
 export interface SessionMeta { kind?: SessionKind; tests?: TestId[] }
@@ -19,6 +19,10 @@ export const TESTS: TestDef[] = [
   {
     id: 'cp', name: 'CP-test (3 + 12 min)', noun: 'CP-test', gives: 'CP og W′, som bærer W′bal og vurderingen av intervaller', lifeDays: 56,
     rules: '15 min oppvarming. 3 min så hardt du klarer, 30 min rolig, så 12 min så hardt du klarer, jevnt fordelt. På banen er best.',
+  },
+  {
+    id: 'step', name: 'Progressiv belastningstest', noun: 'progressiv belastningstest', gives: 'LT1 og LT2 i watt og puls fra DFA-α1 (RR-opptak fra pulsbeltet)', lifeDays: 56,
+    rules: 'Rolig start, så like lange trinn (3–5 min) med fast økning (for eksempel +30 W) til α1 er under 0,5. Minst 4 hele trinn. Sitt, jevn kadens, pulsbeltet koblet til appen.',
   },
   {
     id: 'cdacrr', name: 'CdA/Crr-test', noun: 'CdA/Crr-test', gives: 'Rullemotstand og CdA skilt fra hverandre', lifeDays: 182,
@@ -52,6 +56,12 @@ export function checkTest(id: TestId, s: SessionSummary | undefined, best5: numb
     if (a < 1.15 * b) return { ok: false, why: '3 min er ikke klart høyere enn 12 min, så det ser ikke ut som to maksdrag.' };
     if (s.ftpFile && b < 0.9 * s.ftpFile) return { ok: false, why: `12 min (${b} W) er langt under FTP (${s.ftpFile} W), så det var trolig ikke fullt.` };
     return { ok: true, why: `3 min ${a} W og 12 min ${b} W.` };
+  }
+  if (id === 'step') {
+    const t = s.steps;
+    if (t === undefined) return { ok: false, why: 'Treningen må analyseres på nytt.' };
+    if (!t) return { ok: false, why: 'Fant ingen trapp med minst 4 like lange trinn og fast økning.' };
+    return { ok: true, why: `${t.n} trinn på ${String(t.stepS / 60).replace('.', ',')} min, +${t.stepW} W, ${t.fromW}–${t.toW} W.` };
   }
   if (id === 'stance') {
     const long = [...s.stances].filter((x) => x.laps >= 8).sort((x, y) => x.cda - y.cda);
