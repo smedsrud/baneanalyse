@@ -8,7 +8,7 @@
   import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
   import { gearInches } from './lib/gear';
   import { withSimulatedHr } from './lib/fake';
-  import { lapLaterals, halfLaterals, dataLateralAt, preStartLateral, postFinishLateral, lateralToOffset, FENCE } from './lib/line';
+  import { lapLaterals, halfLaterals, dataLateralAt, lateralToOffset, FENCE } from './lib/line';
   import { TrackGeometry, defaultParams, extraToLateral } from './lib/track3d';
   import { detect, segmentLabel, TYPE_LABEL, type Segment } from './lib/detect';
   import { intervalReport, type Cause, type IntervalRow } from './lib/analysis';
@@ -77,7 +77,7 @@
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import { parseHash, screenKeyOf, parentOf, barTitleOf, type Route } from './lib/route';
   import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
-  import { lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
+  import { batSectionsOf, latAtOf, laneOfF200, lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup, type DayMark } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
@@ -276,20 +276,7 @@
   const ridePmax = $derived.by(() => AF?.ridePmax ?? null);
   const balNow = $derived(wbalView ? valueAt(wbalView, cursor) : null);
   /** Seksjoner i batteriet: hver runde i draget som pågår (siden batteriet sist ladet). */
-  const batSections = $derived.by(() => {
-    if (!wbalView || !block) return [];
-    const p = block.passings;
-    const lv = (t: number) => valueAt(wbalView, t);
-    // Runder (og rullestart) fram til markøren
-    const laps: { label: string; a: number; b: number }[] = [];
-    if (view?.moveStart != null && cursor > view.moveStart) laps.push({ label: 'R', a: view.moveStart, b: Math.min(p[0], cursor) });
-    for (let k = 0; k < p.length - 1 && p[k] < cursor; k++) laps.push({ label: `${k + 1}`, a: p[k], b: Math.min(p[k + 1], cursor) });
-    const secs = laps.map((l) => ({ label: l.label, from: lv(l.a) ?? 0, to: lv(l.b) ?? 0 }));
-    // Bare draget som pågår: gå bakover så lenge rundene tappet
-    let i = secs.length - 1;
-    while (i > 0 && secs[i - 1].from - secs[i - 1].to > 0.05) i--;
-    return secs.slice(Math.max(i, secs.length - 12));
-  });
+  const batSections = $derived.by(() => batSectionsOf({ wbalView, block, view, cursor }));
   /**
    * Dragene fra gjenkjenningen, med start og slutt du har rettet på intervaller og harde drag (lagres per trening).
    * Rundene i draget (lapFrom–lapTo) regnes på nytt: hele runder som ligger innenfor.
@@ -332,18 +319,7 @@
    * Regnet fra hvor lang runden var (kadens × utveksling) mot en runde på svart. Ingen verdi i rullestarten
    * før første passering, der rundelengden ikke finnes. x = meter før start/mål (start og slutt på runden).
    */
-  function laneOf(r: (typeof f200s)[number]): { x0: number; x1: number; m: number }[] | null {
-    const deck = deckAll[r.segment.block];
-    if (!deck || r.segment.flyingLap == null) return null;
-    const j = r.segment.flyingLap, L = track.length;
-    const out: { x0: number; x1: number; m: number }[] = [];
-    for (let k = 0; k < deck.length; k++) {
-      const x0 = (j - k) * L, x1 = (j - k - 1) * L;
-      if (x1 > r.metersAt(r.t0) || x0 < r.metersAt(r.t1)) continue;
-      out.push({ x0, x1, m: deck[k] });
-    }
-    return out;
-  }
+  const laneOf = (r: (typeof f200s)[number]) => laneOfF200(r, deckAll, track);
   const lanes = $derived(new Map(f200s.map((r) => [r.segment.id, laneOf(r)])));
   /** Skjermen som forlates skjules straks og tar ikke plass, mens elementer som flyr til neste skjerm gjør ferdig turen. */
   function leave(node: HTMLElement) {
@@ -616,36 +592,7 @@
   /** Høyde i banen fra distanse per runde, eller per halvrunde med 100 m-passering (0 uten data fra sykkelcomputeren). */
   const lineAt = (t: number) => (laterals && block ? dataLateralAt(block, laterals, t, halfLats) : 0);
   /** Høyde i banen ved tid t, også i rullestarten og etter siste passering. */
-  function latAt(t: number, p = view?.positionAt(t) ?? null): number {
-    // Rullestart før første passering: sikkerhetssonen, så opp på banen og til linjen ved start/mål
-    if (view?.moveStart != null && p && p.lap === null && t < 0) return preStartLateral(p.meters, lineAt(0));
-    // Etter siste passering: ned i sikkerhetssonen på langsiden bak
-    const lastPass = block ? block.passings[block.passings.length - 1] : Infinity;
-    if (view?.hasRide && p && p.lap === null && t > lastPass) return postFinishLateral(p.meters, lineAt(lastPass));
-    // Runden før en F200: høyden per runde er et snitt, men vi vet at du går opp til vantet før dykket.
-    // Samme linje som spøkelset: opp fra midt på langsiden bak, langs vantet inn i sving 3, dykk ned til svart før start/mål.
-    if (p && block && view?.hasRide) {
-      const r = f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && t >= block.passings[x.segment.flyingLap - 1] && t < block.passings[x.segment.flyingLap]);
-      if (r) {
-        const pr = r.ideal?.profile ?? profile, x = track.length - p.meters, h0 = lineAt(t);
-        if (x <= pr.upFrom) {
-          const ss = (f: number) => { const q = Math.min(1, Math.max(0, f)); return q * q * (3 - 2 * q); };
-          if (x > pr.upTo) return h0 + (FENCE - h0) * ss((pr.upFrom - x) / (pr.upFrom - pr.upTo));
-          if (x > pr.diveFrom) return FENCE;
-          if (x > pr.diveTo) return FENCE * ss((x - pr.diveTo) / (pr.diveFrom - pr.diveTo));
-          return 0;
-        }
-      }
-      // Første del av den flygende runden: dykket endte på svart ved streken, så gli derfra opp til snitthøyden for runden
-      // (ellers hopper syklisten ved start/mål)
-      const fly = f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && t >= block.passings[x.segment.flyingLap] && t < block.passings[x.segment.flyingLap + 1]);
-      if (fly && p.meters < 25) {
-        const q = Math.min(1, Math.max(0, p.meters / 25));
-        return lineAt(t) * q * q * (3 - 2 * q);
-      }
-    }
-    return lineAt(t);
-  }
+  function latAt(t: number, p = view?.positionAt(t) ?? null): number { return latAtOf(t, p, { view, block, lineAt, f200s, blockIdx, profile, track }); }
   const lateral = $derived(latAt(cursor, pos));
   /** Rundebrikken i banevinduet: hvilken runde (av hvor mange) og hva den er i en F200 (tilløp, 200 m, utrulling). */
   const lapInfo = $derived.by(() => lapInfoOf({ block, view, f200s, blockIdx, cursor, pos }));

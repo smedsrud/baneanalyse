@@ -8,10 +8,11 @@ import type { TT } from './tt';
 import type { TrackConfig } from './track';
 import type { Block } from './types';
 import type { PowerMarks } from './wattColor';
-import type { BlockView, Position } from './model';
+import { valueAt, type BlockView, type Position } from './model';
 import { segmentLabel } from './detect';
 import { idealUsedAt } from './ideal';
-import { lapLaterals, FENCE } from './line';
+import { lapLaterals, preStartLateral, postFinishLateral, FENCE } from './line';
+import type { Profile as F200Line } from './ideal';
 
 /** Rundebrikken i banevinduet: hvilken runde (av hvor mange) og hva den er i en F200 (tilløp, 200 m, utrulling). */
 export function lapInfoOf(inp: { block: Block | null; view: BlockView | null; f200s: F200Report[]; blockIdx: number; cursor: number; pos: Position | null }) {
@@ -240,4 +241,69 @@ export function cardOf(inp: { block: Block | null; f200s: F200Report[]; interval
     if (s.block === blockIdx && cursor >= s.t1 && cursor <= s.t1 + 15) return { kind: 'interval' as const, title: segmentLabel(s), row };
   }
   return null;
+}
+
+/** W′-batteriet i avspillingen: energien per runde (og rullestart) fram til markøren, for draget som pågår. */
+export function batSectionsOf(inp: { wbalView: Parameters<typeof valueAt>[0] | null; block: Block | null; view: BlockView | null; cursor: number }) {
+  const { wbalView, block, view, cursor } = inp;
+
+  if (!wbalView || !block) return [];
+  const p = block.passings;
+  const lv = (t: number) => valueAt(wbalView, t);
+  // Runder (og rullestart) fram til markøren
+  const laps: { label: string; a: number; b: number }[] = [];
+  if (view?.moveStart != null && cursor > view.moveStart) laps.push({ label: 'R', a: view.moveStart, b: Math.min(p[0], cursor) });
+  for (let k = 0; k < p.length - 1 && p[k] < cursor; k++) laps.push({ label: `${k + 1}`, a: p[k], b: Math.min(p[k + 1], cursor) });
+  const secs = laps.map((l) => ({ label: l.label, from: lv(l.a) ?? 0, to: lv(l.b) ?? 0 }));
+  // Bare draget som pågår: gå bakover så lenge rundene tappet
+  let i = secs.length - 1;
+  while (i > 0 && secs[i - 1].from - secs[i - 1].to > 0.05) i--;
+  return secs.slice(Math.max(i, secs.length - 12));
+}
+
+/** Høyden i banen per runde i en F200 (fra distansen per runde), som felt langs meterne før start/mål. */
+export function laneOfF200(r: F200Report, deckAll: (number[] | null)[], track: TrackConfig): { x0: number; x1: number; m: number }[] | null {
+  const deck = deckAll[r.segment.block];
+  if (!deck || r.segment.flyingLap == null) return null;
+  const j = r.segment.flyingLap, L = track.length;
+  const out: { x0: number; x1: number; m: number }[] = [];
+  for (let k = 0; k < deck.length; k++) {
+    const x0 = (j - k) * L, x1 = (j - k - 1) * L;
+    if (x1 > r.metersAt(r.t0) || x0 < r.metersAt(r.t1)) continue;
+    out.push({ x0, x1, m: deck[k] });
+  }
+  return out;
+}
+
+/** Høyde i banen ved tid t, også i rullestarten, etter siste passering og rundt en F200 (opp til vantet og dykket). */
+export function latAtOf(t: number, p: Position | null, inp: { view: BlockView | null; block: Block | null; lineAt: (t: number) => number; f200s: F200Report[]; blockIdx: number; profile: F200Line; track: TrackConfig }): number {
+  const { view, block, lineAt, f200s, blockIdx, profile, track } = inp;
+  // Rullestart før første passering: sikkerhetssonen, så opp på banen og til linjen ved start/mål
+  if (view?.moveStart != null && p && p.lap === null && t < 0) return preStartLateral(p.meters, lineAt(0));
+  // Etter siste passering: ned i sikkerhetssonen på langsiden bak
+  const lastPass = block ? block.passings[block.passings.length - 1] : Infinity;
+  if (view?.hasRide && p && p.lap === null && t > lastPass) return postFinishLateral(p.meters, lineAt(lastPass));
+  // Runden før en F200: høyden per runde er et snitt, men vi vet at du går opp til vantet før dykket.
+  // Samme linje som spøkelset: opp fra midt på langsiden bak, langs vantet inn i sving 3, dykk ned til svart før start/mål.
+  if (p && block && view?.hasRide) {
+    const r = f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && t >= block.passings[x.segment.flyingLap - 1] && t < block.passings[x.segment.flyingLap]);
+    if (r) {
+      const pr = r.ideal?.profile ?? profile, x = track.length - p.meters, h0 = lineAt(t);
+      if (x <= pr.upFrom) {
+        const ss = (f: number) => { const q = Math.min(1, Math.max(0, f)); return q * q * (3 - 2 * q); };
+        if (x > pr.upTo) return h0 + (FENCE - h0) * ss((pr.upFrom - x) / (pr.upFrom - pr.upTo));
+        if (x > pr.diveFrom) return FENCE;
+        if (x > pr.diveTo) return FENCE * ss((x - pr.diveTo) / (pr.diveFrom - pr.diveTo));
+        return 0;
+      }
+    }
+    // Første del av den flygende runden: dykket endte på svart ved streken, så gli derfra opp til snitthøyden for runden
+    // (ellers hopper syklisten ved start/mål)
+    const fly = f200s.find((x) => x.segment.block === blockIdx && x.segment.flyingLap != null && t >= block.passings[x.segment.flyingLap] && t < block.passings[x.segment.flyingLap + 1]);
+    if (fly && p.meters < 25) {
+      const q = Math.min(1, Math.max(0, p.meters / 25));
+      return lineAt(t) * q * q * (3 - 2 * q);
+    }
+  }
+  return lineAt(t);
 }
