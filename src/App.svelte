@@ -38,6 +38,7 @@
   import F200Detail from './lib/components/F200Detail.svelte';
   import F200Page from './lib/components/F200Page.svelte';
   import IntervalPage from './lib/components/IntervalPage.svelte';
+  import SeriesPage from './lib/components/SeriesPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2861,30 +2862,10 @@
         {#if curSeries && seriesReport}
           {@const sr = curSeries}
           {@const parts = partsOf(sr.rows.map((x) => x.segment))}
-          {@const pc = partChart(parts)}
-          {@const wAvg = sr.rows.some((x) => x.avgW !== null) ? sr.rows.reduce((a, x) => a + (x.avgW ?? 0) * x.duration, 0) / sr.rows.reduce((a, x) => a + (x.avgW !== null ? x.duration : 0), 0) : null}
-          {@const kAvg = sr.rows.reduce((a, x) => a + x.kmh * x.duration, 0) / sr.rows.reduce((a, x) => a + x.duration, 0)}
-          <div class="hub own">
-            {#if dayStartMs}<p class="kicker"><button class="cfgl" onclick={() => nav('#/funnet')}>{dayName(dayStartMs)} ›</button></p>{/if}
-            <div class="hubtop">
-              <h1 class="hubh">{sr.label}</h1>
-              {#if !isTrackless(sr.rows[0].segment)}<button class="hubbtn" onclick={() => play(sr.rows[0].segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>{/if}
-              <button class="hubbtn fav" class:on={isFavSeries(sr.id)} onclick={() => toggleFavSeries(sr)} aria-pressed={isFavSeries(sr.id)} aria-label="Favoritt" title={isFavSeries(sr.id) ? 'Fjern som favoritt' : 'Marker som favoritt'}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button>
-              <button class="lnk rnd" onclick={() => setRoundSeries(!roundSeries)}>{roundSeries ? 'Avrundet – vis eksakt' : 'Rund av'}</button>
-            </div>
-            {@render note(sr.id)}
-            <div class="kpis">
-              <div><span>Drag</span><b>{sr.rows.length}</b><small>{fmtTime(sr.rows.reduce((a, x) => a + x.duration, 0))} til sammen</small></div>
-              {#if wAvg !== null}<div><span>Snittwatt</span><b><Roll value={wAvg} /></b><small>W</small></div>{/if}
-              {#if kAvg && !indoor}<div><span>Snittfart</span><b><Roll value={kAvg} digits={1} /></b><small>km/t</small></div>{/if}
-              {#if indoor && sr.rows[0].hrEnd !== null && sr.rows[sr.rows.length - 1].hrEnd !== null}<div><span>Puls ut, første → siste</span><b>{Math.round(sr.rows[0].hrEnd!)} → {Math.round(sr.rows[sr.rows.length - 1].hrEnd!)}</b><small>bpm</small></div>{/if}
-              {#if seriesReport.dropW !== null}<div><span>Siste mot første</span><b>{seriesReport.dropW >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropW).toFixed(1)}</b><small>% watt</small></div>{/if}
-              {#if kAvg && !isTrackless(sr.rows[0].segment)}<div><span>Fart, siste mot første</span><b>{seriesReport.dropKmh >= 0 ? '+' : '−'}{Math.abs(seriesReport.dropKmh).toFixed(1)}</b><small>%</small></div>{/if}
-            </div>
-            <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} hrMax={hrMaxUse} wholeLabel="Vis hele serien" onlyDrag={seriesOnly} ononly={(v) => (seriesOnly = v)}
-              segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))} />
-            <IntervalPanel report={seriesReport} speed={!indoor} onjump={play} onremove={(sg) => setInSeries(sg.id, false)} cda={cdaBySeg} wbal={wbalBySeg} />
-          </div>
+          <SeriesPage series={sr} report={seriesReport} chart={partChart(parts)} day={dayStartMs ? dayName(dayStartMs) : null} trackless={isTrackless(sr.rows[0].segment)} {indoor}
+            fav={isFavSeries(sr.id)} round={roundSeries} hrMax={hrMaxUse} {track} bind:seriesOnly cda={cdaBySeg} wbal={wbalBySeg}
+            segs={sr.rows.map((x): DaySeg => ({ id: x.segment.id, block: parts.findIndex((p) => p.block === x.segment.block), t0: x.segment.t0, t1: x.segment.t1, label: segmentLabel(x.segment), kind: 'interval', note: inOut(x), noteTop: hrInOut(x), go: () => nav(`#/intervall/${encodeURIComponent(x.segment.id)}`) }))}
+            onjump={play} ontogglefav={() => toggleFavSeries(sr)} onround={setRoundSeries} onremove={(id) => setInSeries(id, false)} {nav} {note} />
         {:else}
           <p class="muted">Fant ikke denne serien i treningen.</p>
         {/if}
@@ -3366,8 +3347,6 @@
   .ttgear { margin: 4px 0 14px; color: var(--text-secondary); font-size: 15px; }
   .ttgear b { color: var(--text-primary); }
   .ttan { margin: 14px 0 18px; padding-left: 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
-  .lnk.rnd { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
-  .lnk.rnd:hover { color: var(--brand-cyan); }
   .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .hubbtn.fav.on, .favb.on { color: var(--brand-yellow); }
   .fnote { fill: none; stroke: var(--text-secondary); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; margin-left: 6px; vertical-align: -2px; }
