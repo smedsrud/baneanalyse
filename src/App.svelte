@@ -45,6 +45,7 @@
   import OtherPage from './lib/components/OtherPage.svelte';
   import CdaPage from './lib/components/CdaPage.svelte';
   import ReportPage from './lib/components/ReportPage.svelte';
+  import InsightPage, { type MultiRow, type FeedDay } from './lib/components/InsightPage.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
   import { idealUsedAt, f200Profile } from './lib/ideal';
@@ -1712,14 +1713,10 @@
     try { await setSummary(curSid, $state.snapshot(A.summary) as SessionSummary); } catch { /* lagring utilgjengelig */ }
   }
   /** Flere treninger: hver analyseres for seg (egen FTP, W′ og utveksling), funnene samles på én side. */
-  /** Ett intervall inni en serie (rad i det samlede kortet). */
-  interface SubRow { id: string; n: number; w: number | null; kmh: number | null; hr: number | null; note: string; href: string; low: boolean }
-  interface MultiRow { hrNote?: string | null; cause?: Cause; causeAlt?: Cause[]; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
   /**
    * Feeden på funnsiden: alle lagrede treninger, nyeste først, med funnene som ble lagret da de ble analysert.
    * Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). Dager uten lagrede funn kan analyseres.
    */
-  interface FeedDay { sid: string; startMs: number; day: string; kicker: string; ftp: number | null; rows: MultiRow[] | null; stances: Stance[]; live: boolean; nLaps: number; hasRide: boolean; noTrack: boolean }
   const feedRows = $derived.by(() => feed.filter((d) => d.rows));
   const feed = $derived.by((): FeedDay[] => {
     const out: FeedDay[] = sessions.map((x) => {
@@ -2240,80 +2237,10 @@
 {/snippet}
 
 {#snippet insightBody()}
-  <div class="insight">
-    <button class="upl" onclick={() => nav('#/last-opp')}>
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" /></svg>
-      <span>Last opp treningsdata</span>
-    </button>
-    {#if testsDue.length}
-      <p class="tdue">{testsDue.map((x) => x.state === 'ute' ? `${x.t.name.split(' (')[0]} gikk ut ${new Date(x.until!).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' })}` : `${x.t.name.split(' (')[0]} går ut om ${x.left} ${x.left === 1 ? 'dag' : 'dager'}`).join(' · ')} · <button class="lnk" onclick={() => { void loadProfile(); nav('#/profil'); }}>Tester ›</button></p>
-    {/if}
-    {#if feedRows.length > 1 || favs.length || favSeries.length || favAny.length}
-      <div class="gpill" role="radiogroup" aria-label="Grupper funnene">
-        <button role="radio" aria-checked={groupBy === 'day'} class:on={groupBy === 'day'} onclick={() => (groupBy = 'day')}>Dag</button>
-        {#if feedRows.length > 1}<button role="radio" aria-checked={groupBy === 'type'} class:on={groupBy === 'type'} onclick={() => (groupBy = 'type')}>Øvelse</button>{/if}
-        {#if favs.length || favSeries.length || favAny.length}<button role="radio" aria-checked={groupBy === 'fav'} class:on={groupBy === 'fav'} onclick={() => (groupBy = 'fav')}>Favoritter</button>{/if}
-      </div>
-    {/if}
-    <button class="onlyt calb" onclick={() => nav('#/kalender')} title="Kalender">
-      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>Kalender
-    </button>
-    {#if feed.some((d) => d.noTrack) && feed.some((d) => !d.noTrack)}
-      <button class="onlyt" class:on={onlyTrack} aria-pressed={onlyTrack} onclick={() => setOnlyTrack(!onlyTrack)}>Bare bane</button>
-    {/if}
-    {#if groupBy === 'fav' && (favs.length || favSeries.length || favAny.length)}
-      <p class="favlnk"><button class="lnk" onclick={() => nav('#/favoritter')}>Sammenlign favoritter</button></p>
-      {@const favRows = feedRows.flatMap((d) => d.rows!).filter((r) => r.kind === 'f200' && favs.some((f) => f.sid === r.sid && f.segId === r.id))}
-      <FavLists {curSid} {dayName} where={(sid, nt) => whereMap[sid]?.label ?? (nt ? NO_TRACK : 'Asker')} open={(sid, href) => inSession(sid, () => nav(href))} />
-      {#if favRows.length}<ul class="fcards favcards">{#each favRows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>{/if}
-    {:else if groupBy === 'type' && feedRows.length > 1}
-      {@const allRows = feedRows.filter((d) => !onlyTrack || !d.noTrack).flatMap((d) => d.rows!)}
-      {#each [['tt', 'Tempoløp'], ['f200', 'F200'], ['interval', 'Intervaller']] as [k, title] (k)}
-        {@const rows = allRows.filter((r) => r.kind === k)}
-        {#if rows.length}
-          <h2 class="gh">{title}</h2>
-          <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, feed.find((d) => d.sid === r.sid)?.day ?? '')}{/each}</ul>
-        {/if}
-      {/each}
-    {:else}
-      {#each feedShown as d (d.sid)}
-        <h2 class="fday"><button class="fdd" onclick={() => inSession(d.sid, () => nav('#/funnet'))} title="Se hele dagen">{d.day}<span class="fdgo" aria-hidden="true">›</span></button><small class="where">{@render whereTag(whereMap[d.sid] ?? (d.noTrack ? { kind: 'outdoor', label: NO_TRACK } : { kind: 'track', label: 'Asker' }))}{feedKind(d.sid) ? ` · ${feedKind(d.sid)}` : ''}{d.kicker && !d.noTrack ? ` · ${d.kicker.replace(/\bF200\b/g, 'Flying 200m')}` : ''}{d.ftp ? ` · FTP ${d.ftp} W` : ''}</small></h2>
-        {#if d.rows}
-          {#if d.rows.length}
-            <ul class="fcards">{#each d.rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
-          {:else}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
-          {#if d.live}
-            {#if dragNow}{@render dragNote(dragNow)}{/if}
-            {#if stancesNow.length}{@render stanceNote(stancesNow, null, ttMarks.cda === 'yes')}{/if}
-            {#if sensorGaps.length}
-              <aside class="cfg" aria-label="Bolker uten sensordata">
-                <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
-                <div class="cfgb">
-                  {#each sensorGaps as g, k (k)}
-                    {@const which = g.from === g.to ? `Bolk ${g.from}` : `Bolk ${g.from}–${g.to}`}
-                    <p class="cfgh">{#if g.kind === 'tom'}<b>Ingen sensordata i {which.toLowerCase()} ({clock(g.t0)}–{clock(g.t1)}).</b> Verken watt, kadens eller puls, selv om sykkelcomputeren logget. Var den med på sykkelen, eller mistet den sensorene? Bolkene får bare rundetider.{:else}<b>{which} ({clock(g.t0)}–{clock(g.t1)}) har ikke korresponderende sykkeldata.</b> Viser kun rundetider fra banen.{/if}</p>
-                  {/each}
-                </div>
-              </aside>
-            {/if}
-            {#if rawRide && !rawRide.lapPresses.length && timing?.blocks.length}
-              <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
-                <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
-                <div class="cfgb">
-                  <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{align ? ` (forskyvning ${sign(align.offsetMs)} s, sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
-                  <button class="cfgl" onclick={() => nav('#/innstillinger')}>Sjekk synkroniseringen ›</button>
-                </div>
-              </aside>
-            {/if}
-          {:else if d.stances.length}{@render stanceNote(d.stances, d.sid, !!sessions.find((x) => x.id === d.sid)?.summary?.cdaOk)}{/if}
-        {:else}
-          <button class="fco fpend" disabled={analyzingN > 0} onclick={() => analyzeMissing()}><small>{d.noTrack ? 'Sykkeldata uten bane' : `${d.nLaps} runder, ${d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}`}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">{analyzingN > 0 ? `Analyserer (${analyzingN} igjen)` : 'Analyser ›'}</span></button>
-        {/if}
-      {/each}
-    {/if}
-
-    <p class="ifoot">Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart. For intervaller er tapet tiden som gikk da farten falt mot slutten, mot farten i første del (første runde, akselerasjonen, regnes ikke med). Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.</p>
-  </div>
+  <InsightPage {testsDue} bind:groupBy {feedRows} {favs} {favSeries} {favAny} {feed} {feedShown} {onlyTrack} {setOnlyTrack} {curSid} {dayName} {whereMap} {inSession} {nav}
+    {dragNow} {stancesNow} cdaOk={ttMarks.cda === 'yes'} {sensorGaps} {clock} noLapPress={!!rawRide && !rawRide.lapPresses.length && !!timing?.blocks.length} {align} {sign}
+    cdaOkOf={(sid) => !!sessions.find((x) => x.id === sid)?.summary?.cdaOk} {analyzingN} {analyzeMissing} {feedKind} ontests={() => { void loadProfile(); nav('#/profil'); }}
+    {fcard} {whereTag} {dragNote} {stanceNote} />
 {/snippet}
 
 {#snippet note(id: string)}
@@ -2662,7 +2589,6 @@
   .sbest { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; background: var(--brand-yellow); color: var(--brand-ink); }
   .sbar i { display: block; height: 100%; background: var(--brand-red); border-radius: 3px; }
   .ilist li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--grid); animation: tile-in 0.4s ease-out both; animation-delay: calc(var(--i) * 80ms + 120ms); }
-  .fcards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .fcard { display: flex; gap: 6px; align-items: stretch; animation: tile-in 0.35s ease-out both; }
   .fco { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
   .fco:hover { border-color: var(--grid-strong); }
@@ -2727,32 +2653,10 @@
   .ftally .tb i { display: block; height: 100%; border-radius: 3px; background: var(--brand-yellow); }
   .ftally .tc { font-variant-numeric: tabular-nums; }
   /* Feeden: hver dag skilt av dato, sted og segmenter */
-  .fday { display: flex; flex-direction: column; gap: 2px; margin: 26px 0 10px; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 17px; font-weight: 800; }
-  .insight > .fday:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
-  .fday .fdd { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px; font: inherit; color: var(--text-primary); }
-  .fday .fdd:hover { color: var(--brand-cyan); }
-  .fday .fdd:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; border-radius: 4px; }
-  .fday .fdd::first-letter { text-transform: uppercase; }
-  .fdgo { font-size: 20px; font-weight: 400; color: var(--text-secondary); }
-  .upl { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 4px 0 14px; padding: 12px 16px; border-radius: 12px;
-    border: 1.5px dashed var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-weight: 700; cursor: pointer; }
-  .upl:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }
-  .upl svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .fday small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
-  .fpend { width: 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
-  .fpgo { flex: none; font-size: 13px; font-weight: 700; color: var(--brand-yellow); }
   .feed { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .feed .fco { width: 100%; }
   .feed .fco.here { cursor: default; opacity: 0.75; }
-  .gpill { display: inline-flex; margin: 10px 0 4px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--grid); }
-  .gpill button { padding: 5px 14px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .gpill button.on { background: var(--brand-ink); color: var(--brand-cream); }
-  @media (prefers-color-scheme: dark) { .gpill button.on { background: var(--brand-cream); color: var(--brand-ink); } }
-  .gh { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 17px; font-weight: 800; }
-  .gh::first-letter { text-transform: uppercase; }
   .gh small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
-  .gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
-  .ifoot { margin: 18px 0 20px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
   /* Funnet i avspilleren: flytende boks som kan dras, med strek ned til stedet i banen */
   /* Merkelappen til spøkelset: liten tekst med en myk strek ned til rytteren */
   .leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
@@ -2784,13 +2688,7 @@
   .wtag svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .wtag svg .in { opacity: 0.45; stroke-width: 1.2; }
   .wtag svg .dot { fill: currentColor; stroke: none; }
-  .onlyt { margin: 0 0 10px 8px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
-  .calb { display: inline-flex; align-items: center; gap: 6px; }
-  .calb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-  .onlyt.on { border-color: var(--brand-cream); color: var(--text-primary); }
   .fstar { flex: none; margin-left: 6px; fill: var(--brand-yellow); vertical-align: -2px; }
-  .favcards { margin-top: 16px; }
-  .favlnk { margin: 0 0 8px; }
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
   .sp:disabled { opacity: 0.3; cursor: default; }
@@ -2878,8 +2776,6 @@
   /* Avspilling i logoens stil: svart og krem, fargestripene under når den spiller */
   .t { flex: none; font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; min-width: 52px; text-align: right; }
   .laps { border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; margin-top: 10px; }
-
-  .tdue { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
   .wheels label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; max-width: 380px; }
   .wheels label > span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
   .wheels .est { margin-bottom: 8px; }
