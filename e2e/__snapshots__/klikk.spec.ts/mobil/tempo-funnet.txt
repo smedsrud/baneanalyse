@@ -1,0 +1,35 @@
+‹
+søndag 6. des 2026
+Analysen fant 1
+ drag
+
+Etter distanse
+Vis bare drag
+
+0
+0
+100
+300
+15
+120
+600
+30
+140
+900
+45
+160
+1200
+60
+180
+Runde
+W
+km/t
+bpm
+9
+18:00
+Watt
+Fart, sensor
+Fart, bane (snitt per 100 m)
+W′bal
+Puls
+Tempoløp

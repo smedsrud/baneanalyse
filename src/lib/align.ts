@@ -157,7 +157,8 @@ export function fineAlign(blocks: Block[], ride: Ride, centerMs: number, rangeMs
     const c = cost(segIntegrals(blocks, cum, o)).cost;
     if (c < best.c) best = { o, c };
   }
-  const near = curve.filter((p) => p.c <= best.c * 1.05).map((p) => p.o);
+  // Med finjusteringen ligger beste forskyvning ofte mellom punktene i kurven: ta den med, ellers kan lista bli tom (±uendelig)
+  const near = [...curve.filter((p) => p.c <= best.c * 1.05).map((p) => p.o), best.o];
 
   const per = lapIntegrals(blocks, cum, best.o);
   const pairs: [number, number][] = [];

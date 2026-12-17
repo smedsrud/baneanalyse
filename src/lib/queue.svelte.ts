@@ -74,9 +74,11 @@ export class UploadQueue {
     this.d.onstart();
     // Lesingen skjer i workeren, så siden ikke hakker mens store FIT-filer dekodes
     const read: { timings: TimingItem[]; rides: RideItem[]; notes: string[] } = { timings: [], rides: [], notes: [] };
-    await Promise.all(files.map(async (f) => {
-      const r = await readInWorker(f);
-      if (!r.ok) { read.notes.push(r.error); return; }
+    // Leses samtidig, men behandles i rekkefølgen filene kom i, så radene i køen ikke avhenger av hvilken som ble lest ferdig først
+    const results = await Promise.all(files.map((f) => readInWorker(f)));
+    for (const [i, f] of files.entries()) {
+      const r = results[i];
+      if (!r.ok) { read.notes.push(r.error); continue; }
       const lower = f.name.toLowerCase();
       if (r.kind === 'timing') {
         const data = lower.endsWith('.csv') ? await f.text() : await f.arrayBuffer();
@@ -86,7 +88,7 @@ export class UploadQueue {
         rideInfo.set(item, { indoor: r.indoor, summary: r.indoorSummary });
         read.rides.push(item);
       }
-    }));
+    }
     for (const n of read.notes) this.items.push({ key: `e${Date.now()}${Math.random()}`, date: '', files: [], status: 'feil', waitUntil: 0, sids: [], msg: n });
     // Duplikater med en gang: filer som allerede ligger i en trening får sin egen rad med lenke, og går ikke i køen
     const known = await fileHashes().catch(() => new Map<string, string>());

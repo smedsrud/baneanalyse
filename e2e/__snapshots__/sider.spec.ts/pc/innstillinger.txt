@@ -1,0 +1,267 @@
+‹
+Innstillinger
+
+Banedata 2026-11-29_sporthive.csv · 10 bolker, 117 runder
+
+Sykkeldata Trening 2026-11-29 14:58.fit · hjulfart
+
+Last opp treningsdata
+Last ned rapport
+RYTTER
+Vekt
+
+Sammen med sykkelen 92,5 kg i fysikkmodellen. Ny vekt gjelder fra i dag; tidligere treninger beholder vekten de ble kjørt med.
+
+70
+75
+80
+85
+90
+95
+100
+85.0
+kg
+FTP
+
+Fra FIT-fila. Terskelen for W′ og for vurderingen av tilløpet.
+
+280
+285
+290
+295
+300
+305
+310
+315
+320
+325
+330
+335
+340
+280
+285
+290
+295
+300
+305
+310
+315
+320
+325
+330
+335
+340
+W
+W′ (anaerob kapasitet)
+
+Anslått fra treningen og FTP. Henger sammen med FTP: lavere FTP gir større W′. Treningen krever minst 12,6 kJ, aldri under 20. Typisk 15–30 kJ for sprintere.
+
+17.0
+17.5
+18.0
+18.5
+19.0
+19.5
+20.0
+20.5
+21.0
+21.5
+22.0
+22.5
+23.0
+17.0
+17.5
+18.0
+18.5
+19.0
+19.5
+20.0
+20.5
+21.0
+21.5
+22.0
+22.5
+23.0
+kJ
+Maks puls
+
+Ikke satt. Fila har bare høyeste puls i treningen (176). Brukes til puls i prosent av maks.
+
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182
+bpm
+Beste kadens for sprintwatt
+
+Der du har mest sprintwatt. Høyeste kadens i en full spurt på vanlig gir er et greit utgangspunkt; beste ligger gjerne litt under.
+
+Treningen: topp ca 1235 W ved 115 rpm.
+
+109
+110
+111
+112
+113
+114
+115
+116
+117
+118
+119
+120
+121
+109
+110
+111
+112
+113
+114
+115
+116
+117
+118
+119
+120
+121
+rpm
+SYKKEL
+Vekt
+
+Sykkelen alene.
+
+5
+6
+7
+8
+9
+10
+7.5
+kg
+Klinge
+
+Antall tenner foran. Tannhjulet bak finner appen selv i hver bolk.
+
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+T
+Hjulomkrets
+
+Mål den med en rulletest: sett et merke på dekket og gulvet, sitt på sykkelen med vanlig trykk i dekket, og trill nøyaktig én omdreining rett fram. Avstanden mellom merkene er omkretsen. Typisk 2070–2136 mm. 1 % feil gir ca 2 m feil per runde.
+
+2089
+2090
+2091
+2092
+2093
+2094
+2095
+2096
+2097
+2098
+2099
+2100
+2101
+2089
+2090
+2091
+2092
+2093
+2094
+2095
+2096
+2097
+2098
+2099
+2100
+2101
+mm
+Utveksling i treningen
+
+Sett klinge og målt hjulomkrets over. Til da regnes utvekslingen fra de raskeste rundene, som om de ble kjørt på svart strek. Ligger du på rød i dem, blir fart og distanse ca 2 % for lave.
+
+Bolk 1	60/15	106,7 in	8,512 m/tråkk	fra de raskeste rundene
+Bolk 2	60/15	106,7 in	8,512 m/tråkk	fra de raskeste rundene
+Bolk 3	60/15	106,7 in	8,512 m/tråkk	fra de raskeste rundene
+Bolk 4	60/14	114,7 in	9,152 m/tråkk	fra de raskeste rundene
+Bolk 5	60/14	114,7 in	9,152 m/tråkk	fra de raskeste rundene
+Bolk 6	60/14	114,7 in	9,152 m/tråkk	fra nærmeste bolk
+Bolk 7	60/14	114,7 in	9,152 m/tråkk	fra nærmeste bolk
+Bolk 8	60/14	114,7 in	9,152 m/tråkk	fra nærmeste bolk
+Bolk 9	60/14	114,7 in	9,152 m/tråkk	fra nærmeste bolk
+Bolk 10	60/14	114,7 in	9,152 m/tråkk	fra nærmeste bolk
+VISNING
+Animasjon under analysen
+Gjennomsiktig
+Litt mørkere
+Mørkere og uskarp
+SYNKRONISERING
+Tidsforskyvning, sykkelcomputer
+
+lap-trykk + finjustering. Lap-trykkene alene gir −4.3 s, så sensordataene er logget ca 2.4 s etter trykkene. Sannsynlig −3.3 til −1.3 s.
+
+Finn automatisk
+−2.2 s
+−2.1 s
+−2.0 s
+−1.9 s
+−1.8 s
+−1.7 s
+−1.6 s
+−1.5 s
+−1.4 s
+−2.2 s
+−2.1 s
+−2.0 s
+−1.9 s
+−1.8 s
+−1.7 s
+−1.6 s
+−1.5 s
+−1.4 s

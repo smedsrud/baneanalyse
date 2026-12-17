@@ -1,0 +1,78 @@
+‹
+Din profil
+
+0 banetreninger · Modellen 1.2 ›
+
+CP
+–
+W
+W′
+–
+kJ
+FTP i analysen
+–
+W
+Beste 5 s
+–
+W
+Makspuls
+–
+bpm
+Vekt
+85,0
+kg · sykkel 7,5
+Beste kadens
+115
+rpm for sprintwatt
+Wattkurve
+beste de siste 90 dagene
+Terskel og W′
+CP (kritisk effekt)
+–
+Trenger maksdrag på 3 og 12 min. Se CP-test under.
+FTP i analysen
+– W
+Hentes fra fila eller wattkurven
+W′
+–
+Anslås fra hver trening til wattkurven har lange drag
+Puls og RR
+
+Trappetest for Zwift
+
+Sittestilling
+Ingen stillinger ennå
+–
+Trenger rolige runder med jevn fart, for eksempel i oppvarmingen.
+Rullemotstand (Crr)
+0,0025
+Standard for tre med høyt dekktrykk. Kjør en CdA/Crr-test for ditt eget tall (se under).
+Tester
+
+Sprint Toppwatt (beste 5 s), som bærer F200 og sprintmodellen
+
+Ikke gjennomført.
+
+Slik gjør du testen
+
+CP-test (3 + 12 min) CP og W′, som bærer W′bal og vurderingen av intervaller
+
+Ikke gjennomført.
+
+Slik gjør du testen
+
+CdA/Crr-test Rullemotstand og CdA skilt fra hverandre
+
+Ikke gjennomført.
+
+Slik gjør du testen
+
+Posisjonstest CdA i hver stilling du bruker
+
+Ikke gjennomført.
+
+Slik gjør du testen
+Last opp filer
++
+Banedata, sykkeldata eller innetrening
+›

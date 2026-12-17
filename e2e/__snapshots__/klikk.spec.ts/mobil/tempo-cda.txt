@@ -1,0 +1,60 @@
+‹
+søndag 6. des 2026
+CdA
+Beste stilling
+0,36
+runde 3–6
+Jevne runder
+4
+median CdA 0,36
+Rullemotstand
+0,0025
+standard, ikke testet
+Bekreft målinger for fremtidige utregninger
+CdA 0,36
+runde 3–6
+Ikke med i modellen, sett én gang
+
+Bekrefter du, brukes alle stillingene over i profilen og i utregningene for andre dager. Uten bekreftelse blir en stilling med først når den er sett på 4 dager. Kan slås av igjen.
+
+0,30
+0,35
+0,40
+Runde
+0,36
+
+Én stilling gjennom dagen: CdA 0,36, 623 W for å holde 50 km/t.
+
+Stilling	CdA	Runder	Fart	Watt	W for 50 km/t	km/t på 300 W
+runde 3–6	0,360	4	30,2 km/t	150 W	623 W	38,7
+Mot typiske verdier
+0,15
+0,20
+0,25
+Bøyle
+0,30
+Oppreist
+0,36
+0,50
+0,60
+0,36
+
+Omtrentlige verdier fra vindtunnel- og banemålinger. Under 0,15 er ikke mulig for et menneske på sykkel; da er det nesten alltid hjulkjøring eller feil i dataene. Stiplet strek er din beste stilling i modellen.
+
+Regnestykket
+
+Runde 4, medianrunden i runde 3–6. Hver runde regnes slik, og stillingen er medianen av rundene.
+
+Watt fra wattmåleren	150 W	P	
+Tap i drivverket	− 3,0 W	(1 − η) · P	η = 0,98
+Til fartsendring	+ 0,0 W	½ · 1,03 · m · (v₂² − v₁²) / (2t)	v₁ runden før, v₂ runden etter, t rundetid · 1,03 for hjulene som roterer
+Rullemotstand	− 19,0 W	Crr · m · g · v	0,0025 · 92,5 kg · 9,81 · 8,40 m/s
+Igjen til luftmotstand	128,0 W	Pluft	
+CdA	0,360 m²	Pluft / (½ · ρ · v³)	128,0 / (0,5 · 1,2 · 8,40³)
+P watt fra wattmåleren, snitt over runden.
+v fart: distanse fra fartssensoren delt på rundetiden fra banen (30,2 km/t).
+m rytter og sykkel fra innstillingene (92,5 kg).
+Crr rullemotstand: standard for tre med høyt dekktrykk, ikke testet.
+ρ lufttetthet: 1,2 kg/m³, standard. Ikke målt; varierer med temperatur og trykk.
+η virkningsgrad i drivverket: 0,98, standard.
+g tyngdeakselerasjon: 9,81 m/s².

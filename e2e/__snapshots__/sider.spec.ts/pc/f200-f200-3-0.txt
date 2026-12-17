@@ -1,0 +1,390 @@
+‹
+søndag 29. nov 2026
+16:32:02
+F200 2
+Notater
+
+3 × F200
+‹
+2 av 3
+›
+
+Tid
+12.216
+s, 58.9 km/t
+Utførelse
+59
+% av ideell innsats, ca 11.970 s mulig
+Toppfart
+59.5
+km/t
+Toppwatt
+1220
+W
+Gir
+ca 60/14
+114.7 in
+
+Etter distanse
+
+0
+20
+120
+350
+35
+135
+700
+50
+150
+1050
+65
+165
+1400
+80
+180
+Runde
+W
+km/t
+bpm
+rollout
+79
+80
+81
+16:32
+Watt
+Fart, sensor
+Fart, bane (snitt per 100 m)
+W′bal
+Puls
+
+Watt langs banen deg mot ideell innsats
+
+0
+500
+1000
+W
+Beste 10 s: 935 W
+Start
+−600
+−500
+−400
+−300
+−200
+−100
+0
+100
+200
+meter fra start (minus = før start/mål)
+Deg
+Ideell innsats
+Beste 10 s (snitt)
+
+Hold markøren over figuren for watt. Den stiplede linjen er ideell innsats fra modellen: watten trappes opp over et halvt sekund eller så, og faller jevnt med trettheten inne i 200m. Det skraverte feltet er dine beste 10 s, med snittet som strek.
+
+Energi brukt (kJ) fra venstre kant, skravert = over terskel (W′)
+Høyde i banen snitt per runde, meter fra svart, fra rundelengden
+svart
+blå
+vant
+Rullestart fra sikkerhetssonen: høyde ikke målt
+4.9 m
+6.0 m
+0.0 m
+Start
+Ideell innsats: full gass herfra
+−600
+−500
+−400
+−300
+−200
+−100
+0
+100
+200
+meter fra start (minus = før start/mål)
+0
+35
+Deg, all energi
+Ideell innsats, all energi
+Deg over terskel (W′)
+Ideell innsats over terskel
+Hel runde
+Høyde i banen, snitt per runde
+
+Hold markøren over figuren for tall. Linjene er all energi du har tråkket fra venstre kant, det skraverte feltet er delen over terskel (W′), som er den som tømmes i en sprint. Ideell innsats kjører med din watt fram til opptrappingen.
+
+Fart vedstart/mål
+72
+Effektivttilløp
+93
+Full gassfør start/mål
+88
+W′bal vedstart/mål
+96
+Ingen taptinnsats
+84
+Fall fratoppfart
+62
+Tempogjennom 200m
+100
+Anaerobkapasitet brukt
+94
+W′ bruktpå 200m
+87
+Deg
+Ideell innsats (100)
+Fasene
+
+Din ideelle F200 med samme energi som du brukte: 11,97 s. Den ville øke jevnt mot 460 W fra 310 m før start/mål, på langsiden bak, og gi full gass 69 m før start/mål, i sving 3. Du kjørte 12,22 s, 0,25 s fra planen. Her er hvor tiden gikk:
+
+1
+Bygge høyde
+✓
+Bra
+
+Rolig inn og opp i banen med snitt 153 W, godt under terskel. Riktig utført.
+
+Hvor
+−616 → −400 m
+Tid
+39.5 s
+Energi
+6.0 kJ
+153 W i 39 s
+Over terskel
+0.0 kJ
+Fart ut
+23.8
+Snitt / topp
+153 / 267 W
+2
+Bygge fart
+✕
+Feil
+Taktikk
+krefter feil sted
+
+Tapt her: 0,12 s
+
+Snitt 190 W, under terskel, runden du lå høyest var i snitt 2,6 m over blå. Du startet opptrappingen 175 m før start/mål, i sving 1, med 28,8 km/t, mot 35,3 km/t på samme sted i din ideelle F200. Den bruker samme energi på en lengre og jevnere opptrapping, fra 310 m før start/mål, på langsiden bak, og får mer fart ut av den. Det kostet ca 0,12 s.
+
+Hvor
+−400 → −175 m
+Tid
+34.7 s
+Energi
+6.6 kJ
+190 W i 35 s
+Over terskel
+0.0/ 0.6 kJ
+Fart ut
+28.8/ 35.3
+Snitt / topp
+190 / 320 W
+3
+Sprint mot start
+✓
+Bra
+
+Tapt her: 0,03 s
+
+Du startet økningen 175 m før start/mål, i sving 1 og var i full innsats 7,0 s før start/mål. Med farten og energien du hadde der, var det beste å øke jevnt mot 610 W fra 175 m før start/mål, i sving 1, og gi full gass 69 m før start/mål, i sving 3. Toppfarten kom først 5,6 s inne i 200m (58,4 → 59,5 km/t), så farten ved start/mål var lavere enn den kunne vært.
+
+Hvor
+−175 → 0 m
+Tid
+18.3 s
+Energi
+12.2 kJ
+667 W i 18 s
+Over terskel
+6.5/ 5.6 kJ
+≈ 7.2 s på 1220 W
+Fart ut
+58.1/ 58.6
+Snitt / topp
+667 / 1220 W
+4
+Holde farten
+✕
+Feil
+Krefter
+for lite brukt
+
+Tapt her: 0,10 s
+
+58,4 → 57,2 km/t gjennom 200m, snitt 718 W, 94 % av det du klarer etter så lang tid i full innsats: det var krefter igjen. Med full innsats hele veien fra farten du hadde ved start/mål, var ca 12,11 s mulig. Målt av tidtakingen: første 100 m 6,146 s, andre 6,070 s (1,2 % raskere).
+
+Hvor
+0 → 200 m
+Tid
+12.2 s
+Energi
+8.8 kJ
+718 W i 12 s
+Over terskel
+5.0/ 6.2 kJ
+≈ 8.8 s på 879 W
+Fart ut
+55.7/ 60.0
+Snitt / topp
+718 / 879 W
+
+Tall etter skråstrek er ideell innsats.
+
+Analyse og tall ↓
+
+Med ideell innsats blir 200m ca 11,97 s, mot dine 12,22 s.
+
+Her brukte du energien tidligere enn ideell innsats: ca 0,7 kJ for tidlig mellom 92 m før start/mål og 67 m før start/mål (sving 3).
+
+Energi gir mest igjen 0–10 m inn i 200m (oppløpssiden): 1 kJ ekstra der gir ca 30 hundredeler raskere 200. Minst 190–200 m inn i 200m (oppløpssiden): ca 1 hundredel.
+
+Nøkkeltall
+Utførelse
+59
+%
+av ideell innsats
+Tid 200 m
+12.216
+s · 100 m: 6,146 + 6,070, ideell innsats ca 11.97
+Snittfart
+58.9
+km/t
+Utveksling
+114.7
+in
+ca 60/14 · 9,15 m per tråkk
+Maks / snitt på 200
+879
+/ 718
+W
+W′bal ved start/mål
+66 %
+13.1 kJ, 42 % ved mål
+Fartsøkning
+64
+m før start/mål, sving 3
+Toppfart
+59.5
+km/t, 91 m etter start/mål
+Toppwatt
+1220
+W, 20 m før start/mål
+Beste 5 s
+1054
+W, 59→-1 m før start/mål
+Beste 10 s
+935
+W, 76→-54 m før start/mål
+Hele vurderingen
+
+Du brukte 6,5 kJ av W′ før start/mål og hadde 58,2 km/t ved start/mål. Samme fart kan ifølge modellen kjøpes for ca 6,2 kJ: tilløp på terskelwatt (310 W), stigende opptrapping fra terskel 310 m før start/mål til ca 460 W ved hoppet, opp til vantet på langsiden bak, dykk ut av sving 4 (3,5 m), og hopp fra toppen ca 69 m før start/mål, i sving 3 (6,0 s, snitt ca 1033 W).
+
+Kadens på toppen inn i sving 3: 69 rpm, ideell innsats 72 rpm (beste kadens for sprintwatt antatt 115 rpm). For lav kadens på toppen gjør hoppet tungt: bygg mer fart før bakken.
+
+På 200m holdt du 718 W, 94 % av det du klarer etter like lang tid i full innsats. Det var krefter igjen.
+
+Størst forskjell: 91–29 m før start/mål (sving 3–4), 3,5 kJ mot 2,8 kJ ideell innsats.
+
+0,8 kJ gikk til fart som ble tapt igjen før dykket.
+
+Du var i full innsats 7,0 s før start/mål, mot 6,0 s med ideell innsats.
+
+Samlet: 59 % av ideell innsats.
+
+Strekninger
+Deler av banen
+Runde
+
+W′ kJ er energien over terskelwatt (310 W), den som tømmes i en sprint. Den er 0,0 der du ligger under terskel, selv om du tråkker. kJ totalt er all energi. Ideell innsats er samme fart ved start/mål med minst mulig W′, fra fysikkmodellen. Meter er regnet fra start/mål langs svart strek, minus før start/mål.
+
+Deg
+Ideell innsats
+Fet rad = 200m
+Strekning	Hvor	W′ kJ deg / ideell		Diff	km/t ut deg / ideell	kJ totalt	Snitt W
+Bygge høyde
+−616 → −600 m	oppløp inn	0.0/ 0.0	
+	+0.0	15.4/ 23.7	0.3	79
+−600 → −591 m	oppløp ut	0.0/ 0.0	
+	+0.0	16.5/ 23.7	0.2	110
+−591 → −529 m	sving 1–2	0.0/ 0.0	
+	+0.0	18.7/ 23.7	1.8	154
+−529 → −491 m	langsiden bak	0.0/ 0.0	
+	+0.0	20.9/ 23.7	1.7	238
+−491 → −429 m	sving 3–4	0.0/ 0.0	
+	+0.0	24.7/ 23.7	1.3	132
+−429 → −400 m	oppløp inn	0.0/ 0.0	
+	+0.0	23.7/ 23.7	0.6	149
+Bygge fart
+−400 → −391 m	oppløp ut	0.0/ 0.0	
+	+0.0	23.1/ 24.9	0.3	199
+−391 → −329 m	sving 1–2	0.0/ 0.0	
+	+0.0	27.6/ 31.3	1.4	134
+−329 → −291 m	langsiden bak	0.0/ 0.0	
+	−0.0	24.8/ 32.2	1.1	206
+−291 → −229 m	sving 3–4	0.0/ 0.2	
+	−0.2	30.3/ 38.3	1.7	169
+−229 → −200 m	oppløp inn	0.0/ 0.2	
+	−0.2	33.0/ 39.1	0.9	264
+−200 → −191 m	oppløp ut	0.0/ 0.1	
+	−0.1	30.5/ 39.3	0.4	318
+Sprint mot start
+−191 → −129 m	sving 1–2	0.4/ 0.6	
+	−0.2	40.6/ 43.2	3.0	357
+−129 → −91 m	langsiden bak	1.0/ 0.4	
+	+0.5	38.4/ 41.3	2.2	556
+−91 → −29 m	sving 3–4	3.5/ 2.8	
+	+0.7	52.9/ 51.0	5.4	882
+−29 → 0 m	oppløp inn	1.7/ 1.9	
+	−0.1	58.5/ 58.6	2.4	1092
+Holde farten
+0 → 9 m	oppløp ut	0.3/ 0.5	
+	−0.2	58.7/ 59.1	0.5	902
+9 → 71 m	sving 1–2	1.8/ 2.7	
+	−0.9	59.6/ 61.3	3.0	780
+71 → 109 m	langsiden bak	1.1/ 1.2	
+	−0.1	59.2/ 61.4	1.8	758
+109 → 171 m	sving 3–4	1.5/ 1.4	
+	+0.1	59.2/ 60.7	2.7	723
+171 → 200 m	oppløp inn	0.3/ 0.5	
+	−0.2	55.7/ 60.0	0.8	452
+Detaljer
+
+Tilløp: runde 1 +26 m, runde 2 +34 m (høyde i banen fra distanse per runde).
+
+i
+W′bal 66 % ved start/mål (13,1 kJ), 42 % ved mål. Tappet 6,5 kJ i tilløpet, 5,0 kJ på 200
+W′bal er hvor mye av W′ du har igjen underveis. W′ er arbeidet du kan gjøre over terskelwatt før du er tom; alt over terskel trekker fra, og under terskel hentes det sakte inn igjen (et anslag, innhentingen er usikker). Mest mulig bør være igjen til 200m.
+i
+Fart lagret ved start/mål 12,6 kJ bevegelsesenergi, for 6,5 kJ W′ brukt i tilløpet
+Farten du har med over streken er gratis på 200m. Mer lagret fart for mindre W′ betyr et bedre tilløp.
+i
+Fartsøkning 64 m før start/mål (5,4 s før), i sving 3. 38,1 → 59,5 km/t på 11,0 s, snitt 916 W
+Den siste økningen opp til toppfarten. Meter er målt langs svart strek. Sammenlign mellom forsøk.
+i
+Tidligere fartsøkninger i tilløpet 351 m før start/mål, 23 → 29 km/t, 165 W · 254 m før start/mål, 24 → 34 km/t, 188 W · 161 m før start/mål, 29 → 42 km/t, 445 W
+Fart som bygges og så tapes igjen (for eksempel når du går opp i banen) koster energi uten å gi fart ved start/mål.
+i
+Toppfart 59,5 km/t, 91 m etter start/mål (5,6 s etter), i langsiden bak
+Toppfarten kom inne i 200m: du akselererte etter start/mål (typisk for sent hopp). Se målet mot ideell innsats.
+i
+Toppwatt 1220 W, 20 m før start/mål (1,4 s før), i oppløpssiden
+Hvor den høyeste watten faktisk kom, i tilløpet eller på 200.
+i
+Beste 5 s 1054 W, fra 59 m før start/mål til 1 m etter start/mål (sving 4 til oppløpssiden)
+Høyeste snitt over vinduet i tilløpet og 200m. Vises som strek på hver side av svart strek i banen.
+i
+Beste 10 s 935 W, fra 76 m før start/mål til 54 m etter start/mål (sving 3 til sving 2)
+Høyeste snitt over vinduet i tilløpet og 200m. Vises som strek på hver side av svart strek i banen.
+✓
+Fartsfall gjennom 200 58,4 → 57,2 km/t (−2,1 %)
+Noe fall er normalt. Stort fall kan bety at kreftene ble brukt i tilløpet.
+i
+Rullestart til start/mål 39 s, 6,0 kJ, snitt 153 W (49 % av FTP)
+Fra sikkerhetssonen, opp på banen fra langsiden bak. Telles med i tilløpet. Tidtakingen ser ikke denne delen.
+i
+Energifordeling 24,8 kJ tilløp, 8,8 kJ på 200
+Sammenlign mellom forsøk: mindre i tilløpet med samme inngangsfart er bedre.
+
+Modellen: 92.5 kg, CdA 0,24 m² i sprintstilling (tilpasset så watten din gir tiden din på 200 m), terskel 310 W, sprintwatt 1187 W, holdt i ca 7 s full innsats og så fall med tidskonstant 10 s (tilpasset watten i denne F200-en), dykk 3.5 m ut av sving 4. Hopp med ideell innsats fra toppen: 69 m før start/mål (sving 3), 6.0 s, snitt 1033 W.

@@ -8,7 +8,9 @@
 - [x] Baneprofilen: Asker-målene og at hvert mål har en kilde (fant at `bankBend` manglet kilde).
 - [x] Fasit for hele analysen av eksempeldataene (`tests/__snapshots__/`): synk, drag, F200, funn og sammendraget. Er en endring i tallene ment: `npm test -- -u` og se over diffen.
 - [ ] Ekte filer fra flere dager som fasit (tempoløp, trappetest, økt uten bane, innetrening), lagt i `tests/data/`.
-- [ ] Tester av sidene (Playwright): sidetekstene før og etter, slik det gjøres for hånd ved oppdelingen av App.svelte i dag.
+- [x] Tester av sidene (17.12, Playwright, `e2e/`, `npm run test:sider`): sideteksten på 19 sider med eksempeldataene mot fasit (`e2e/__snapshots__`), på PC og mobil; klikk (rediger intervall, 2D/i banen, tempoløp med bryter); to treninger (feed, kalender, favoritter); feil (ødelagte filer i køen, uten watt, uten kadens, bare rundetider). Testen stopper ved feil i siden. Kjøres i GitHub Actions, med rapport og opptak ved feil. Tar ca 2,5 min.
+  - Fant to feil som er rettet: rekkefølgen i køen hang av hvilken fil workeren leste ferdig først, og synkteksten kunne si «sannsynlig +Infinity til −Infinity s» når beste forskyvning kom fra finjusteringen (`align.ts`, test i `tests/align.test.ts`).
+  - Sammenligner tekst, ikke skjermbilder og stiler (de avhenger av fonter og maskin). Stil og bilder sjekkes fortsatt for hånd ved store flyttinger av CSS.
 - [ ] Regler for gjenkjenning (`detect.ts`), W′bal og CdA med små konstruerte eksempler der svaret er kjent.
 
 ## Konseptet (fugleperspektiv, 16.12)

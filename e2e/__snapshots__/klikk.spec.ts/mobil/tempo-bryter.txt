@@ -1,0 +1,97 @@
+‹
+500 m tempo
+
+500 m tempo · start på 100 m-merket
+
+36,792 s
+
+112,7 in · ca 60/14 · 9,00 m per tråkk
+
+Notater
+Bekreftet: 500 m tempo
+Det var ikke et tempoløp
+
+Gjenkjent fra stående start (toppwatt 1150 W), start på 100 m-merket, 502 m, slutter på 500 m, snitt 742 W (239 % av FTP).
+
+Snitt
+742
+W
+Toppwatt
+1150
+W
+Første 5 s
+1105
+W
+Beste 5 s
+1146
+W
+Beste 10 s
+1011
+W
+Beste runde
+709
+W · runde 1
+W′bal ved mål
+20
+% · 3,9 kJ
+
+Etter distanse
+
+0
+0
+150
+0
+300
+100
+160
+5
+600
+200
+170
+10
+900
+300
+180
+15
+1200
+400
+190
+20
+Runde
+W
+Nm
+bpm
+W′ kJ
+9
+10
+11
+Beste 10 s · 1011 W
+Beste 5 s · 1146 W
+764 W
+18:04
+Watt
+Fart, sensor
+Fart, bane (snitt per 100 m)
+W′bal
+Puls
+Kraft (Nm, snitt per omdreining)
+Snittwatt
+Beste 10 s · 1011 W
+Beste 5 s · 1146 W
+
+Del	Tid	km/t	Watt	Av snitt	Endring	Fra start
+Første 5 s	5,00	–	1105	149 %	–	5,00
+5 s – 100 m	5,15	–	916	123 %	–	10,15
+100 m – 200 m	6,96	51,7	764	103 %	–	17,11
+200 m – 300 m	6,61	54,5	650	88 %	+2,7	23,72
+300 m – 400 m	6,52	55,2	579	78 %	+0,7	30,24
+400 m – 500 m	6,55	54,9	559	75 %	−0,3	36,79
+Runde 1	13,57	53,1	709	96 %		
+Runde 2	13,07	55,1	569	77 %		
+Toppfart 55,2 km/t på 300 m – 400 m. Holdt den til mål.
+Watten på siste del var 75 % av snittet.
+Starten: 1105 W de første 5 s, toppwatt 1150 W ved 28 rpm.
+Største kraft 392 Nm (snitt over en omdreining) ved 28 rpm, 0,8 s etter start.
+Første 5 s er begrenset av kadensen (snitt 49 rpm), ikke av kraften.
+▶
+Spill av på banen

@@ -1,0 +1,65 @@
+‹
+Last opp treningsdata
+Kalender
+søndag 29. nov 2026
+›
+Asker · 3 intervaller · 3 Flying 200m · FTP 310 W
+F200 1
+12,15 s → 12,04 s
+Full gass 4,5 s før start/mål, planen 5,7 s. Hopp fra toppen?
+Taktikk
+krefter feil sted
+eller
+Krefter
+for lite brukt
+avhenger av synken
+F200 2
+12,22 s → 11,97 s
+Opptrapping fra 175 m. 28,8 km/t der, ideell 35,3. For sent og brått?
+Taktikk
+krefter feil sted
+F200 3
+Best
+12,20 s → 12,12 s
+75 rpm over toppen. Toppfart først 4,5 s inn i 200. For sent hopp?
+Taktikk
+krefter feil sted
+Puls 127 før start (72 % av makspuls, 15 over best restituert). Kort pause?
+F200 samlet
+3 løp
+Felles for F200-ene: «Sprint mot start» tapte tid i 2 av 3 (snitt 0,07 s). Raskest var F200 1, den første.
+Sprint mot start
+2 av 3 · 0,07 s
+Bygge fart
+1 av 3 · 0,12 s
+Holde farten
+1 av 3 · 0,10 s
+Intervaller 3 × 3 min
+snitt 343 W
+Siste 4 % lavere enn første.
+1
+347 W
+44,1 km/t
+163 bpm
+raskere mot slutten · puls 146 før start
+›
+2
+346 W
+44,7 km/t
+166 bpm
+farten falt mot slutten, ca 1,5 s
+›
+3
+335 W
+43,7 km/t
+165 bpm
+farten falt mot slutten, ca 1,6 s
+›
+
+Godt grunnlag for CdA-utregning
+
+CdA 0,39 · runde 3–18
+
+Bolk 6–10 (18:09–18:49) har ikke korresponderende sykkeldata. Viser kun rundetider fra banen. Sykkelfila dekker ikke denne tiden: ble opptaket startet sent eller stoppet tidlig, eller går klokka på sykkelcomputeren feil? Juster tiden under synkroniseringen, eller last opp fila som dekker hele økta.
+
+Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart. For intervaller er tapet tiden som gikk da farten falt mot slutten, mot farten i første del (første runde, akselerasjonen, regnes ikke med). Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.
