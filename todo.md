@@ -192,7 +192,16 @@ Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favori
 - [x] Resten av sidene som egne komponenter (17.12), én commit per side: `F200ListPage`, `OtherPage` og `OwnMarksPage` (kategorisidene), `CdaPage`, `ReportPage` og `InsightPage` (feeden). Favoritter og kalender er bare noen få linjer rundt `FavLists` og `Calendar` og blir stående i App.
   - Sjekket på samme måte, og til slutt alle sidene mot main fra før oppdelingen startet: like, bortsett fra tilfeldige id-er i hjulene på innstillingene.
   - Pass på: `main` har klassen `screen <sidenavn>` (for eksempel `screen report`, `screen insight`), så en regel som `.report` eller `.insight` i App kan gjelde både main og en div i en komponent. Slike regler må bli stående i App.
-- [ ] Det som er igjen i App er rammen (toppen, navigasjonen, dialogene, opplasting), snippets som brukes flere steder (kortene i feeden, notater, favorittstjerna) og alle beregningene. Neste naturlige steg er å flytte beregningene for én trening ut av App (en egen modul eller `.svelte.ts`), så App blir mest ruting.
+- [x] Beregningene ut av App (17.12), én commit per gruppe, koden flyttet uendret til rene funksjoner som App kaller i `$derived`:
+  - `dayview.ts`: linjene og dragene i dagsgrafen, grafen og vurderingen på tempoløpssiden.
+  - `playview.ts`: det avspillingen viser (rundebrikken, merkene i banen, W′-batteriet og den ideelle F200-en, spøkelset, klokkene på gulvet, kortet etter et drag, høyden i banen og banefeltet i F200).
+  - `feedview.ts`: dagene i feeden, kalenderdagene og bolkene uten sensordata, med typene for feeden.
+  - `route.ts`: skjermene, tolkningen av adressen, tilbakeknappen og tittelen øverst.
+  - `sessioncalc.ts`: CdA-regnestykket, CdA i intervaller og tallene for egne drag.
+  - `ingest.ts`: lagring av opplastede filer (paring, innetrening, uten bane, sammenslåing av treninger lastet opp hver for seg).
+  - Sjekket hver gang med hele sammenligningen (alle sidene med eksempeldata, tempoløp, to treninger, innstillinger), og avspillingen gjennom hele F200-bolken og tempoløpet; opplastingen i flere omganger og duplikater for `ingest.ts`.
+- [ ] Det som er igjen i App (ca 2200 linjer): tilstanden (lastet trening, innstillinger, valg), køen og analysen i workeren (`enqueue`, `pump`, `analyze`, `analyzeMany`), effektene (avspillingsløkka, lagring), dialogene og snippets som brukes flere steder. Neste steg kan være en `.svelte.ts`-modul for køen, med tilstanden den eier.
+- [ ] Funnet underveis (fantes fra før): prosenten av makspuls i feeden («Puls 127 før start (72 % av makspuls …)») kan bli 70 % i stedet for 72 % når to treninger lastes opp samtidig. Det avhenger av om den andre treningen (med høyere makspuls) er analysert og profilen lastet på nytt før den åpne treningen regnes. Sett i ca 1 av 12 kjøringer, også på koden fra før oppdelingen.
 - [ ] Rydde stilene: de felles reglene (knappene øverst, kortene, tabellene, tallene) finnes nå i flere komponenter. Flytt dem til `app.css`, men sjekk at de ikke treffer elementer i barnekomponenter (for eksempel `.hubbtn svg` ville truffet ikonet i `TrackPlay`).
 - [ ] Etter hvert steg: sammenlign sidetekster og skjermbilder før/etter (to versjoner av appen side om side), som for modellen og favorittene.
 
