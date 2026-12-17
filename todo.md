@@ -1,5 +1,17 @@
 # TODO
 
+## Farger og uttrykk i grafene: sett av en hel kveld (17.12)
+Ikke landet. Ta det samlet, ikke bit for bit.
+- Regel som står: kropp i varme farger, sykkel i kalde, én farge per mål i alle grafer, terskler (LT1/LT2) nøytrale. Fargene ligger som `--c-*` i `src/app.css`.
+- Nå i appen: paletten «Kropp varm / Sykkel kald» (`Til inspirasjon/Screenshot 2026-12-17 at 21.45.14.png`). Ble for dempet: linjene har lik lyshet og flyter sammen.
+- Prøvd 17.12, med ekte data fra trappetesten (`Til inspirasjon/fargeforslag 17.12/`, åpne .html i nettleseren):
+  - `farger`: hierarki, én farge per familie, mer mettet. Ikke valgt.
+  - `polert`: mørkt glass, lys emalje, neon. For glødende.
+  - `eksklusiv`: grafitt og champagne, elfenben og blekk, midnatt og messing. Retningen «polert, eksklusivt», ikke avgjort.
+  - `retro`: paletten «Retro sport» (`Til inspirasjon/Screenshot 2026-12-17 at 23.17.53.png`). Ikke avgjort.
+- Må avgjøres: palett, lys og mørk modus (egen palett for hver?), strektykkelse og hierarki (hvilke linjer er hovedlinjer), glatting av kurver (vis glattet zoomet ut, ekte verdier zoomet inn?), typografi i grafene (versaler, seriff for tall), sonefarger (Seilers tre soner) og hvordan LT1/LT2 merkes.
+- Kjente feil uansett valg: LT1-etiketten kan havne oppå linjene; α1 legger seg over alt (eget felt under hovedgrafen?).
+
 ## F200 er fortsatt for dominerende i koden (kartlagt 17.12)
 F200 er det eneste draget med full analyse. Resten (intervall, tempoløp, serie, sprint) er gjenkjent og har egne sider, men ikke samme dybde.
 | Område | F200 | Resten |
