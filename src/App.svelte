@@ -42,6 +42,8 @@
   import PlayPanel from './lib/components/PlayPanel.svelte';
   import PlayStage from './lib/components/PlayStage.svelte';
   import F200ListPage from './lib/components/F200ListPage.svelte';
+  import OwnMarksPage from './lib/components/OwnMarksPage.svelte';
+  import OtherPage from './lib/components/OtherPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2692,42 +2694,10 @@
         {/if}
 
         {:else if screen.cat === 'egne'}
-          <section class="group">
-            <div class="cards">
-              {#each ownMarks as m (m.id)}
-                {@const st = markStats(m.block, m.a, m.b)}
-                <button class="card" onclick={() => nav(`#/merket/${encodeURIComponent(m.id)}`)}>
-                  <span class="ct">{m.label}</span>
-                  <span class="big">{fmtTime(m.b - m.a)}</span>
-                  <span class="sub">{st?.avgW != null ? `${Math.round(st.avgW)} W · ` : ''}{st?.kmh != null ? `${st.kmh.toFixed(1)} km/t · ` : ''}Bolk {m.block + 1}</span>
-                  <span class="go" aria-hidden="true">›</span>
-                </button>
-              {/each}
-            </div>
-          </section>
+          <OwnMarksPage {ownMarks} {markStats} {nav} />
         {:else}
         {#if sprints.length || otherBlocks.length}
-        <section class="group">
-                    <div class="cards">
-            {#each sprints as s (s.id)}
-              <button class="card sprint" onclick={() => play(s)}>
-                <span class="ct">{segmentLabel(s)}</span>
-                <span class="big">{fmtTime(s.t1 - s.t0)}</span>
-                <span class="sub">Spill av på banen</span>
-                <span class="go" aria-hidden="true">▶</span>
-              </button>
-            {/each}
-            {#each otherBlocks as i}
-              {@const b = timing.blocks[i]}
-              <button class="card block" onclick={() => playBlock(i)}>
-                <span class="ct">Bolk {i + 1} · {fmtClock(b.startMs)}</span>
-                <span class="big"><Roll value={b.lapTimes.length} /><small> runder</small></span>
-                <span class="sub">{blockTypes(i).length ? blockTypes(i).map((t) => TYPE_LABEL[t]).join(', ') : 'Rolig kjøring'}{#each blockTypes(i) as t}<i class="dot {t}"></i>{/each}</span>
-                <span class="go" aria-hidden="true">▶</span>
-              </button>
-            {/each}
-          </div>
-        </section>
+        <OtherPage {sprints} {otherBlocks} blocks={timing.blocks} {blockTypes} onplay={play} onplayblock={playBlock} />
         {/if}
         {/if}
       {:else if screen.name === 'f200'}
@@ -3037,7 +3007,6 @@
   @keyframes mi-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .mi { animation: none; } .burger svg path { transition: none; } }
 
-  .screen.cat .group:first-child { margin-top: 0; }
   .trimtimes b { color: var(--text-primary); font-size: 15px; }
   .lab2 input { font: inherit; font-size: 16px; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--grid-strong); border-radius: 10px; padding: 10px 12px; }
   .edit .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -3047,21 +3016,6 @@
   .edit .row { display: flex; gap: 8px; }
   /* Funnet */
   .meta { margin: 2px 0 6px; font-size: 13px; color: var(--text-secondary); }
-  .group { margin-top: 22px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
-  .card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 14px 40px 14px 16px; border-radius: 14px;
-    border: 1px solid var(--grid); background: var(--surface-1); transition: transform 0.15s ease, box-shadow 0.15s ease; }
-  .card:hover { background: var(--surface-1); transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); }
-  .card.best { border-color: var(--text-secondary); }
-  .card .ct { font-size: 13px; font-weight: 600; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .card .pot { font-style: normal; font-size: 11px; padding: 0 7px; border-radius: 8px; border: 1px solid var(--text-primary); color: var(--text-primary); }
-  .card .star { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: var(--brand-yellow); color: var(--brand-ink); }
-  .card .big { font-size: 30px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; line-height: 1.15; }
-  .card .big small { font-size: 14px; font-weight: 400; font-style: normal; color: var(--text-secondary); }
-  .card .sub { font-size: 13px; display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; }
-  .card .desc { color: var(--text-secondary); font-size: 12px; line-height: 1.35; margin-top: 4px; }
-  .card .go { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--text-secondary); }
-  @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--series-1); }
   .dot.f200 { background: var(--brand-red); }
   .dot.interval, .dot.tempo { background: var(--brand-cyan); }
