@@ -180,8 +180,10 @@ Mål: finne forsinkelsen mellom Karoo-strømmene (watt, fart, kadens, distanse) 
 - [ ] Gjennomgå resten av den utfyllende teksten, fortsatt teknisk.
 
 ## Oppdeling av App.svelte (startet 7.12, tunge steg, tas når det er kapasitet)
-Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favoritter, valg per trening), modellen i `modelLog.svelte.ts`, favorittene i `FavLists.svelte`, felles sidestiler i `app.css`. App.svelte er ca 4000 linjer.
-- [ ] Profilsiden som egen komponent (størst av de enkle: ca 120 linjer markup, mange beregninger i App som må følge med eller sendes inn).
+Gjort: én analyse (`analyseFull`), lagrede valg i egne moduler (notater, favoritter, valg per trening), modellen i `modelLog.svelte.ts`, favorittene i `FavLists.svelte`, felles sidestiler i `app.css`, profilsiden i `ProfilePage.svelte`. App.svelte er ca 3800 linjer.
+- [x] Profilsiden som egen komponent (17.12): `ProfilePage.svelte`, med RR-opptaket, opptakslisten og LT1/LT2. Spideren (`profAxes`), α1-serien og LT1/LT2, slettedialogen for RR og tallene øverst (FTP, W′, sprintstilling) regnes nå i komponenten. Det som også brukes andre steder (kurvene, CP, stillingene, Crr, testene, makspuls) regnes fortsatt i App og sendes inn som props. Stilene som bare profilen brukte er flyttet; de felles (kort, tabeller, overskrifter) er kopiert inn i komponenten, siden App sine stiler ikke når inn i en komponent. Fire `.tile`-regler som ikke lenger var i bruk noe sted er fjernet fra App.
+  - Sjekket før/etter med to bygg side om side (Chrome, eksempeldata og to kunstige RR-opptak, PC- og mobilbredde): samme sidetekst, samme beregnede stil og plassering for alle elementene, og like skjermbilder, tom profil, med data, med eldste opptak åpnet og med slettedialogen. Knappene (Modellen, Koble til trening, Bekreft som test, kortene, Last opp filer) gjør det samme som før.
+  - Neste gang: de felles stilene som nå finnes både i App og i komponenten bør flyttes til `app.css` (som for favorittene), når innstillinger og dagen også er delt ut og vi ser hvilke som er felles.
 - [ ] Innstillinger som egen komponent.
 - [ ] Dagen, dragsidene (F200, intervall, serie, tempoløp, eget drag) og avspillingen som egne komponenter. Størst og mest risiko.
 - [ ] Etter hvert steg: sammenlign sidetekster og skjermbilder før/etter (to versjoner av appen side om side), som for modellen og favorittene.
