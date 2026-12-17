@@ -20,14 +20,14 @@
   import Roll from './lib/components/Roll.svelte';
   import { send, receive } from './lib/flip';
   import Drawer from './lib/components/Drawer.svelte';
-  import { mean, max as maxOf, energyKJ, aboveKJ } from './lib/stats';
+  import { mean } from './lib/stats';
   import { pair, type TimingItem, type RideItem } from './lib/group';
   import { makeSession, saveSession, getSession, deleteSession, listSessions, usage as storageUsage, requestPersist, exportAll, importAll, allSessions, addRide, localDate, setSummary, setIndoorSummary, setMeta, saveIndoor, listIndoor, deleteIndoor, hashOf, fileHashes, type SessionInfo, type StoredSession, type StoredFile, type IndoorSession } from './lib/store';
   /** Banen for treninger uten tidtaking (bare sykkeldata). */
   const NO_TRACK = 'Ingen bane';
   import { type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, G, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
+  import { CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
   import { stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
@@ -76,6 +76,7 @@
   import { loadWeights, saveWeights, weightAt, recordWeight, type WeightEntry } from './lib/weight';
   import Calendar, { type CalDay } from './lib/components/Calendar.svelte';
   import { parseHash, screenKeyOf, parentOf, barTitleOf, type Route } from './lib/route';
+  import { cdaCalcOf, intervalCdaOf, markStatsOf } from './lib/sessioncalc';
   import { ttChartOf, ttReadOf, dayLinesOf, daySegsOf } from './lib/dayview';
   import { batSectionsOf, latAtOf, laneOfF200, lapInfoOf, powerMarksOf, idealBatOf, idealClocksOf, ghostOf, floorF200Of, floorTTOf, ttCovered, cardOf } from './lib/playview';
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup, type DayMark } from './lib/components/DayChart.svelte';
@@ -1314,26 +1315,8 @@
   const testsDue = $derived(testStatus.filter((x) => x.state === 'ute' || x.state === 'snart'));
   const modelVersions = MODEL_CHANGES.map((c) => ({ v: c.v, ms: new Date(c.date + 'T12:00:00').getTime(), title: c.title, text: c.text }));
   /** Regnestykket for én runde: medianrunden i stillingen, med alle leddene i watt. */
-  function cdaCalc(st: Stance) {
-    const ls = lapsCda.filter((l) => l.block === st.block && l.lap >= st.from && l.lap <= st.to).sort((a, b) => a.cda - b.cda);
-    const l = ls[Math.floor((ls.length - 1) / 2)];
-    const sl = l && steadyNow.find((x) => x.block === l.block && x.lap === l.lap);
-    if (!l || !sl) return null;
-    const m = riderKg + bikeKg, v = sl.kmh / 3.6;
-    const P = sl.w, wheel = ETA * P, loss = P - wheel, roll = crrDay * m * G * v, acc = sl.acc, air = wheel - acc - roll;
-    return { lap: l.lap, block: l.block, P, wheel, loss, roll, acc, air, v, m, cda: air / (0.5 * RHO * v ** 3) };
-  }
-  /**
-   * CdA i et intervall: median av de jevne rundene etter akselerasjonen (første runde regnes ikke med), med farten du
-   * faktisk kjørte (distanse fra sykkelen, ikke svart strek) og watt til fartsendring trukket fra. Minst to runder.
-   */
-  function intervalCda(sg: Segment): { cda: number; n: number } | null {
-    const m = riderKg + bikeKg;
-    const xs = steadyNow.filter((l) => l.block === sg.block && l.lap - 1 >= sg.lapFrom + 1 && l.lap - 1 <= sg.lapTo)
-      .map((l) => { const v = l.kmh / 3.6; return (ETA * l.w - l.acc - crrDay * m * G * v) / (0.5 * RHO * v ** 3); })
-      .filter((c) => c > 0.12 && c < 0.6).sort((a, b) => a - b);
-    return xs.length >= 2 ? { cda: xs[Math.floor(xs.length / 2)], n: xs.length } : null;
-  }
+  const cdaCalc = (st: Stance) => cdaCalcOf(st, { lapsCda, steadyNow, riderKg, bikeKg, crrDay });
+  const intervalCda = (sg: Segment) => intervalCdaOf(sg, { steadyNow, riderKg, bikeKg, crrDay });
   const cdaBySeg = $derived(Object.fromEntries((intervals?.rows ?? []).map((x) => [x.segment.id, intervalCda(x.segment)?.cda ?? null])));
   /**
    * Bolker uten sensordata: inne i opptaket uten watt, kadens og puls (Karoo var ikke med, eller mistet sensorene),
@@ -1561,18 +1544,7 @@
   let delMark = $state<Mark | null>(null);
   function saveMarks(m: Mark[]) { choices.setMarks(curSid, m); }
   /** Tall for et felt i en bolk. */
-  function markStats(bi: number, a: number, b: number) {
-    const v = views[bi], blk = timing?.blocks[bi];
-    if (!v || !blk) return null;
-    const pw = v.power[0], sp = v.speed.find((x) => x.key === 'raw') ?? v.speed[0], hr = v.hr[0];
-    const kmh = sp && sp.key !== 'lap' ? mean(sp, a, b) : null;
-    return {
-      dur: b - a, laps: blk.passings.filter((p) => p >= a && p <= b).length,
-      avgW: pw ? mean(pw, a, b) : null, maxW: pw ? maxOf(pw, a, b)?.v ?? null : null,
-      kj: pw ? energyKJ(pw, a, b) : null, wkj: pw && detection?.ftp ? aboveKJ(pw, a, b, detection.ftp) : null,
-      kmh, km: kmh !== null ? (kmh / 3.6) * (b - a) / 1000 : null, hr: hr ? mean(hr, a, b) : null,
-    };
-  }
+  const markStats = (bi: number, a: number, b: number) => markStatsOf(bi, a, b, { views, timing, ftp: detection?.ftp ?? null });
   /** Redigering av et drag: bolk, start, slutt og navn. */
   /** Utsnittet fra dagsgrafen som er i ferd med å lagres som segment. */
   let segSel = $state<DaySel | null>(null);
