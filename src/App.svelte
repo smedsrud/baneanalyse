@@ -36,6 +36,7 @@
   import Track3D from './lib/components/Track3D.svelte';
   import Chart from './lib/components/Chart.svelte';
   import F200Detail from './lib/components/F200Detail.svelte';
+  import F200Page from './lib/components/F200Page.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2776,38 +2777,9 @@
         {/if}
       {:else if screen.name === 'f200'}
         {#if curF200}
-          {@const r = curF200}
-          {@const fi = f200s.indexOf(r)}
-          {@const pc = partChart([{ block: r.segment.block, a: r.segment.t0, b: r.segment.t1 }])}
-          <div class="hub own">
-            <div class="hubtop">
-              <h1 class="hubh">{segmentLabel(r.segment)}</h1>
-              <button class="hubbtn" onclick={() => play(r.segment)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
-              <button class="hubbtn fav" class:on={isFav(r.segment.id)} onclick={() => toggleFav(r)} aria-pressed={isFav(r.segment.id)} aria-label="Favoritt" title={isFav(r.segment.id) ? 'Fjern som favoritt' : 'Marker som favoritt'}>
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>
-              </button>
-            </div>
-            {@render note(r.segment.id)}
-            {#if f200s.length > 1}
-              <p class="serie">
-                <button class="lnk" onclick={() => nav('#/f200')}>{f200s.length} × F200</button>
-                <span class="sernav">
-                  <button class="sp" disabled={fi <= 0} onclick={() => nav(`#/f200/${encodeURIComponent(f200s[fi - 1].segment.id)}`)} aria-label="Forrige">‹</button>
-                  {fi + 1} av {f200s.length}
-                  <button class="sp" disabled={fi >= f200s.length - 1} onclick={() => nav(`#/f200/${encodeURIComponent(f200s[fi + 1].segment.id)}`)} aria-label="Neste">›</button>
-                </span>
-              </p>
-            {/if}
-            <div class="kpis">
-              <div><span>Tid</span><b>{fmtLap(r.lapTime)}</b><small>s, {r.kmh.toFixed(1)} km/t{r.segment.id === fastestF200 && f200s.length > 1 ? ', raskest i dag' : ''}</small></div>
-              {#if r.scoreTotal !== null}<div><span>Utførelse</span><b>{r.scoreTotal}</b><small>% av ideell innsats{r.ideal && r.ideal.gainS > 0.02 ? `, ca ${fmtLap(r.lapTime - r.ideal.gainS)} s mulig` : ''}{r.segment.id === bestF200 && f200s.length > 1 ? ', best i dag' : ''}</small></div>{/if}
-              {#if r.topKmh !== null}<div><span>Toppfart</span><b>{r.topKmh.toFixed(1)}</b><small>km/t</small></div>{/if}
-              {#if r.peakW !== null}<div><span>Toppwatt</span><b>{Math.round(r.peakW)}</b><small>W</small></div>{/if}
-              {#if teethOf(r.segment.block) || r.gearInches}<div><span>Gir</span><b>{teethOf(r.segment.block) ?? `${r.gearInches?.toFixed(1)} in`}</b>{#if teethOf(r.segment.block) && r.gearInches}<small>{r.gearInches.toFixed(1)} in</small>{/if}</div>{/if}
-            </div>
-            <DayChart blocks={pc.blocks} lines={pc.lines} posAt={pc.posAt} {track} segs={[]} hrMax={hrMaxUse} wholeLabel="Vis hele F200" />
-            <F200Detail report={r} bare teeth={teethOf(r.segment.block)} potential={r.segment.id === potF200} lane={lanes.get(r.segment.id) ?? null} best={r.segment.id === bestF200} fastest={r.segment.id === fastestF200} />
-          </div>
+          <F200Page report={curF200} {f200s} {fastestF200} {bestF200} {potF200} teeth={teethOf(curF200.segment.block)} lane={lanes.get(curF200.segment.id) ?? null}
+            chart={partChart([{ block: curF200.segment.block, a: curF200.segment.t0, b: curF200.segment.t1 }])} hrMax={hrMaxUse} {track} fav={isFav(curF200.segment.id)}
+            onplay={() => play(curF200.segment)} ontogglefav={() => toggleFav(curF200)} {nav} {note} />
         {:else}
           <p class="muted">Fant ikke denne F200 i treningen.</p>
         {/if}
