@@ -5,9 +5,8 @@ import { mean, energyKJ, max, cv, aboveKJ } from './stats';
 import type { Series } from './types';
 import { kineticKJ } from './wbal';
 import { type TrackConfig, placeName, radius } from './track';
+import { defaultParams } from './track3d';
 import { gearInches } from './gear';
-/** Blå strek, meter fra svart langs dekket (målt i Asker, lik hele veien rundt). */
-const BLUE_M = 2.35;
 import { estimateCdA, flyingActual, idealF200, fitSprint, fitSprintEnvelope, fatigueWeight, pCap, cadFactorAt, PHYS, type Profile, idealWkj, idealKmhAt, idealUsedAt, kjValueMap, hillCompare, type DiveRow, type HillCase, holdPowerGain, idealWattAt, idealTotalAt, fitDrag, bestFromLine, type ValueSeg, type IdealResult } from './ideal';
 
 export type Verdict = 'good' | 'warn' | 'info';
@@ -855,7 +854,7 @@ export function f200Report(view: BlockView, seg: Segment, track: TrackConfig, o:
         return most.length ? Math.max(...most.map((x) => x.m)) : ks.reduce((a, b) => (b.f > a.f ? b : a)).m;
       })() : null;
       // Høyden som meter over blå strek (snittet for runden der du lå høyest)
-      const overBlue = lane !== null ? lane - BLUE_M : null;
+      const overBlue = lane !== null ? lane - defaultParams(track).blueStraight : null;
       const height = overBlue === null ? '' : Math.abs(overBlue) < 0.3 ? ', lå på blå' : overBlue > 0 ? `, runden du lå høyest var i snitt ${overBlue.toFixed(1)} m over blå` : `, runden du lå høyest var i snitt ${(-overBlue).toFixed(1)} m under blå`;
       ph2.text = `Snitt ${Math.round(ph2.avgW ?? 0)} W${w < 0.05 ? ', under terskel' : `, ${f1(w)} kJ over terskel`}${height}. `
         + (w > 0.4 ? `Du var over terskel her${eq(w, ph2.maxW)}. Hold igjen på watt og la sporvalget gi farten.` : 'Riktig utført.');

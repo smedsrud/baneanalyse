@@ -2,7 +2,7 @@
   import type { F200Report } from '../analysis';
 
   import { defaultParams } from '../track3d';
-  import { ASKER } from '../track';
+  import { trackFor } from '../trackprofile';
   let { report, lane = null }: { report: F200Report; lane?: { x0: number; x1: number; m: number }[] | null } = $props();
   const r = $derived(report);
 
@@ -30,11 +30,11 @@
   const wArea = $derived(cur.length ? `${line('you')} L${xs(cur[cur.length - 1].x).toFixed(1)} ${ys(0)} L${xs(cur[0].x).toFixed(1)} ${ys(0)} Z` : '');
   // Aksen: minus før start/mål, pluss inne i 200m
   // Hele runder: hver gang du passerer start/mål før 200m (200, 400, 600 … m før start/mål)
-  const L = 200;
+  const L = trackFor().config.length;
   const laps = $derived(Array.from({ length: Math.floor(X_MAX / L) }, (_, i) => (i + 1) * L).filter((x) => x <= X_MAX));
 
   // Høyde i banen: eget felt under energien, meter fra svart strek langs dekket
-  const tp = defaultParams(ASKER);
+  const tp = defaultParams(trackFor().config);
   const FENCE_M = Math.max(tp.widthStraight, tp.widthBend), BLUE_M = tp.blueStraight;
   /** Én strek per hel runde: snittet for runden, klippet til grafens bredde. */
   const laneCur = $derived((lane ?? []).filter((q) => q.x1 < X_MAX && q.x0 > X_MIN).map((q) => ({ ...q, a: Math.min(X_MAX, q.x0), b: Math.max(X_MIN, q.x1) })));

@@ -7,7 +7,8 @@
  * Endres analysen i App, må den endres her også (testskriptet sammenligner de to).
  */
 import type { Ride, TimingSession, RideSample } from './types';
-import { ASKER, radius } from './track';
+import { radius } from './track';
+import { trackFor } from './trackprofile';
 import { buildBlockView, fmtTime, type BlockView } from './model';
 import { fineAlign, offsetFromLapPresses, type AlignResult } from './align';
 import { calibrateGears, withBlockCadenceSpeed } from './gear';
@@ -74,7 +75,7 @@ export function analyseFull(inp: FullInput) {
   const { sid, timing, settings: S, profile: P, ttMarks, segFix } = inp;
   const inSeries = (x: { segment: { id: string } }) => !inp.notInSeries?.includes(x.segment.id);
   const rawRide = inp.ride;
-  const track = ASKER;
+  const track = trackFor().config;
   const tg3 = new TrackGeometry(track, defaultParams(track));
   const toHeight = extraToLateral(tg3, lateralToOffset, FENCE);
   const profile = (() => {

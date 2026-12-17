@@ -3,7 +3,8 @@
   import { parseTimingCsv } from './lib/parse/timing';
   import { parseRideFit } from './lib/parse/fit';
   import type { Ride, TimingSession } from './lib/types';
-  import { ASKER, radius } from './lib/track';
+  import { radius } from './lib/track';
+  import { trackFor } from './lib/trackprofile';
   import { fmtClock, fmtLap, fmtTime, valueAt, type BlockView } from './lib/model';
   import { fineAlign, offsetFromLapPresses, type AlignResult } from './lib/align';
   import { gearInches } from './lib/gear';
@@ -84,7 +85,8 @@
   import DayChart, { type DayBlock, type DayLine, type DaySeg, type DayGroup, type DayMark } from './lib/components/DayChart.svelte';
   import type { PowerMarks } from './lib/wattColor';
 
-  const track = ASKER;
+  /** Banen (baneprofilen). Asker for alle økter til banen kan velges per økt. */
+  const track = trackFor().config;
 
   let timing = $state.raw<TimingSession | null>(null);
   let rawRide = $state.raw<Ride | null>(null);
