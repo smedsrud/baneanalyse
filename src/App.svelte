@@ -41,6 +41,7 @@
   import SeriesPage from './lib/components/SeriesPage.svelte';
   import TTPage from './lib/components/TTPage.svelte';
   import MarkPage from './lib/components/MarkPage.svelte';
+  import DayPage from './lib/components/DayPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2550,22 +2551,11 @@
         </div>
 
       {:else if screen.name === 'found'}
-        <div class="hub">
-          <div class="hubtop">
-            {#if nDrag}<h1 class="hubh">Analysen fant <b><Roll value={nDrag} /></b> drag</h1>{:else}<h1 class="hubh">Analysen fant ingen strukturerte drag</h1>{/if}
-            {#if storedMv !== null && storedMv !== MODEL_VERSION}<button class="lnk avup" onclick={updateSummary} title="Feeden viser funnene fra modell {storedMv}">Analysert med modell {storedMv} · oppdater til {MODEL_VERSION}</button>{/if}
-            {#if sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'}{@render star(isFavAny('ritt'), () => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' }))}{/if}
-            {#if timing.blocks.length}<button class="hubbtn play" onclick={() => playBlock(0)} aria-label="Spill av hele treningen" title="Spill av hele treningen på banen"><TrackPlay size={26} /></button>{/if}
-          </div>
-          <DayChart blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={[...dayGroups, ...f200Group]}
-            posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }}
-            hidden={dayHidden} onlyDrag={dayOnly} ononly={(v) => saveHidden(dayHidden, v)}
-            onhide={(id, h) => saveHidden(h ? [...new Set([...dayHidden, id])] : dayHidden.filter((x) => x !== id), dayOnly)}
-            ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} />
-        {#if detection?.ttsRejected.length}<p class="serie">{#each detection.ttsRejected as r (r.id)}<button class="lnk" onclick={() => unrejectTT(r.id)}>Vis originalen: {r.event}</button>{/each}</p>{/if}
-        {#if !rawRide && efforts.length}<p class="muted">Last inn FIT fra sykkelcomputeren for watt, kadens og vurdering av utførelsen.</p>{/if}
-
-        </div>
+        <DayPage {nDrag} {storedMv} onupdate={updateSummary} ritt={sessions.find((x) => x.id === curSid)?.meta?.kind === 'ritt'} fav={isFavAny('ritt')}
+          ontogglefav={() => toggleFavAny({ id: 'ritt', kind: 'ritt', label: 'Ritt', now: dayStartMs ? dayName(dayStartMs) : '', href: '#/funnet' })} hasBlocks={timing.blocks.length > 0} onplayall={() => playBlock(0)}
+          blocks={dayBlocks} lines={dayLines} segs={daySegs} hrMax={hrMaxUse} onsegment={(x) => (segSel = x)} {track} groups={[...dayGroups, ...f200Group]}
+          posAt={(bi, t) => { const ps = views[bi]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }} hidden={dayHidden} onlyDrag={dayOnly} {saveHidden}
+          ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} ttsRejected={detection?.ttsRejected ?? []} onunreject={unrejectTT} fitHint={!rawRide && efforts.length > 0} {star} />
 
       {:else if screen.name === 'cda'}
         {@const m = riderKg + bikeKg}
@@ -3082,7 +3072,6 @@
   div.fco { cursor: default; }
   .ptests { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
   .ptests b { color: var(--text-primary); }
-  .avup { font-size: 13px; color: var(--text-secondary); }
   .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
   .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
   .ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
