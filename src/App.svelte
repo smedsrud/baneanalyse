@@ -39,6 +39,7 @@
   import F200Page from './lib/components/F200Page.svelte';
   import IntervalPage from './lib/components/IntervalPage.svelte';
   import SeriesPage from './lib/components/SeriesPage.svelte';
+  import TTPage from './lib/components/TTPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2789,58 +2790,10 @@
       {:else if screen.name === 'tt'}
         {#if curTT}
           {@const t = curTT}
-          {@const wb = wbalViews[t.block] ? valueAt(wbalViews[t.block]!, t.tf) : null}
-          {@const lapC = lapsCda.filter((x) => x.block === t.block && x.lap - 1 >= t.lapFrom && x.lap - 1 <= t.lapTo)}
-          {@const bestLap = t.splits.filter((x) => x.label.startsWith('Runde') && x.w !== null).reduce<TTSplit | null>((m, x) => (!m || x.w! > m.w! ? x : m), null)}
-          {@const wv = (x: number | null) => (x === null ? '–' : x)}
-          <div class="insight wide">
-            <p class="kicker">{t.event} · start på {t.startAt === 0 ? 'start/mål' : t.startAt === 100 ? '100 m-merket' : `pursuit ${t.startAt > 100 ? 'front' : 'back'} (${t.startAt} m)`}</p>
-            <div class="hubtop"><h1 class="ih"><em>{fmtTT(t.time)}</em> s</h1>{@render star(isFavAny(t.id), () => toggleFavAny({ id: t.id, kind: 'tt', label: t.event, now: `${fmtTT(t.time)} s`, href: `#/tempo/${encodeURIComponent(t.id)}` }))}</div>
-            {#if ttGear}<p class="ttgear"><b>{nb2(gearInches(ttGear.mpr), 1)} in</b> · {ttGear.estimated ? 'ca ' : ''}{ttGear.front}/{ttGear.rear} · {nb2(ttGear.mpr)} m per tråkk</p>{/if}
-            {@render note(t.id)}
-            <div class="ttconf">
-              <label class="ttsw big">
-                <input type="checkbox" role="switch" checked={ttMarks[t.id] === 'yes'} onchange={(e) => markTT(t.id, (e.currentTarget as HTMLInputElement).checked ? 'yes' : null)} />
-                <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{ttMarks[t.id] === 'yes' ? `Bekreftet: ${t.event}` : `Bekreft at dette var ${t.event}`}</span>
-              </label>
-              <button class="linkbtn" onclick={() => { markTT(t.id, 'no'); nav('#/funnet'); }}>Det var ikke et tempoløp</button>
-            </div>
-            <p class="gnote">Gjenkjent fra {t.reasons.join(', ')}.</p>
-            <div class="kpis ttk">
-              <div><span>Snitt</span><b>{t.avgW === null ? '–' : Math.round(t.avgW)}</b><small>W</small></div>
-              <div><span>Toppwatt</span><b>{wv(t.w.peak)}</b><small>W</small></div>
-              <div><span>Første 5 s</span><b>{wv(t.w.first5)}</b><small>W</small></div>
-              <div><span>Beste 5 s</span><b>{wv(t.w.best5)}</b><small>W</small></div>
-              <div><span>Beste 10 s</span><b>{wv(t.w.best10)}</b><small>W</small></div>
-              {#if bestLap}<div><span>Beste runde</span><b>{Math.round(bestLap.w!)}</b><small>W · {bestLap.label.toLowerCase()}</small></div>{/if}
-              {#if wb !== null && wSizeKj}<div><span>W′bal ved mål</span><b>{Math.round((100 * wb) / wSizeKj)}</b><small>% · {nb2(wb, 1)} kJ</small></div>{/if}
-            </div>
-            {#if ttChart}<DayChart blocks={ttChart.blocks} lines={ttChart.lines} posAt={ttChart.posAt} {track} segs={ttChart.segs} marks={ttChart.marks} lapLabel={ttLapLabel} placeLaps={1} distAt={(_bi, x) => { const b = timing?.blocks[t.block], v = views[t.block]; return b && v && x >= t.ts && x <= t.tf ? Math.min(t.dist, Math.round(ttCovered(t, b.passings, v, track.length, x))) : null; }} hrMax={hrMaxUse} wholeLabel="Vis hele løpet" />{/if}
-            <div class="tablewrap ttt">
-              <table>
-                <thead><tr><th>Del</th><th>Tid</th><th>km/t</th><th>Watt</th><th>Av snitt</th><th>Endring</th><th>Fra start</th></tr></thead>
-                <tbody>
-                  {#each t.parts as x, k (k)}
-                    {@const prev = t.parts.slice(0, k).reverse().find((y) => y.kmh !== null)}
-                    <tr class="ttkm"><td>{x.label}</td><td>{nb2(x.time)}</td><td>{x.kmh === null ? '–' : nb2(x.kmh, 1)}</td>
-                      <td>{x.w === null ? '–' : Math.round(x.w)}</td><td>{x.w !== null && t.avgW ? `${Math.round((100 * x.w) / t.avgW)} %` : '–'}</td>
-                      <td>{x.kmh !== null && prev?.kmh != null ? `${Math.abs(x.kmh - prev.kmh) < 0.05 ? '±' : x.kmh > prev.kmh ? '+' : '−'}${nb2(Math.abs(x.kmh - prev.kmh), 1)}` : '–'}</td><td>{nb2(x.at)}</td></tr>
-                  {/each}
-                  {#if t.km.length}{#each t.splits.filter((x) => x.label.startsWith('Runde')) as x (x.label)}<tr><td>{x.label}</td><td>{nb2(x.time)}</td><td>{nb2(x.kmh, 1)}</td><td>{x.w === null ? '–' : Math.round(x.w)}</td><td>{x.w !== null && t.avgW ? `${Math.round((100 * x.w) / t.avgW)} %` : '–'}</td><td></td><td></td></tr>{/each}{/if}
-                </tbody>
-              </table>
-            </div>
-            {#if ttRead.length || lapC.length >= 3}
-              <ul class="ttan">
-                {#each ttRead as n, k (k)}<li>{n}</li>{/each}
-                {#if lapC.length >= 3}
-                  {@const cda = [...lapC.map((x) => x.cda)].sort((a, b) => a - b)[Math.floor(lapC.length / 2)]}
-                  <li>CdA i de jevne rundene ca {nb2(cda)}.{bestStance && cda - bestStance.cda > 0.012 ? ` I din raskeste stilling (${nb2(bestStance.cda)}) ville samme watt gitt ca ${nb2((speedAt(t.avgW ?? 0, bestStance.cda, riderKg + bikeKg, crrDay) * 3.6 - (t.dist / t.time) * 3.6), 1)} km/t mer.` : ''}</li>
-                {/if}
-              </ul>
-            {/if}
-            <button class="btn-primary playbtn" onclick={() => { focus = null; cursor = Math.max(0, t.ts - 5); blockIdx === t.block || selectBlock(t.block); cursor = Math.max(0, t.ts - 5); nav(`#/spill/${t.block}`); }}><span aria-hidden="true">▶</span> Spill av på banen</button>
-          </div>
+          <TTPage {t} wbalView={wbalViews[t.block]} {lapsCda} {ttGear} {ttMarks} {ttChart} {ttLapLabel} hrMax={hrMaxUse} {wSizeKj} {ttRead} {bestStance} {riderKg} {bikeKg} {crrDay} {track}
+            distAt={(_bi, x) => { const b = timing?.blocks[t.block], v = views[t.block]; return b && v && x >= t.ts && x <= t.tf ? Math.min(t.dist, Math.round(ttCovered(t, b.passings, v, track.length, x))) : null; }}
+            fav={isFavAny(t.id)} ontogglefav={() => toggleFavAny({ id: t.id, kind: 'tt', label: t.event, now: `${fmtTT(t.time)} s`, href: `#/tempo/${encodeURIComponent(t.id)}` })} {markTT}
+            onplay={() => { focus = null; cursor = Math.max(0, t.ts - 5); blockIdx === t.block || selectBlock(t.block); cursor = Math.max(0, t.ts - 5); nav(`#/spill/${t.block}`); }} {nav} {note} {star} />
         {:else}
           <p class="muted">Fant ikke tempoløpet i treningen.</p>
         {/if}
@@ -3109,14 +3062,9 @@
   .ficon.good { color: var(--brand-yellow); }
   .ficon.good svg { fill: currentColor; stroke: none; }
   .fbcost small { display: block; font-size: 11px; font-style: normal; font-weight: 600; letter-spacing: 0; text-align: right; color: rgb(239 229 211 / 0.7); }
-  .linkbtn { border: 0; background: none; padding: 6px 2px; font-size: 14px; font-weight: 600; color: var(--text-secondary); }
-  .linkbtn:hover { background: none; color: var(--text-primary); }
   /* Nøkkelfunn: konklusjon først, alle F200 i en stripe, så det vi så, nummerert */
   .insight { max-width: 680px; margin: 0 auto; }
-  .insight.wide { max-width: none; }
   .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
-  .ih { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
-  .ih em { font-style: italic; font-weight: 900; }
   .ilead { margin: 8px 0 18px; font-size: 17px; line-height: 1.45; color: var(--text-secondary); text-wrap: pretty; }
   .ov { display: grid; border-top: 6px solid transparent; border-image: var(--stripes) 1; }
   .ovh, .ovr { display: grid; grid-template-columns: minmax(9em, 1.1fr) 5.5em 6.2em minmax(0, 2fr) 5em; gap: 8px 12px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--grid); }
@@ -3183,16 +3131,7 @@
   .ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .ttsw.inl { flex-direction: row; gap: 10px; padding: 0; margin-top: 8px; background: none; border: 0; font-size: 13px; color: var(--text-primary); }
   .ttsw.big { flex-direction: row; gap: 10px; padding: 10px 14px; font-size: 14px; color: var(--text-primary); }
-  .ttconf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; }
   .ttnote { font-size: 15px !important; color: var(--text-primary) !important; }
-  .ttt { margin-top: 14px; max-width: 100%; overflow-x: auto; }
-  .insight.wide { min-width: 0; }
-  @media (max-width: 560px) { .ttt table { font-size: 13px; } .ttt th, .ttt td { padding: 6px 5px; white-space: nowrap; } }
-  .ttt table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .ttt th, .ttt td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
-  .ttt th:first-child, .ttt td:first-child { text-align: left; }
-  .ttt tr.ttkm td { font-weight: 700; }
-  .insight .playbtn { margin-top: 16px; }
   .fser { padding: 0; }
   .fserh { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 11px 13px 8px; border: 0; background: none; text-align: left; }
   .freps { list-style: none; margin: 0; padding: 0 6px 6px; display: grid; gap: 2px; }
@@ -3283,10 +3222,9 @@
   .gh { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 17px; font-weight: 800; }
   .gh::first-letter { text-transform: uppercase; }
   .gh small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
-  .gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
   .gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
   .ifoot { margin: 18px 0 20px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
-  @media (max-width: 480px) { .srow { grid-template-columns: 1fr auto 6.5em; } .sbar { display: none; } .ih { font-size: 26px; } }
+  @media (max-width: 480px) { .srow { grid-template-columns: 1fr auto 6.5em; } .sbar { display: none; } }
   /* Funnet i avspilleren: flytende boks som kan dras, med strek ned til stedet i banen */
   /* Merkelappen til spøkelset: liten tekst med en myk strek ned til rytteren */
   .ghosttag { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
@@ -3343,10 +3281,6 @@
   .hubname:hover { text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 6px; }
   .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hub.own .kpis { margin-top: 14px; }
-  .kpis.ttk { margin-top: 20px; }
-  .ttgear { margin: 4px 0 14px; color: var(--text-secondary); font-size: 15px; }
-  .ttgear b { color: var(--text-primary); }
-  .ttan { margin: 14px 0 18px; padding-left: 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
   .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .hubbtn.fav.on, .favb.on { color: var(--brand-yellow); }
   .fnote { fill: none; stroke: var(--text-secondary); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; margin-left: 6px; vertical-align: -2px; }
@@ -3449,7 +3383,6 @@
   /* Intervall */
   .ihero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
   .ihero .time b { font-size: 44px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; }
-  .playbtn { display: inline-flex; gap: 8px; align-items: center; }
 
   /* Avspilling: banen i fullskjerm, alt annet i skuffen */
   .screen.play { padding: 0; max-width: none; }
@@ -3541,7 +3474,6 @@
   @media (max-width: 600px) {
     .brand .mk { width: 84px; }
     .lead { font-size: 18px; }
-    .playbtn { width: 100%; justify-content: center; }
   }
   @media (max-width: 380px) { .brand { display: none; } }
   /* Telefon liggende: kompakt toppfelt */
