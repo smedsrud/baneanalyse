@@ -27,8 +27,8 @@
   const NO_TRACK = 'Ingen bane';
   import { type TT, type TTSplit } from './lib/tt';
   import AeroBadge from './lib/components/AeroBadge.svelte';
-  import { RHO, ETA, G, ROT, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
-  import { stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, wattAt, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
+  import { RHO, ETA, G, CAD_OPT_DEFAULT, MODEL_VERSION, MODEL_CHANGES, CDA_NOTE_MIN_LAPS } from './lib/constants';
+  import { stances, summarize, speedAt, fitCp, bestCurve, stanceGroups, STANCE_MIN_DAYS, powerCurve, torqueCurve, latestDragTest, CRR_DEFAULT, type ProfileInput, type Stance, type DragTest, type SessionSummary } from './lib/profile';
   import Home from './lib/components/Home.svelte';
   import Loader from './lib/components/Loader.svelte';
   import Chart from './lib/components/Chart.svelte';
@@ -44,6 +44,7 @@
   import F200ListPage from './lib/components/F200ListPage.svelte';
   import OwnMarksPage from './lib/components/OwnMarksPage.svelte';
   import OtherPage from './lib/components/OtherPage.svelte';
+  import CdaPage from './lib/components/CdaPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -66,8 +67,6 @@
   import { curvesOf, type FavF200, type FavSeries } from './lib/favorites';
   import { favStore, type Fav } from './lib/favs.svelte';
   import FavLists from './lib/components/FavLists.svelte';
-  import CdaChart from './lib/components/CdaChart.svelte';
-  import CdaScale from './lib/components/CdaScale.svelte';
   import PickDialog from './lib/components/PickDialog.svelte';
   import ModelPage, { type ModelCard, type ModelEvent } from './lib/components/ModelPage.svelte';
   import ProfilePage from './lib/components/ProfilePage.svelte';
@@ -2559,131 +2558,9 @@
           ondelete={(id) => (delMark = ownMarks.find((m) => m.id === id) ?? null)} ttsRejected={detection?.ttsRejected ?? []} onunreject={unrejectTT} fitHint={!rawRide && efforts.length > 0} {star} />
 
       {:else if screen.name === 'cda'}
-        {@const m = riderKg + bikeKg}
-        {@const multi = new Set(lapsCda.map((x) => x.block)).size > 1}
-        {@const rl = (s: { block: number; from: number; to: number }) => `${multi ? `bolk ${s.block + 1}, ` : ''}${s.from === s.to ? `runde ${s.from}` : `runde ${s.from}–${s.to}`}`}
-        {@const byCda = [...stancesNow].sort((a, b) => a.cda - b.cda)}
-        {@const pick = (cdaPick !== null ? stancesNow[cdaPick] : null) ?? byCda[0] ?? null}
-        {@const calc = pick ? cdaCalc(pick) : null}
-        {@const ivs = (intervals?.rows ?? []).map((x) => ({ x, c: intervalCda(x.segment) })).filter((y) => y.c)}
-        <div class="hub own">
-          <div class="hubtop"><h1 class="hubh">CdA</h1></div>
-          {#if lapsCda.length}
-            <div class="kpis">
-              {#if byCda.length}<div><span>Beste stilling</span><b>{nb2(byCda[0].cda)}</b><small>{rl(byCda[0])}</small></div>{/if}
-              <div><span>Jevne runder</span><b>{lapsCda.length}</b><small>median CdA {nb2([...lapsCda].sort((a, b) => a.cda - b.cda)[Math.floor(lapsCda.length / 2)].cda)}</small></div>
-              <div><span>Rullemotstand<AeroBadge verified={!!crrSrc} text={aeroTip} /></span><b>{crrTxt(crrDay)}</b><small>{crrSrc ? `test ${crrSrc.day}` : 'standard, ikke testet'}</small></div>
-            </div>
-            {#if stancesNow.length}
-              {@const ok = ttMarks.cda === 'yes'}
-              <section class="cdaok" class:on={ok} aria-label="Bekreft målinger">
-                <label class="ttsw inl">
-                  <input type="checkbox" role="switch" checked={ok} onchange={(e) => markCda((e.currentTarget as HTMLInputElement).checked)} />
-                  <span class="sw" aria-hidden="true"><i></i></span><span class="swl"><b>{ok ? 'Bekreftet for fremtidige utregninger' : 'Bekreft målinger for fremtidige utregninger'}</b></span>
-                </label>
-                <ul>
-                  {#each stancesNow as st, k (k)}
-                    {@const stat = stanceStatus(st)}
-                    <li><b>CdA {nb2(st.cda)}</b><span>{rl(st)}</span><span class="cst" class:in={stat.inModel}>{ok ? 'Med i modellen, bekreftet' : stat.inModel ? `Med i modellen, ${stat.text.replace('Gjentatt, ', '')}` : 'Ikke med i modellen, sett én gang'}</span></li>
-                  {/each}
-                </ul>
-                <p>{ok ? 'Alle stillingene over brukes i profilen og i utregningene for andre dager. Slå av for å ta dem ut igjen.' : `Bekrefter du, brukes alle stillingene over i profilen og i utregningene for andre dager. Uten bekreftelse blir en stilling med først når den er sett på ${STANCE_MIN_DAYS} dager. Kan slås av igjen.`}</p>
-              </section>
-            {/if}
-            <CdaChart laps={lapsCda} stances={stancesNow} lapCount={timing.blocks.map((b) => b.lapTimes.length)} sel={cdaSel} />
-            {#if byCda.length > 1}
-              {@const best = byCda[0]}
-              {@const worst = byCda[byCda.length - 1]}
-              <p class="cdav">Raskest i {rl(best)}: CdA {nb2(best.cda)} mot {nb2(worst.cda)} i {rl(worst)}. Det er {Math.round(wattAt(50, worst.cda, m, crrDay) - wattAt(50, best.cda, m, crrDay))} W mindre for å holde 50 km/t.</p>
-            {:else if byCda.length}
-              <p class="cdav">Én stilling gjennom dagen: CdA {nb2(byCda[0].cda)}, {Math.round(wattAt(50, byCda[0].cda, m, crrDay))} W for å holde 50 km/t.</p>
-            {/if}
-            {#if stancesNow.length}
-              <div class="tw">
-                <table>
-                  <thead><tr><th>Stilling</th><th>CdA</th><th>Runder</th><th>Fart</th><th>Watt</th><th title="Watt for å holde 50 km/t med denne CdA-en">W for 50 km/t</th><th title="Farten du får på 300 W med denne CdA-en">km/t på 300 W</th></tr></thead>
-                  <tbody>
-                    {#each stancesNow as st, k (k)}
-                      <tr class:bestrow={st === byCda[0] && byCda.length > 1} class:picked={st === pick} onpointerenter={() => (cdaSel = k)} onpointerleave={() => (cdaSel = null)} onclick={() => (cdaPick = k)}>
-                        <td>{rl(st)}</td>
-                        <td>{nb2(st.cda, 3)}</td>
-                        <td>{st.laps}</td>
-                        <td>{nb2(st.kmh, 1)} km/t</td>
-                        <td>{Math.round(st.w)} W</td>
-                        <td>{Math.round(wattAt(50, st.cda, m, crrDay))} W</td>
-                        <td>{nb2(speedAt(300, st.cda, m, crrDay) * 3.6, 1)}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
-            {/if}
-            {#if byCda.length && bestOther !== null && byCda[0].cda > bestOther * 1.15}
-              <p class="cdav warn">Ingen stilling i dag er nær din beste i modellen ({nb2(bestOther)}). Kjørte du bare oppreist, eller er {nb2(bestOther)} for god?</p>
-            {/if}
-            {#if highDays.n >= 3 && highDays.n * 2 >= highDays.of}
-              <p class="cdav warn">{highDays.n} av {highDays.of} dager ligger mer enn 15 % over din beste stilling. Den beste kan være målt på hjul.</p>
-            {/if}
-
-            <h2 class="favh">Mot typiske verdier</h2>
-            <CdaScale marks={stancesNow.map((x) => ({ cda: x.cda, label: rl(x) }))} best={cdaDay} />
-            <p class="cdaf">Omtrentlige verdier fra vindtunnel- og banemålinger. Under 0,15 er ikke mulig for et menneske på sykkel; da er det nesten alltid hjulkjøring eller feil i dataene. Stiplet strek er din beste stilling i modellen.</p>
-
-            {#if calc && pick}
-              <h2 class="favh">Regnestykket</h2>
-              <p class="cdaf">{multi ? `Bolk ${calc.block + 1}, runde ${calc.lap}` : `Runde ${calc.lap}`}, medianrunden i {rl(pick)}. Hver runde regnes slik, og stillingen er medianen av rundene.</p>
-              <div class="cbar" aria-hidden="true">
-                <i class="air" style:flex={Math.max(0, calc.air)}></i><i class="roll" style:flex={Math.max(0, calc.roll)}></i><i class="loss" style:flex={calc.loss}></i>{#if calc.acc > 0}<i class="acc" style:flex={calc.acc}></i>{/if}
-              </div>
-              <div class="tw">
-                <table class="calc">
-                  <tbody>
-                    <tr><td>Watt fra wattmåleren</td><td class="num">{Math.round(calc.P)} W</td><td class="sym">P</td><td></td></tr>
-                    <tr><td><i class="ck loss"></i>Tap i drivverket</td><td class="num">− {nb2(calc.loss, 1)} W</td><td class="sym">(1 − η) · P</td><td class="how">η = {nb2(ETA)}</td></tr>
-                    <tr><td><i class="ck acc"></i>Til fartsendring</td><td class="num">{calc.acc >= 0 ? '−' : '+'} {nb2(Math.abs(calc.acc), 1)} W</td><td class="sym">½ · {nb2(ROT)} · m · (v₂² − v₁²) / (2t)</td><td class="how">v₁ runden før, v₂ runden etter, t rundetid · {nb2(ROT)} for hjulene som roterer</td></tr>
-                    <tr><td><i class="ck roll"></i>Rullemotstand</td><td class="num">− {nb2(calc.roll, 1)} W</td><td class="sym">Crr · m · g · v</td><td class="how">{crrTxt(crrDay)} · {nb2(calc.m, 1)} kg · {nb2(G)} · {nb2(calc.v, 2)} m/s</td></tr>
-                    <tr class="sum"><td><i class="ck air"></i>Igjen til luftmotstand</td><td class="num">{nb2(calc.air, 1)} W</td><td class="sym">P<sub>luft</sub></td><td></td></tr>
-                    <tr class="sum"><td>CdA</td><td class="num">{nb2(calc.cda, 3)} m²</td><td class="sym">P<sub>luft</sub> / (½ · ρ · v³)</td><td class="how">{nb2(calc.air, 1)} / (0,5 · {nb2(RHO, 1)} · {nb2(calc.v, 2)}³)</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <ul class="cdadef">
-                <li><b>P</b> watt fra wattmåleren, snitt over runden.</li>
-                <li><b>v</b> fart: {rawRide?.speedSource === 'cadence' ? 'distanse fra kadens og utveksling' : 'distanse fra fartssensoren'} delt på rundetiden fra banen ({nb2(calc.v * 3.6, 1)} km/t).</li>
-                <li><b>m</b> rytter og sykkel fra innstillingene ({nb2(calc.m, 1)} kg).</li>
-                <li><b>Crr</b> rullemotstand: {crrSrc ? `fra CdA/Crr-testen ${crrSrc.day}` : 'standard for tre med høyt dekktrykk, ikke testet'}.</li>
-                <li><b>ρ</b> lufttetthet: {nb2(RHO, 1)} kg/m³, standard. Ikke målt; varierer med temperatur og trykk.</li>
-                <li><b>η</b> virkningsgrad i drivverket: {nb2(ETA)}, standard.</li>
-                <li><b>g</b> tyngdeakselerasjon: {nb2(G)} m/s².</li>
-              </ul>
-            {/if}
-
-            {#if ivs.length}
-              <h2 class="favh">Intervaller</h2>
-              <div class="tw">
-                <table>
-                  <thead><tr><th>Intervall</th><th>CdA</th><th>Jevne runder</th><th>Watt</th></tr></thead>
-                  <tbody>
-                    {#each ivs as y (y.x.segment.id)}
-                      <tr onclick={() => nav(`#/intervall/${encodeURIComponent(y.x.segment.id)}`)}>
-                        <td>{segmentLabel(y.x.segment)}</td>
-                        <td>{nb2(y.c!.cda, 3)}</td>
-                        <td>{y.c!.n}</td>
-                        <td>{y.x.avgW !== null ? `${Math.round(y.x.avgW)} W` : '–'}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
-            {/if}
-            {#if dragNow}{@render dragNote(dragNow)}{/if}
-{#if !calc}<p class="cdaf">Regnet med {nb2(m, 1)} kg og rullemotstand {crrTxt(crrDay)}. {rawRide?.speedSource === 'cadence' ? 'Fart regnes fra kadens og utveksling' : 'Fart måles fra sykkelens fartssensor'}, delt på rundetid fra banen.</p>{/if}
-            {#if ttMarks.cda === 'yes'}<p><button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button></p>{/if}
-          {:else}
-            <p class="gnone">Ingen jevne runder med watt å regne CdA fra.</p>
-          {/if}
-        </div>
-
+        <CdaPage {riderKg} {bikeKg} {lapsCda} {stancesNow} bind:cdaPick bind:cdaSel {cdaCalc} intervalRows={intervals?.rows ?? []} {intervalCda} {crrSrc} {aeroTip} {crrDay}
+          confirmed={ttMarks.cda === 'yes'} {markCda} {stanceStatus} lapCount={timing.blocks.map((b) => b.lapTimes.length)} {bestOther} {highDays} {cdaDay}
+          fromCadence={rawRide?.speedSource === 'cadence'} {nav} {dragNow} {dragNote} />
       {:else if screen.name === 'cat'}
         {#if screen.cat === 'f200'}
         {#if f200s.length}
@@ -2877,34 +2754,10 @@
   .cfgr { color: var(--text-secondary); }
   .cfgs { color: var(--text-secondary); }
   .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .cdav { margin: 10px 0 4px; font-size: 15px; line-height: 1.5; }
-  .cdav.warn { color: var(--status-warn); }
-  tr.picked td { font-weight: 600; }
-  .cbar { display: flex; gap: 2px; height: 10px; margin: 10px 0 4px; }
-  .cbar i, .ck { display: block; border-radius: 3px; }
-  .ck { display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; }
   .air { background: var(--series-1); }
   .roll { background: var(--grid-strong); }
   .loss { background: var(--text-secondary); }
   .acc { background: var(--series-7); }
-  table.calc td { white-space: nowrap; }
-  table.calc .sym { font-style: italic; }
-  table.calc .how { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-  table.calc .sym, table.calc .how { text-align: left; }
-  table.calc .num { text-align: right; font-variant-numeric: tabular-nums; }
-  table.calc tr.sum td { font-weight: 700; border-top: 1px solid var(--grid-strong); }
-  .cdadef { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 13px; color: var(--text-secondary); }
-  .cdadef b { display: inline-block; min-width: 2.2em; color: var(--text-primary); font-style: italic; }
-  .cdaok { margin: 4px 0 18px; padding: 12px 14px; border: 1px solid var(--grid-strong); border-radius: 12px; }
-  .cdaok.on { border-color: var(--status-good); }
-  .cdaok .ttsw.inl { margin: 0; font-size: 14px; }
-  .cdaok ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
-  .cdaok li { display: grid; grid-template-columns: 5.5em 10em minmax(0, 1fr); gap: 2px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
-  @media (max-width: 480px) { .cdaok li { grid-template-columns: 5.5em minmax(0, 1fr); } .cdaok li .cst { grid-column: 1 / -1; } }
-  .cdaok .cst { color: var(--text-secondary); }
-  .cdaok .cst.in { color: var(--text-primary); }
-  .cdaok p { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
-  .cdaf { margin: 18px 0 0; font-size: 13px; color: var(--text-secondary); }
   .cfg ul.cfgc { gap: 4px; }
   .cfg ul.cfgc li { display: block; }
   .cfgl:hover { background: none; color: var(--text-primary); }
@@ -2959,7 +2812,6 @@
   .fbhead .ficon.good { color: var(--brand-yellow); }
   .fbhead .ficon svg { width: 18px; height: 18px; }
   .mip { display: inline-flex; align-items: center; gap: 8px; }
-  .hub.own .kpis { margin-top: 14px; }
   .hubbtn.fav svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .hubbtn.fav.on { color: var(--brand-yellow); }
   .fnote { fill: none; stroke: var(--text-secondary); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; margin-left: 6px; vertical-align: -2px; }
@@ -3021,7 +2873,6 @@
   .dot.interval, .dot.tempo { background: var(--brand-cyan); }
   .dot.sprint { background: var(--series-7); }
   .dot.other { background: var(--grid-strong); }
-  .cmp tr.bestrow { background: var(--highlight); font-weight: 600; }
 
   /* Intervall */
 
@@ -3067,13 +2918,6 @@
   /* Avspilling i logoens stil: svart og krem, fargestripene under når den spiller */
   .t { flex: none; font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; min-width: 52px; text-align: right; }
   .laps { border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; margin-top: 10px; }
-
-  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  th { position: sticky; top: 0; background: var(--surface-1); text-align: right; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-  td { text-align: right; padding: 4px 10px; white-space: nowrap; }
-  th:first-child, td:first-child { text-align: left; }
-  tbody tr { cursor: pointer; }
-  tbody tr:hover { background: var(--surface-2); }
 
   .tdue { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
   .wheels label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; max-width: 380px; }
