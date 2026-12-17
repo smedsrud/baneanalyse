@@ -40,6 +40,7 @@
   import IntervalPage from './lib/components/IntervalPage.svelte';
   import SeriesPage from './lib/components/SeriesPage.svelte';
   import TTPage from './lib/components/TTPage.svelte';
+  import MarkPage from './lib/components/MarkPage.svelte';
   import IntervalPanel from './lib/components/IntervalPanel.svelte';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
@@ -2960,50 +2961,10 @@
       {:else if screen.name === 'mark'}
         {@const m = ownMarks.find((x) => x.id === screen.id)}
         {#if m}
-          {@const st = markStats(m.block, m.a, m.b)}
-          {@const lr = markLaps(m)}
-          <div class="hub own">
-            <div class="hubtop">
-              <h1 class="hubh"><button class="hubname" onclick={() => (renameMark = m)} title="Endre navn">{m.label}</button></h1>
-              <button class="hubbtn" onclick={() => playMark(m)} aria-label="Spill av på banen" title="Spill av på banen"><TrackPlay size={26} /></button>
-              {@render star(isFavAny(m.id), () => toggleFavAny({ id: m.id, kind: 'own', label: m.label, now: fmtTime(m.b - m.a), href: `#/merket/${encodeURIComponent(m.id)}` }))}
-              <button class="hubbtn" onclick={() => (delMark = m)} aria-label="Slett" title="Slett">
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
-              </button>
-            </div>
-            {@render note(m.id)}
-            <div class="kpis">
-              <div><span>Tid</span><b>{fmtTime(m.b - m.a)}</b>{#if lr}<small>{lr}</small>{/if}</div>
-              {#if st?.avgW != null}<div><span>Snittwatt</span><b><Roll value={st.avgW} /></b><small>W, topp {Math.round(st.maxW ?? 0)}</small></div>{/if}
-              {#if st?.kmh != null}<div><span>Snittfart</span><b><Roll value={st.kmh} digits={1} /></b><small>km/t, {st.km?.toFixed(2)} km</small></div>{/if}
-              {#if st?.kj != null}<div><span>Energi</span><b>{st.kj.toFixed(1)}</b><small>kJ, {st.wkj?.toFixed(1) ?? '–'} over terskel</small></div>{/if}
-              {#if st?.hr != null}<div><span>Puls</span><b>{Math.round(st.hr)}</b><small>bpm{hrMaxUse ? `, ${Math.round((100 * st.hr) / hrMaxUse)} % av maks` : ''}</small></div>{/if}
-            </div>
-            <div class="segwrap" class:editing={editLen}>
-              {#if editLen}
-                <div class="lenb">
-                  <button onclick={() => adjMark(m, 'a', 'lap', -1)}>Legg til runde</button>
-                  <button onclick={() => adjMark(m, 'a', 'sec', -1)}>Legg til 1 s</button>
-                  <button onclick={() => adjMark(m, 'a', 'sec', 1)}>Fjern 1 s</button>
-                  <button onclick={() => adjMark(m, 'a', 'lap', 1)}>Fjern runde</button>
-                </div>
-              {/if}
-              <div class="segchart">
-                <DayChart blocks={[{ ...dayBlocks[m.block], a: m.a, b: m.b }]} lines={dayLines.map((l) => ({ ...l, data: [l.data[m.block]] }))} segs={[]} hrMax={hrMaxUse} wholeLabel="Vis hele segmentet" {track}
-                  posAt={(_, t) => { const ps = views[m.block]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; }}>
-                  {#snippet links()}<button type="button" class="lnk" onclick={() => (editLen = !editLen)}>{editLen ? 'Ferdig' : 'Rediger lengde på segment'}</button>{/snippet}
-                </DayChart>
-              </div>
-              {#if editLen}
-                <div class="lenb">
-                  <button onclick={() => adjMark(m, 'b', 'lap', 1)}>Legg til runde</button>
-                  <button onclick={() => adjMark(m, 'b', 'sec', 1)}>Legg til 1 s</button>
-                  <button onclick={() => adjMark(m, 'b', 'sec', -1)}>Fjern 1 s</button>
-                  <button onclick={() => adjMark(m, 'b', 'lap', -1)}>Fjern runde</button>
-                </div>
-              {/if}
-            </div>
-          </div>
+          <MarkPage {m} st={markStats(m.block, m.a, m.b)} lr={markLaps(m)} hrMax={hrMaxUse} {track} fav={isFavAny(m.id)} bind:editLen
+            chart={{ blocks: [{ ...dayBlocks[m.block], a: m.a, b: m.b }], lines: dayLines.map((l) => ({ ...l, data: [l.data[m.block]] })), posAt: (_, t) => { const ps = views[m.block]?.positionAt(t); return ps && ps.lap !== null ? ps.meters : null; } }}
+            onrename={() => (renameMark = m)} onplay={() => playMark(m)} ontogglefav={() => toggleFavAny({ id: m.id, kind: 'own', label: m.label, now: fmtTime(m.b - m.a), href: `#/merket/${encodeURIComponent(m.id)}` })}
+            ondelete={() => (delMark = m)} adj={(edge, kind, dir) => adjMark(m, edge, kind, dir)} {note} {star} />
         {:else}
           <p class="muted">Fant ikke dette draget.</p>
         {/if}
@@ -3277,9 +3238,6 @@
   .fbtoggle:hover, .fblink:hover { background: none; text-decoration: underline; }
   .fblink { display: block; }
   .mip { display: inline-flex; align-items: center; gap: 8px; }
-  .hubname { all: unset; cursor: pointer; border-radius: 6px; }
-  .hubname:hover { text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 6px; }
-  .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hub.own .kpis { margin-top: 14px; }
   .hubbtn.fav svg, .favb svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .hubbtn.fav.on, .favb.on { color: var(--brand-yellow); }
@@ -3307,12 +3265,6 @@
   .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
   .sp:disabled { opacity: 0.3; cursor: default; }
-  .segwrap { display: flex; align-items: center; gap: 12px; }
-  .segchart { flex: 1; min-width: 0; }
-  .lenb { flex: none; display: flex; flex-direction: column; gap: 6px; }
-  .lenb button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
-  .lenb button:hover { border-color: var(--text-secondary); }
-  .lenb button:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
     background: transparent; color: var(--text-primary); cursor: pointer; }
   .hubbtn svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
