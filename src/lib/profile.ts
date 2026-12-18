@@ -5,6 +5,7 @@
  * - Sittestillinger: CdA per rolig runde (fart fra faktisk distanse og rundetid), gruppert der stillingen skifter.
  * Hvert tall har en kilde: data (treningen), test (gjenkjent test) eller satt av deg, med dato og fil.
  */
+import type { SensorGap } from './feedview';
 import { RHO, ETA, G, ROT, CRR_DEFAULT, CRR_OLD } from './constants';
 import type { BlockView } from './model';
 import type { Ride } from './types';
@@ -278,12 +279,26 @@ export interface SessionSummary {
   stepRule?: number;
   /** Funnene slik de ble vist (radene på funnsiden), så feeden kan vise alle dager uten å analysere på nytt. */
   feed?: FeedSummary;
+  /** Varslene feeden viser under dagen (bolker uten sensordata, synk uten lap-trykk). Mangler i sammendrag fra før 18.12. */
+  notes?: DayNotes;
+}
+
+/** Varslene for én dag, lagret så feeden viser det samme for alle dager, ikke bare den som er åpen. */
+export interface DayNotes {
+  /** Bolker uten sensordata (tomme eller utenfor sykkelfila). */
+  gaps: SensorGap[];
+  /** Sykkeldata uten lap-trykk: tiden er justert mot klokka og farten. */
+  noLapPress: boolean;
+  /** Forskyvningen og spennet fra synken, når den finnes. */
+  lapSync: { offsetMs: number; rangeMs: [number, number] } | null;
+  /** CdA/Crr-testen i treningen (dragFound) er bekreftet. */
+  dragOk: boolean;
 }
 
 /** Funnene for én dag i feeden. rows er funnradene fra appen (lagret som de er). */
 export interface FeedSummary { kicker: string; ftp: number | null; nF200: number; rows: unknown[] }
 
-export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound' | 'mv'> = {}): SessionSummary {
+export function summarize(kind: 'track' | 'indoor', ride: Ride | null, startMs: number, st: Stance[] = [], f200: SessionSummary['f200'] = [], extra: Pick<SessionSummary, 'crr' | 'massKg' | 'dragTest' | 'feed' | 'cdaOk' | 'dragFound' | 'mv' | 'notes'> = {}): SessionSummary {
   const hr = ride ? Math.max(0, ...ride.samples.map((s) => s.hr ?? 0)) : 0;
   const distinct = [...st].sort((a, b) => a.cda - b.cda).filter((x, i, a) => i === 0 || x.cda - a[i - 1].cda > 0.02);
   return { version: 1, kind, startMs, curve: ride ? powerCurve(ride) : {}, nm: ride ? torqueCurve(ride) : {}, maxHr: hr > 0 ? hr : null, ftpFile: ride?.ftp ?? null, stances: st, f200, stanceTest: distinct.length >= 3, sprints: ride ? sprintEfforts(ride) : [], steps: ride ? stepTest(ride) : null, stepRule: STEP_RULE, ...extra };

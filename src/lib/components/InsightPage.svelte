@@ -4,7 +4,7 @@
    * dag, per øvelse eller fra favorittene. Kortene og notatene er snippets fra App, så de ser like ut der de brukes ellers.
    */
   import type { Snippet } from 'svelte';
-  import type { FeedDay, MultiRow, SensorGap } from '../feedview';
+  import type { FeedDay, MultiRow } from '../feedview';
   import type { DragTest, Stance } from '../profile';
   import type { FavF200, FavSeries } from '../favorites';
   import type { Fav } from '../favs.svelte';
@@ -19,7 +19,7 @@
   const NO_TRACK = 'Ingen bane';
   let {
     testsDue, groupBy = $bindable(), feedRows, favs, favSeries, favAny, feed, feedShown, onlyTrack, setOnlyTrack, curSid, dayName, whereMap, inSession, nav,
-    dragNow, stancesNow, cdaOk, sensorGaps, clock, noLapPress, align, sign, cdaOkOf, analyzingN, analyzeMissing, feedKind, ontests,
+    stancesNow, cdaOk, clock, sign, cdaOkOf, analyzingN, analyzeMissing, feedKind, ontests,
     fcard, whereTag, dragNote, stanceNote, onrr, stepsOf,
   }: {
     /** Tester som er gått ut eller går ut snart. */
@@ -35,15 +35,10 @@
     whereMap: Record<string, Where>;
     inSession: (sid: string, f: () => void) => void;
     nav: (href: string) => void;
-    dragNow: DragTest | null;
     stancesNow: Stance[];
     /** CdA-målingene i den åpne treningen er bekreftet. */
     cdaOk: boolean;
-    sensorGaps: SensorGap[];
     clock: (ms: number) => string;
-    /** Sykkeldataene i den åpne treningen har ingen lap-trykk. */
-    noLapPress: boolean;
-    align: { offsetMs: number; rangeMs: [number, number] } | null;
     sign: (ms: number) => string;
     cdaOkOf: (sid: string) => boolean;
     /** Antall treninger som analyseres nå. */
@@ -57,7 +52,8 @@
     stepsOf: (sid: string) => StepTest | null;
     fcard: Snippet<[MultiRow, string]>;
     whereTag: Snippet<[Where]>;
-    dragNote: Snippet<[DragTest]>;
+    /** CdA/Crr-testen: sid null for den åpne dagen (med bryter), ellers dagen den hører til og om den er bekreftet. */
+    dragNote: Snippet<[DragTest, string | null, boolean]>;
     stanceNote: Snippet<[Stance[], string | null, boolean]>;
   } = $props();
 </script>
@@ -110,30 +106,30 @@
         {#if rows.length}
           <ul class="fcards">{#each rows as r (r.sid + r.id)}{@render fcard(r, '')}{/each}</ul>
         {:else if !st}<p class="gnone">Ingen F200 eller intervaller med noe å si.</p>{/if}
-        {#if d.live}
-          {#if dragNow}{@render dragNote(dragNow)}{/if}
-          {#if stancesNow.length}{@render stanceNote(stancesNow, null, cdaOk)}{/if}
-          {#if sensorGaps.length}
-            <aside class="cfg" aria-label="Bolker uten sensordata">
-              <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
-              <div class="cfgb">
-                {#each sensorGaps as g, k (k)}
-                  {@const which = g.from === g.to ? `Bolk ${g.from}` : `Bolk ${g.from}–${g.to}`}
-                  <p class="cfgh">{#if g.kind === 'tom'}<b>Ingen sensordata i {which.toLowerCase()} ({clock(g.t0)}–{clock(g.t1)}).</b> Verken watt, kadens eller puls, selv om sykkelcomputeren logget. Var den med på sykkelen, eller mistet den sensorene? Bolkene får bare rundetider.{:else}<b>{which} ({clock(g.t0)}–{clock(g.t1)}) har ikke korresponderende sykkeldata.</b> Viser kun rundetider fra banen. Sykkelfila dekker ikke denne tiden: ble opptaket startet sent eller stoppet tidlig, eller går klokka på sykkelcomputeren feil? Juster tiden under synkroniseringen, eller last opp fila som dekker hele økta.{/if}</p>
-                {/each}
-              </div>
-            </aside>
-          {/if}
-          {#if noLapPress}
-            <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
-              <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
-              <div class="cfgb">
-                <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{align ? ` (forskyvning ${sign(align.offsetMs)} s, sannsynlig ${sign(align.rangeMs[0])} til ${sign(align.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
-                <button class="cfgl" onclick={() => nav('#/innstillinger')}>Sjekk synkroniseringen ›</button>
-              </div>
-            </aside>
-          {/if}
+        <!-- Varslene står likt for alle dager: fra den åpne analysen eller fra sammendraget (lagret fra 18.12) -->
+        {#if d.drag}{@render dragNote(d.drag, d.live ? null : d.sid, d.live ? false : !!d.notes?.dragOk)}{/if}
+        {#if d.live}{#if stancesNow.length}{@render stanceNote(stancesNow, null, cdaOk)}{/if}
         {:else if d.stances.length}{@render stanceNote(d.stances, d.sid, cdaOkOf(d.sid))}{/if}
+        {#if d.notes?.gaps.length}
+          <aside class="cfg" aria-label="Bolker uten sensordata">
+            <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M2 12h4l3-7 4 14 3-7h6" /><path d="M3 3l18 18" /></svg></span>
+            <div class="cfgb">
+              {#each d.notes.gaps as g, k (k)}
+                {@const which = g.from === g.to ? `Bolk ${g.from}` : `Bolk ${g.from}–${g.to}`}
+                <p class="cfgh">{#if g.kind === 'tom'}<b>Ingen sensordata i {which.toLowerCase()} ({clock(g.t0)}–{clock(g.t1)}).</b> Verken watt, kadens eller puls, selv om sykkelcomputeren logget. Var den med på sykkelen, eller mistet den sensorene? Bolkene får bare rundetider.{:else}<b>{which} ({clock(g.t0)}–{clock(g.t1)}) har ikke korresponderende sykkeldata.</b> Viser kun rundetider fra banen. Sykkelfila dekker ikke denne tiden: ble opptaket startet sent eller stoppet tidlig, eller går klokka på sykkelcomputeren feil? Juster tiden under synkroniseringen, eller last opp fila som dekker hele økta.{/if}</p>
+              {/each}
+            </div>
+          </aside>
+        {/if}
+        {#if d.notes?.noLapPress}
+          <aside class="cfg" aria-label="Synkronisering uten lap-trykk">
+            <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
+            <div class="cfgb">
+              <p class="cfgh"><b>Ingen lap-trykk i sykkeldataene.</b> Tiden er i stedet justert mot klokka og farten{d.notes.lapSync ? ` (forskyvning ${sign(d.notes.lapSync.offsetMs)} s, sannsynlig ${sign(d.notes.lapSync.rangeMs[0])} til ${sign(d.notes.lapSync.rangeMs[1])} s)`.replace(/(\d)\.(\d)/g, '$1,$2') : ''}. Det er vanligvis bra nok, men trykk lap ved passering av start/mål neste gang for sikrere synkronisering.</p>
+              <button class="cfgl" onclick={() => (d.live ? nav('#/innstillinger') : inSession(d.sid, () => nav('#/innstillinger')))}>Sjekk synkroniseringen ›</button>
+            </div>
+          </aside>
+        {/if}
       {:else}
         <button class="fco fpend" disabled={analyzingN > 0} onclick={() => analyzeMissing()}><small>{d.noTrack ? 'Sykkeldata uten bane' : `${d.nLaps} runder, ${d.hasRide ? 'banedata og sykkeldata' : 'banedata med kun rundetider'}`}. Ikke analysert med denne versjonen ennå.</small><span class="fpgo">{analyzingN > 0 ? `Analyserer (${analyzingN} igjen)` : 'Analyser ›'}</span></button>
       {/if}

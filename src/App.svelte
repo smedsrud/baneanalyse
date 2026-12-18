@@ -47,7 +47,7 @@
   import CdaPage from './lib/components/CdaPage.svelte';
   import ReportPage from './lib/components/ReportPage.svelte';
   import InsightPage from './lib/components/InsightPage.svelte';
-  import { sensorGapsOf, feedOf, calDaysOf, type MultiRow, type FeedDay } from './lib/feedview';
+  import { feedOf, calDaysOf, type MultiRow, type FeedDay } from './lib/feedview';
   import Battery from './lib/components/Battery.svelte';
   import { wbal } from './lib/wbal';
   import { f200Profile } from './lib/ideal';
@@ -1124,7 +1124,6 @@
    */
   /** Det som mangler i dataene for treningen som er åpen (vises på dagen og dragsidene). */
   const gaps = $derived(timing ? dataGaps({ rawRide, views, ftp: detection?.ftp ?? null, hasBlocks: timing.blocks.length > 0 }) : []);
-  const sensorGaps = $derived.by(() => (rawRide && timing ? sensorGapsOf(timing, views) : []));
   const clock = (ms: number) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 
 
@@ -1145,7 +1144,7 @@
    * Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). Dager uten lagrede funn kan analyseres.
    */
   const feedRows = $derived.by(() => feed.filter((d) => d.rows));
-  const feed = $derived.by((): FeedDay[] => feedOf({ sessions, curSid, timing, detection, singleRows, stancesNow, dayStartMs, rawRide, dayName }));
+  const feed = $derived.by((): FeedDay[] => feedOf({ sessions, curSid, timing, detection, singleRows, stancesNow, dayStartMs, rawRide, dayName, liveSummary: AF?.summary ?? null }));
   /** Økta som er lastet inn nå (id i lagringen). */
   let curSid = $state<string | null>(null);
   let groupBy = $state<'day' | 'type' | 'fav'>('day');
@@ -1567,8 +1566,9 @@
   </div>
 {/snippet}
 
-{#snippet dragNote(t: DragTest)}
-  {@const yes = ttMarks[t.id] === 'yes'}
+{#snippet dragNote(t: DragTest, sid: string | null, ok: boolean)}
+  <!-- sid null: den åpne dagen, med bryter. Ellers en annen dag i feeden: status fra sammendraget og lenke dit -->
+  {@const yes = sid === null ? ttMarks[t.id] === 'yes' : ok}
   <aside class="cfg" aria-label="CdA- og rullemotstandstest oppdaget">
     <span class="cfgi" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="6" cy="17" r="3.5" /><circle cx="18" cy="17" r="3.5" /><path d="M3 8h7M5 5h7M7 11h5" /></svg></span>
     <div class="cfgb">
@@ -1579,17 +1579,20 @@
         {/each}
       </ul>
       <p class="cfgh">Resultat: <b>CdA {nb2(t.cda, 3)}</b> og <b>Crr {crrTxt(t.crr)}</b>. Dragene passer innen {Math.max(1, Math.round(t.maxErrW))} W.</p>
-      <label class="ttsw inl">
-        <input type="checkbox" role="switch" checked={yes} onchange={(e) => markDrag(t, (e.currentTarget as HTMLInputElement).checked)} />
-        <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{yes ? 'Bekreftet: Crr fra testen brukes i alle beregninger' : 'Bekreft: samme stilling i alle dragene'}</span>
-      </label>
+      {#if sid === null}
+        <label class="ttsw inl">
+          <input type="checkbox" role="switch" checked={yes} onchange={(e) => markDrag(t, (e.currentTarget as HTMLInputElement).checked)} />
+          <span class="sw" aria-hidden="true"><i></i></span><span class="swl">{yes ? 'Bekreftet: Crr fra testen brukes i alle beregninger' : 'Bekreft: samme stilling i alle dragene'}</span>
+        </label>
+      {:else if yes}<p class="cfgh">Bekreftet: Crr fra testen brukes i alle beregninger.</p>
+      {:else}<button class="cfgl" onclick={() => inSession(sid, () => nav('#/cda'))}>Åpne dagen for å bekrefte ›</button>{/if}
     </div>
   </aside>
 {/snippet}
 
 {#snippet insightBody()}
   <InsightPage {testsDue} bind:groupBy {feedRows} {favs} {favSeries} {favAny} {feed} {feedShown} {onlyTrack} {setOnlyTrack} {curSid} {dayName} {whereMap} {inSession} {nav}
-    {dragNow} {stancesNow} cdaOk={ttMarks.cda === 'yes'} {sensorGaps} {clock} noLapPress={!!rawRide && !rawRide.lapPresses.length && !!timing?.blocks.length} {align} {sign}
+    {stancesNow} cdaOk={ttMarks.cda === 'yes'} {clock} {sign}
     cdaOkOf={(sid) => !!sessions.find((x) => x.id === sid)?.summary?.cdaOk} {analyzingN} {analyzeMissing} {feedKind} ontests={() => { void loadProfile(); nav('#/profil'); }} onrr={openRrPage} stepsOf={(sid) => sessions.find((x) => x.id === sid)?.summary?.steps ?? null}
     {fcard} {whereTag} {dragNote} {stanceNote} />
 {/snippet}

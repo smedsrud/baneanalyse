@@ -50,7 +50,7 @@
     fromCadence: boolean;
     nav: (href: string) => void;
     dragNow: DragTest | null;
-    dragNote: Snippet<[DragTest]>;
+    dragNote: Snippet<[DragTest, string | null, boolean]>;
   } = $props();
 
   const nb2 = (x: number, d = 2) => x.toFixed(d).replace('.', ',');
@@ -175,7 +175,7 @@
         </table>
       </div>
     {/if}
-    {#if dragNow}{@render dragNote(dragNow)}{/if}
+    {#if dragNow}{@render dragNote(dragNow, null, false)}{/if}
 {#if !calc}<p class="cdaf">Regnet med {nb2(m, 1)} kg og rullemotstand {crrTxt(crrDay)}. {fromCadence ? 'Fart regnes fra kadens og utveksling' : 'Fart måles fra sykkelens fartssensor'}, delt på rundetid fra banen.</p>{/if}
     {#if confirmed}<p><button class="cfgl" onclick={() => nav('#/profil')}>Se profilen ›</button></p>{/if}
   {:else}

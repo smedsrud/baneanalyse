@@ -273,8 +273,10 @@ Karoo-filene har `leftRightBalance` hvert sekund fra Wahoo-måleren. Snitt ca 48
 - [ ] Sammenlign intervallsett med aktiv og passiv pause mot hverandre (på tvers av dager): fall fra første til siste drag, watt inn/ut, puls inn (restitusjon) og jevnhet. Svarer på om aktiv eller passiv pause «lønner seg».
 
 ## Feeden: likt innhold for alle dager (skrevet 7.12)
-- [ ] «Åpen trening» er den som sist ble åpnet og ligger analysert i minnet. Feeden viser den dagen live, mens de andre dagene vises fra sammendraget som ble lagret. Fire ting står bare under den åpne dagen: CdA/Crr-test funnet, stillinger (CdA) med bekreft-bryter (de andre dagene har stillinger fra sammendraget), bolker uten sensordata, og «ingen lap-trykk» (synk mot klokka). Feeden ser dermed ulik ut avhengig av hvilken dag som sist ble åpnet.
-- [ ] Forslag: lagre disse varslene i sammendraget (sensorhull, lap-trykk mangler, CdA/Crr-test funnet), så alle dager viser det samme, og «åpen» bare betyr at dagen er rask å gå inn på. Krever ny modellversjon for sammendraget (eldre dager får varslene først når de oppdateres).
+- [x] «Åpen trening» er den som sist ble åpnet og ligger analysert i minnet. Feeden viser den dagen live, mens de andre dagene vises fra sammendraget som ble lagret. Fire ting står bare under den åpne dagen: CdA/Crr-test funnet, stillinger (CdA) med bekreft-bryter (de andre dagene har stillinger fra sammendraget), bolker uten sensordata, og «ingen lap-trykk» (synk mot klokka). Feeden ser dermed ulik ut avhengig av hvilken dag som sist ble åpnet.
+- [x] Varslene lagres i sammendraget (18.12, `notes` i `SessionSummary`: bolker uten sensordata, ingen lap-trykk med forskyvningen, og om CdA/Crr-testen er bekreftet). Feeden viser dem for alle dager. CdA/Crr-testen på en dag som ikke er åpen har lenken «Åpne dagen for å bekrefte ›» i stedet for bryteren, siden bryteren hører til den åpne treningen. «Sjekk synkroniseringen ›» åpner riktig dag først.
+  - Ingen ny modellversjon: varslene er ikke en del av fysikkmodellen. Dager som er analysert før 18.12 viser ingen varsler før de analyseres på nytt (åpnes, eller «Analyser» når modellen endres neste gang). Test i `tests/feed.test.ts`.
+  - Gjenstår: prosenten av makspuls i feeden (kappløpet, se under Oppdeling av App.svelte) er ikke løst av dette.
 
 ## Spørsmål
 - [ ] Skal rolige bolker og drag kunne spilles av på banen? I dag går «Annet» (sprinter, rolige bolker) rett til avspilling.

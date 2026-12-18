@@ -760,6 +760,26 @@ exports[`eksempeldataene (29.11.2026, Asker) > sammendraget som lagres per treni
     "600": 34,
     "720": 32,
   },
+  "notes": {
+    "dragOk": false,
+    "gaps": [
+      {
+        "from": 6,
+        "kind": "utenfor",
+        "t0": 1795972158431,
+        "t1": 1795974552940,
+        "to": 10,
+      },
+    ],
+    "lapSync": {
+      "offsetMs": -1845,
+      "rangeMs": [
+        -3265,
+        -1265,
+      ],
+    },
+    "noLapPress": false,
+  },
   "sprints": [
     {
       "dur": 20,

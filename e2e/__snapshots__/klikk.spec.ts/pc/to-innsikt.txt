@@ -75,4 +75,6 @@ Godt grunnlag for CdA-utregning
 
 CdA 0,39 · runde 3–18
 
+Bolk 6–10 (18:09–18:49) har ikke korresponderende sykkeldata. Viser kun rundetider fra banen. Sykkelfila dekker ikke denne tiden: ble opptaket startet sent eller stoppet tidlig, eller går klokka på sykkelcomputeren feil? Juster tiden under synkroniseringen, eller last opp fila som dekker hele økta.
+
 Resultat → mulig: for F200 er det tiden minus det modellen mener kunne vært spart. For intervaller er tapet tiden som gikk da farten falt mot slutten, mot farten i første del (første runde, akselerasjonen, regnes ikke med). Tidene er anslag fra en modell av deg, sykkelen og banen. Bruk dem til å se hva som betyr mest, ikke som fasit.

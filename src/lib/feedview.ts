@@ -4,7 +4,7 @@
  */
 import type { Cause } from './analysis';
 import type { SessionAnalysis } from './session';
-import type { Stance } from './profile';
+import type { Stance, DayNotes, DragTest } from './profile';
 import type { SessionInfo } from './store';
 import type { Ride, TimingSession } from './types';
 import type { Where } from './where';
@@ -18,7 +18,13 @@ export interface SubRow { id: string; n: number; w: number | null; kmh: number |
 /** Ett kort i feeden: en F200, et intervall eller en serie, et tempoløp eller F200-ene samlet. */
 export interface MultiRow { hrNote?: string | null; cause?: Cause; causeAlt?: Cause[]; sub?: SubRow[]; group?: SessionAnalysis['f200']; id: string; kind: 'f200' | 'interval' | 'tt' | 'f200sum'; type: string; label: string; now: string; potential: string | null; gainText: string | null; finding: string; href: string; focusId: string | null; best: boolean; sid: string }
 /** En dag i feeden. Treningen som er åpen vises live (med stillinger, CdA/Crr-test og synk-varsel). */
-export interface FeedDay { sid: string; startMs: number; day: string; kicker: string; ftp: number | null; rows: MultiRow[] | null; stances: Stance[]; live: boolean; nLaps: number; hasRide: boolean; noTrack: boolean }
+export interface FeedDay {
+  sid: string; startMs: number; day: string; kicker: string; ftp: number | null; rows: MultiRow[] | null; stances: Stance[]; live: boolean; nLaps: number; hasRide: boolean; noTrack: boolean;
+  /** CdA/Crr-test gjenkjent i treningen (bekreftet eller ikke). */
+  drag: DragTest | null;
+  /** Varslene for dagen (fra den åpne analysen, ellers fra sammendraget; null i sammendrag fra før 18.12). */
+  notes: DayNotes | null;
+}
 /** Bolker uten sensordata, slått sammen når de kommer etter hverandre. */
 export interface SensorGap { kind: 'tom' | 'utenfor'; from: number; to: number; t0: number; t1: number }
 
@@ -44,8 +50,11 @@ export function sensorGapsOf(timing: TimingSession, views: BlockView[]): SensorG
 export function feedOf(inp: {
   sessions: SessionInfo[]; curSid: string | null; timing: TimingSession | null; detection: { summary: string; ftp: number | null } | null;
   singleRows: MultiRow[]; stancesNow: Stance[]; dayStartMs: number | null; rawRide: Ride | null; dayName: (ms: number) => string;
+  /** Sammendraget fra den åpne analysen (varslene og CdA/Crr-testen for dagen som er åpen). */
+  liveSummary: { dragFound?: DragTest | null; notes?: DayNotes } | null;
 }): FeedDay[] {
-  const { sessions, curSid, timing, detection, singleRows, stancesNow, dayStartMs, rawRide, dayName } = inp;
+  const { sessions, curSid, timing, detection, singleRows, stancesNow, dayStartMs, rawRide, dayName, liveSummary } = inp;
+  const liveDrag = liveSummary?.dragFound ?? null, liveNotes = liveSummary?.notes ?? null;
 
   const out: FeedDay[] = sessions.map((x) => {
     const live = x.id === curSid && !!timing;
@@ -54,12 +63,13 @@ export function feedOf(inp: {
       sid: x.id, startMs: x.startMs, day: dayName(x.startMs), live, nLaps: x.nLaps, hasRide: !!x.ride, noTrack: x.timing.name === NO_TRACK,
       kicker: live ? detection?.summary ?? '' : f?.kicker ?? '', ftp: live ? detection?.ftp ?? null : f?.ftp ?? null,
       rows: live ? singleRows : f ? (f.rows as MultiRow[]) : null, stances: live ? stancesNow : x.summary?.stances ?? [],
+      drag: live ? liveDrag : x.summary?.dragFound ?? null, notes: live ? liveNotes : x.summary?.notes ?? null,
     };
   });
   // Åpen trening som ikke er lagret (eksempeldata, eller lagringen feilet)
   if (timing && !out.some((d) => d.live)) {
     const ms = dayStartMs ?? 0;
-    out.push({ sid: curSid ?? '', startMs: ms, day: dayName(ms), kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, rows: singleRows, stances: stancesNow, live: true, nLaps: timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0), hasRide: !!rawRide, noTrack: !timing.blocks.length });
+    out.push({ sid: curSid ?? '', startMs: ms, day: dayName(ms), kicker: detection?.summary ?? '', ftp: detection?.ftp ?? null, rows: singleRows, stances: stancesNow, drag: liveDrag, notes: liveNotes, live: true, nLaps: timing.blocks.reduce((a, b) => a + b.lapTimes.length, 0), hasRide: !!rawRide, noTrack: !timing.blocks.length });
   }
   return out.sort((a, b) => b.startMs - a.startMs);
 }

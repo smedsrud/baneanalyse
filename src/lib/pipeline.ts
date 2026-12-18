@@ -22,6 +22,7 @@ import { cdaLaps, stances, summarize, speedAt, steadyLaps, dragTest, cdaFrom, CR
 import { wbal, minW0, wbalSeries } from './wbal';
 import { f200Profile, meanMax, fitCadence } from './ideal';
 import { keyFindings } from './findings';
+import { sensorGapsOf } from './feedview';
 import { overviewRows } from './overview';
 import { analyseSession } from './session';
 import { refineInterval } from './refine';
@@ -361,7 +362,13 @@ export function analyseFull(inp: FullInput) {
   const startMs = timing.blocks.length ? Math.min(...timing.blocks.map((b) => b.startMs)) : rawRide?.samples[0]?.ms ?? 0;
   const summary = summarize('track', rawRide, startMs, stancesNow,
     f200s.map((r) => ({ id: r.segment.id, label: segmentLabel(r.segment), time: r.lapTime, cdA: r.ideal?.rider.cdA ?? null, peak: r.peakW })),
-    { crr: crrUse, massKg: mass, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, mv: MODEL_VERSION });
+    { crr: crrUse, massKg: mass, dragTest: dragHere, feed, cdaOk: ttMarks.cda === 'yes', dragFound: dragNow, mv: MODEL_VERSION,
+      notes: {
+        gaps: rawRide ? sensorGapsOf(timing, views) : [],
+        noLapPress: !!rawRide && !rawRide.lapPresses.length && timing.blocks.length > 0,
+        lapSync: align ? { offsetMs: align.offsetMs, rangeMs: [align.rangeMs[0], align.rangeMs[1]] } : null,
+        dragOk: !!dragNow && ttMarks[dragNow.id] === 'yes',
+      } });
   return {
     align, offsetMs, gears, ride, views, noTrack, detection, summary,
     cp, wMinKj, wSizeKj, balAll, wbalViews, cadFit, rideMmp, ridePmax, segsAll,
