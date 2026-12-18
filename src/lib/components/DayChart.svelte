@@ -45,7 +45,7 @@
   }
   /** Drag som henger sammen (en serie intervaller): fra første til siste, over rundene. */
   /** Markerte felt over hele grafen (for eksempel beste 5 og 10 s), med etikett øverst. */
-  export interface DayMark { block: number; t0: number; t1: number; label: string; /** Farge og styrke på feltet (0–1). */ color?: string; strength?: number }
+  export interface DayMark { block: number; t0: number; t1: number; label: string; /** Farge og styrke på feltet (0–1). */ color?: string; strength?: number; /** Punkt på pulslinja i stedet for felt (LT1/LT2). */ hr?: number }
   export interface DayGroup { id: string; label: string; b0: number; t0: number; b1: number; t1: number; go: () => void; kind?: 'interval' | 'f200' }
 </script>
 
@@ -603,11 +603,17 @@
         {#each places.labels as lb, i (i)}<text x={lb.x + 3} y={y0 - 3} class="plab">{lb.text}</text>{/each}
       {/if}
       {#each gaps as g, i (i)}<rect x={g.x0} y={y0} width={g.x1 - g.x0} height={y1 - y0} class="gap" />{/each}
+      {#if lines.some((l) => l.unit === 'α1' && !off[l.key])}
+        {#each [0.75, 0.5] as v (v)}<line x1={padL} x2={W - padR} y1={ysK(v)} y2={ysK(v)} class="thr" />{/each}
+      {/if}
       {#each marks as m, i (i)}
         {#if !off[`m:${m.label}`]}
         {@const mx0 = xOf(m.block, m.t0)}
         {@const mx1 = xOf(m.block, m.t1)}
-        {#if Number.isFinite(mx0) && Number.isFinite(mx1)}
+        {#if Number.isFinite(mx0) && m.hr != null}
+          <circle cx={mx0} cy={ysH(m.hr)} r="5" class="ltp" />
+          <text x={mx0} y={ysH(m.hr) - 9} class="marklab" text-anchor="middle">{m.label}</text>
+        {:else if Number.isFinite(mx0) && Number.isFinite(mx1)}
           <rect x={mx0} y={y0} width={Math.max(1, mx1 - mx0)} height={y1 - y0} class="mark" style:fill={m.color} style:opacity={m.strength ?? 0.08} />
           <line x1={mx0} x2={mx0} y1={y0} y2={y1} class="markedge" style:stroke={m.color} /><line x1={mx1} x2={mx1} y1={y0} y2={y1} class="markedge" style:stroke={m.color} />
           <text x={mx0 + 4} y={y0 + 12 + i * 14} class="marklab">{m.label}</text>
@@ -677,7 +683,7 @@
       {/each}
       {#each marks as m (m.label)}
         {@const k = `m:${m.label}`}
-        <button type="button" class="tog" class:off={off[k]} aria-pressed={!off[k]} onclick={() => (off = { ...off, [k]: !off[k] })}><i class="sw box" style:background={m.color} style:opacity={Math.min(1, (m.strength ?? 0.08) * 3)}></i>{m.label}</button>
+        <button type="button" class="tog" class:off={off[k]} aria-pressed={!off[k]} onclick={() => (off = { ...off, [k]: !off[k] })}>{#if m.hr != null}<i class="sw dot"></i>{:else}<i class="sw box" style:background={m.color} style:opacity={Math.min(1, (m.strength ?? 0.08) * 3)}></i>{/if}{m.label}</button>
       {/each}
       {#each kinds as k (k)}<span><i class="sw box {k}"></i>{KIND_LABEL[k]}</span>{/each}
       {#if pz}<span><i class="sw box gapc"></i>Pause</span>{:else if pieces.length > 1}<span><i class="sw brkc"></i>{onlyDrag || hidden.length ? 'Tatt ut' : 'Pause mellom bolker'}</span>{/if}
@@ -740,6 +746,9 @@
   .line.dashed { stroke-dasharray: 5 3; }
   .brk { stroke: var(--grid-strong); stroke-width: 1; stroke-dasharray: 2 3; }
   .band { opacity: 0.12; }
+  .ltp { fill: var(--text-primary); stroke: var(--surface-1); stroke-width: 2; }
+  .sw.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-primary); }
+  .thr { stroke: var(--c-a1); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; }
   .mark { fill: var(--text-primary); opacity: 0.08; }
   .markedge { stroke: var(--text-secondary); stroke-width: 1; opacity: 0.8; }
   .marklab { font-size: 11px; font-weight: 700; fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }

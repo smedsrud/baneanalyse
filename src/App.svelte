@@ -1477,7 +1477,7 @@
     const out: DayMark[] = [];
     for (const [n, lt] of [['LT1', rrDay?.lt1], ['LT2', rrDay?.lt2]] as const) {
       const at = lt?.ms != null ? roAt(lt.ms) : null;
-      if (lt && at) out.push({ block: at.block, t0: at.t, t1: at.t, label: `${n} ${lt.w != null ? `${Math.round(lt.w)} W · ` : ''}${Math.round(lt.hr)} bpm`, color: 'var(--text-primary)', strength: 0.12 });
+      if (lt && at) out.push({ block: at.block, t0: at.t, t1: at.t, label: `${n} ${lt.w != null ? `${Math.round(lt.w)} W · ` : ''}${Math.round(lt.hr)} bpm`, hr: lt.hr });
     }
     return out;
   });
