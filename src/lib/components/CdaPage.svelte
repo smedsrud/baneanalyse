@@ -185,15 +185,7 @@
 
 <style>
   /* Kopiert fra App.svelte: reglene som treffer denne siden, i samme rekkefølge. */
-  .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
-  .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
-  .ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
-  .ttsw .sw i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
-  .ttsw input:checked + .sw { background: #3fae5a; }
-  .ttsw input:checked + .sw i { transform: translateX(16px); }
-  .ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .ttsw.inl { flex-direction: row; gap: 10px; padding: 0; margin-top: 8px; background: none; border: 0; font-size: 13px; color: var(--text-primary); }
-  .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
   .cdav { margin: 10px 0 4px; font-size: 15px; line-height: 1.5; }
   .cdav.warn { color: var(--status-warn); }
   tr.picked td { font-weight: 600; }
@@ -222,8 +214,6 @@
   .cdaok .cst.in { color: var(--text-primary); }
   .cdaok p { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
   .cdaf { margin: 18px 0 0; font-size: 13px; color: var(--text-secondary); }
-  .cfgl:hover { background: none; color: var(--text-primary); }
-  .gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
   .hub.own .kpis { margin-top: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   th { position: sticky; top: 0; background: var(--surface-1); text-align: right; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }

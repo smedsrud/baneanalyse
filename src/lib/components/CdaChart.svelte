@@ -92,9 +92,6 @@
   .tick { font-size: 11px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .lapb { fill: var(--grid-strong); opacity: 0.55; }
   .lapb.off { opacity: 0.2; }
-  .lapb.cur { opacity: 1; }
-  .lapb.sel { fill: var(--brand-cyan); opacity: 0.7; }
-  .lapn { font-size: 10px; fill: var(--text-primary); pointer-events: none; font-variant-numeric: tabular-nums; }
   .pt { fill: var(--text-secondary); stroke: var(--surface-1); stroke-width: 2; opacity: 0.75; }
   .st { stroke: var(--series-1); stroke-width: 2.5; stroke-linecap: round; }
   .sl { font-size: 12px; font-weight: 600; fill: var(--text-primary); font-variant-numeric: tabular-nums; }

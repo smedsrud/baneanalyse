@@ -136,8 +136,6 @@
   .ghosttag path { fill: none; stroke: var(--brand-cream); stroke-width: 1.3; stroke-dasharray: 4 3; opacity: 0.8; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5)); }
   .ghosttag circle { fill: var(--brand-cream); opacity: 0.9; }
   .ghosttag text { font-size: 12px; font-weight: 800; font-style: italic; fill: var(--brand-cream); paint-order: stroke; stroke: rgb(0 0 0 / 0.45); stroke-width: 3px; }
-  .leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
-  .leader path { fill: none; stroke: var(--brand-yellow); stroke-width: 2; stroke-dasharray: 5 4; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6)); }
   .leader .anchor { fill: var(--brand-yellow); }
   .lapchip { position: absolute; left: 12px; bottom: 12px; z-index: 3; display: flex; align-items: baseline; gap: 8px; padding: 5px 11px; border-radius: 999px;
     background: rgb(0 0 0 / 0.72); color: var(--brand-cream); font-size: 13px; pointer-events: none; font-variant-numeric: tabular-nums; }
@@ -150,7 +148,6 @@
   .fmark:hover { background: var(--brand-yellow); color: var(--brand-ink); }
   .fbcause { margin: 6px 0 2px; }
   .fbnum { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-yellow); color: var(--brand-ink); font-size: 12px; font-weight: 800; }
-  .leader .dot { fill: var(--brand-yellow); stroke: var(--brand-ink); stroke-width: 1.5; }
   .leader .ring { fill: none; stroke: var(--brand-yellow); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ping 1.4s ease-out infinite; }
   @keyframes ping { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
   .stagebox.lopen .fbox { z-index: 3; }
@@ -175,7 +172,6 @@
   .group { margin-top: 22px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--series-1); }
   .stagebox { position: absolute; left: 0; top: 0; right: 0; bottom: 150px; }
-  .ptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; align-items: center; z-index: 2; }
   .rotate { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
     border: 0; background: var(--brand-ink); color: var(--brand-cream); font-size: 13px; white-space: nowrap; animation: nudge 1.6s ease-in-out 0.4s 2; }
   .rotate svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }

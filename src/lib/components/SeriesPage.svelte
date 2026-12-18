@@ -68,9 +68,6 @@
 
 <style>
   /* Kopiert fra App.svelte: reglene som treffer denne siden, i samme rekkefølge. */
-  .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
-  .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .cfgl:hover { background: none; color: var(--text-primary); }
   .hub.own .kpis { margin-top: 14px; }
   .lnk.rnd { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
   .lnk.rnd:hover { color: var(--brand-cyan); }

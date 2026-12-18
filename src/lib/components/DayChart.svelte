@@ -728,12 +728,9 @@
     82% { transform: scale(calc(1 + (1 - var(--sx)) * 0.05), calc(1 + (1 - var(--sy)) * 0.05)); }
     100% { transform: scale(1, 1); }
   }
-  .lapb.cur { opacity: 1; }
   .lapb.roll { opacity: 0.3; }
   .lapb.nt { opacity: 0.18; }
   .lapn.roll { fill: var(--text-secondary); font-style: italic; }
-  .lapb.sel { fill: var(--brand-cyan); opacity: 0.7; }
-  .lapn { font-size: 10px; fill: var(--text-primary); pointer-events: none; font-variant-numeric: tabular-nums; }
   .lnk { all: unset; cursor: pointer; color: var(--brand-cyan); font-weight: 600; }
   .lnk:hover { text-decoration: underline; }
   .lnk:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; border-radius: 3px; }
@@ -748,7 +745,6 @@
   .band { opacity: 0.12; }
   .ltp { fill: var(--text-primary); stroke: var(--surface-1); stroke-width: 2; }
   .sw.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-primary); }
-  .thr { stroke: var(--c-a1); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; }
   .mark { fill: var(--text-primary); opacity: 0.08; }
   .markedge { stroke: var(--text-secondary); stroke-width: 1; opacity: 0.8; }
   .marklab { font-size: 11px; font-weight: 700; fill: var(--text-primary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
@@ -801,11 +797,8 @@
   .cursor { stroke: var(--text-primary, currentColor); stroke-width: 1; opacity: 0.45; pointer-events: none; }
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0 0 4px; font-size: 12px; color: var(--text-secondary); }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .tog { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent;
-    color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
   .tog:hover { border-color: var(--text-secondary); }
   .tog:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
-  .tog.off { color: var(--text-secondary); opacity: 0.55; text-decoration: line-through; }
   .sw { display: inline-block; width: 16px; height: 0; }
   .sw.ln { border-top: 2px solid; }
   .sw.ln.dashed { border-top-style: dashed; }

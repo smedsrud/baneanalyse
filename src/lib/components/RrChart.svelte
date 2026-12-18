@@ -103,7 +103,6 @@
   .rc { margin: 10px 0 6px; }
   svg { display: block; max-width: 100%; touch-action: pan-y; }
   .grid { stroke: var(--grid); stroke-width: 1; }
-  .thr { stroke: var(--c-a1); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; }
   .tick { font-size: 11px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .tick.hr { fill: var(--c-hr); }
   .tick.rm { fill: var(--c-a1); }

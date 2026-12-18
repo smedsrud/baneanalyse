@@ -76,12 +76,6 @@
   .hubname:hover { text-decoration: underline; text-decoration-color: var(--grid-strong); text-underline-offset: 6px; }
   .hubname:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .hub.own .kpis { margin-top: 14px; }
-  .segwrap { display: flex; align-items: center; gap: 12px; }
-  .segchart { flex: 1; min-width: 0; }
-  .lenb { flex: none; display: flex; flex-direction: column; gap: 6px; }
-  .lenb button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
-  .lenb button:hover { border-color: var(--text-secondary); }
-  .lenb button:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
     background: transparent; color: var(--text-primary); cursor: pointer; }
   .hubbtn svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }

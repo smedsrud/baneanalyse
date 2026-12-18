@@ -14,8 +14,5 @@
 <style>
   .fco { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); font: inherit; color: inherit; cursor: pointer; }
   .fco:hover { border-color: var(--grid-strong); }
-  .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
-  .fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .fct b { font-size: 15px; }
-  .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

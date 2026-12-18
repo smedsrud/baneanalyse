@@ -71,7 +71,6 @@
   .val:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
   .pop { position: fixed; z-index: 60; width: max-content; max-width: min(340px, 90vw); display: flex; flex-direction: column; gap: 6px; padding: 11px 14px; border-radius: 12px;
     background: var(--surface-1); border: 1px solid var(--grid-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--text-primary); text-align: left; white-space: normal; }
-  .pop b { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
   dt { color: var(--text-secondary); }
   dd { margin: 0; }

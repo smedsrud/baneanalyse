@@ -46,5 +46,4 @@
   .pop { position: absolute; z-index: 30; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(270px, 80vw);
     display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--grid-strong);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--text-primary); text-align: left; white-space: normal; }
-  .pop b { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
 </style>

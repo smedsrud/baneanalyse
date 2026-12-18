@@ -1953,22 +1953,18 @@
   .ficon.good svg { fill: currentColor; stroke: none; }
   /* Nøkkelfunn: konklusjon først, alle F200 i en stripe, så det vi så, nummerert */
   .insight { max-width: 680px; margin: 0 auto; }
-  .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
   .sbest { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 700; background: var(--brand-yellow); color: var(--brand-ink); }
   .sbar i { display: block; height: 100%; background: var(--brand-red); border-radius: 3px; }
   .ilist li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--grid); animation: tile-in 0.4s ease-out both; animation-delay: calc(var(--i) * 80ms + 120ms); }
   .fcard { display: flex; gap: 6px; align-items: stretch; animation: tile-in 0.35s ease-out both; }
   .fco { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
   .fco:hover { border-color: var(--grid-strong); }
-  .fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .fct b { font-size: 15px; }
   /* Tittelen i fargen til dragtypen (som i stripen i dagsgrafen), blandet med tekstfargen så den kan leses i lys og mørk modus */
   .tk.f200, .tk.f200sum { color: color-mix(in srgb, var(--brand-red) 75%, var(--text-primary)); }
   .tk.interval { color: color-mix(in srgb, var(--brand-cyan) 65%, var(--text-primary)); }
   .tk.tt { color: color-mix(in srgb, var(--series-3) 75%, var(--text-primary)); }
-  .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .fcres i { font-style: normal; color: var(--brand-red); }
-  .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
   .fcs { flex: none; width: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
   .fcs .pc { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: transparent; border: 1.5px solid var(--grid-strong); color: var(--text-primary); transition: transform 0.15s ease, border-color 0.15s ease; }
   .fcs .pc svg { fill: currentColor; margin-left: 2px; }
@@ -1976,13 +1972,6 @@
   .fcs:active .pc { transform: scale(0.94); }
   div.fco { cursor: default; }
   .ptests b { color: var(--text-primary); }
-  .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
-  .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
-  .ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
-  .ttsw .sw i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
-  .ttsw input:checked + .sw { background: #3fae5a; }
-  .ttsw input:checked + .sw i { transform: translateX(16px); }
-  .ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .ttsw.inl { flex-direction: row; gap: 10px; padding: 0; margin-top: 8px; background: none; border: 0; font-size: 13px; color: var(--text-primary); }
   .ttsw.big { flex-direction: row; gap: 10px; padding: 10px 14px; font-size: 14px; color: var(--text-primary); }
   .fser { padding: 0; }
@@ -1999,26 +1988,18 @@
   .freps .rgo { color: var(--text-secondary); }
   @media (max-width: 480px) { .freps button { grid-template-columns: 20px 58px 1fr 12px; } .freps .rk, .freps .rh { display: none; } }
   /* Sittestilling: et konfigurerende funn, ikke en øvelse. Ingen kortramme, men en lapp med innstillingsikon */
-  .cfg { display: flex; gap: 12px; margin: 14px 0 0; padding: 12px 4px 12px 0; border-top: 1px dashed var(--grid-strong); border-bottom: 1px dashed var(--grid-strong); }
-  .cfgi { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--text-secondary); border: 1px solid var(--grid-strong); }
-  .cfgi svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-  .cfgb { min-width: 0; flex: 1; }
-  .cfgh { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
-  .cfgh b { color: var(--text-primary); }
   .cfg ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
   .cfg li { display: grid; grid-template-columns: 10.5em max-content minmax(0, 1fr); align-items: baseline; gap: 2px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
   .cfg li b, .cfgr { white-space: nowrap; }
   @media (max-width: 520px) { .cfg li { grid-template-columns: minmax(0, 1fr) max-content; padding: 4px 0; border-top: 1px solid var(--grid); } .cfg li:first-child { border-top: 0; } .cfg li .cfgs { grid-column: 1 / -1; } }
   .cfgr { color: var(--text-secondary); }
   .cfgs { color: var(--text-secondary); }
-  .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
   .air { background: var(--series-1); }
   .roll { background: var(--grid-strong); }
   .loss { background: var(--text-secondary); }
   .acc { background: var(--series-7); }
   .cfg ul.cfgc { gap: 4px; }
   .cfg ul.cfgc li { display: block; }
-  .cfgl:hover { background: none; color: var(--text-primary); }
   .ftally { list-style: none; margin: 0; padding: 0 13px 10px; display: grid; gap: 4px; }
   .ftally li { display: grid; grid-template-columns: 8.5em 1fr auto; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
   .ftally .tb { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }
@@ -2031,11 +2012,8 @@
   .gh small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
   /* Funnet i avspilleren: flytende boks som kan dras, med strek ned til stedet i banen */
   /* Merkelappen til spøkelset: liten tekst med en myk strek ned til rytteren */
-  .leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
-  .leader path { fill: none; stroke: var(--brand-yellow); stroke-width: 2; stroke-dasharray: 5 4; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6)); }
   /* Rundebrikken nede til venstre i banevinduet */
   /* Lukkede funn: nummererte merker med svak strek til stedet */
-  .leader .dot { fill: var(--brand-yellow); stroke: var(--brand-ink); stroke-width: 1.5; }
   .leader .ring { fill: none; stroke: var(--brand-yellow); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ping 1.4s ease-out infinite; }
   @keyframes ping { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
   /* Åpen «I banen»-meny legger seg over funnet */
@@ -2061,7 +2039,6 @@
   .wtag svg .in { opacity: 0.45; stroke-width: 1.2; }
   .wtag svg .dot { fill: currentColor; stroke: none; }
   .fstar { flex: none; margin-left: 6px; fill: var(--brand-yellow); vertical-align: -2px; }
-  .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
   .sp:disabled { opacity: 0.3; cursor: default; }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
@@ -2133,7 +2110,6 @@
   .lk.bolt { width: auto; height: auto; color: var(--brand-yellow); font-size: 12px; }
   /* Panelet: avspilling øverst, så Energi og Grafer som rolige seksjoner */
   .rate { flex: none; padding: 3px 8px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; border-radius: 999px; min-width: 38px; }
-  .ptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; align-items: center; z-index: 2; }
   .seg { display: flex; gap: 4px; }
   .seg button { padding: 3px 12px; }
   .seg button.sel { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
@@ -2142,9 +2118,6 @@
   .wlegend .m5 { display: inline-block; width: 16px; height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--brand-red) 45%, transparent); }
   .wlegend .m10 { display: inline-block; width: 16px; height: 10px; border-radius: 2px; background: repeating-linear-gradient(45deg, var(--brand-yellow) 0 3px, transparent 3px 6px); }
   .wlegend .bolt { color: var(--brand-yellow); font-size: 14px; }
-  .now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; }
-  .now div { min-width: 0; }
-  .now small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
   /* Avspilling i logoens stil: svart og krem, fargestripene under når den spiller */
   .t { flex: none; font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; min-width: 52px; text-align: right; }
   .laps { border: 1px solid var(--grid); border-radius: 12px; padding: 10px 14px; margin-top: 10px; }

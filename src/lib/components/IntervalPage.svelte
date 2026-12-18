@@ -115,16 +115,8 @@
 <style>
   /* Kopiert fra App.svelte: reglene som treffer denne siden, i samme rekkefølge. */
   .hub.own .kpis { margin-top: 14px; }
-  .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
-  .sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
   .sp { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); line-height: 1; cursor: pointer; }
   .sp:disabled { opacity: 0.3; cursor: default; }
-  .segwrap { display: flex; align-items: center; gap: 12px; }
-  .segchart { flex: 1; min-width: 0; }
-  .lenb { flex: none; display: flex; flex-direction: column; gap: 6px; }
-  .lenb button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
-  .lenb button:hover { border-color: var(--text-secondary); }
-  .lenb button:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
     background: transparent; color: var(--text-primary); cursor: pointer; }
   .hubbtn:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }

@@ -139,3 +139,49 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .kpis span { font-size: 12px; color: var(--text-secondary); }
 .kpis b { font-size: 22px; font-variant-numeric: tabular-nums; }
 .kpis small { color: var(--text-secondary); font-size: 12px; }
+
+/* Felles for flere komponenter (samlet 18.12): brytere, lenkeknapper, varsler, feedkort, toggles, rundeboksene i grafene og avspillingen.
+   Endres her, ikke i komponentene. */
+.pop b { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+.lapb.cur { opacity: 1; }
+.lapb.sel { fill: var(--brand-cyan); opacity: 0.7; }
+.lapn { font-size: 10px; fill: var(--text-primary); pointer-events: none; font-variant-numeric: tabular-nums; }
+.ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
+.ttsw input { position: absolute; opacity: 0; pointer-events: none; }
+.ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
+.ttsw .sw i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+.ttsw input:checked + .sw { background: #3fae5a; }
+.ttsw input:checked + .sw i { transform: translateX(16px); }
+.ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
+.cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.cfgl:hover { background: none; color: var(--text-primary); }
+.gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
+.thr { stroke: var(--c-a1); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; }
+.tog { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+.tog.off { color: var(--text-secondary); opacity: 0.55; text-decoration: line-through; }
+.fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
+.fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
+.sernav { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.cfg { display: flex; gap: 12px; margin: 14px 0 0; padding: 12px 4px 12px 0; border-top: 1px dashed var(--grid-strong); border-bottom: 1px dashed var(--grid-strong); }
+.cfgi { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--text-secondary); border: 1px solid var(--grid-strong); }
+.cfgi svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.cfgb { min-width: 0; flex: 1; }
+.cfgh { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+.cfgh b { color: var(--text-primary); }
+.segwrap { display: flex; align-items: center; gap: 12px; }
+.segchart { flex: 1; min-width: 0; }
+.lenb { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.lenb button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.lenb button:hover { border-color: var(--text-secondary); }
+.lenb button:focus-visible { outline: 2px solid var(--brand-cyan); outline-offset: 1px; }
+.now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; }
+.now div { min-width: 0; }
+.now small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.leader { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+.leader path { fill: none; stroke: var(--brand-yellow); stroke-width: 2; stroke-dasharray: 5 4; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6)); }
+.leader .dot { fill: var(--brand-yellow); stroke: var(--brand-ink); stroke-width: 1.5; }
+.ptools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; align-items: center; z-index: 2; }
+.kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
+.gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }

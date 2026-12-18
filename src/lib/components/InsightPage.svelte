@@ -149,15 +149,6 @@
   .fcards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .fco { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
   .fco:hover { border-color: var(--grid-strong); }
-  .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
-  .cfg { display: flex; gap: 12px; margin: 14px 0 0; padding: 12px 4px 12px 0; border-top: 1px dashed var(--grid-strong); border-bottom: 1px dashed var(--grid-strong); }
-  .cfgi { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--text-secondary); border: 1px solid var(--grid-strong); }
-  .cfgi svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-  .cfgb { min-width: 0; flex: 1; }
-  .cfgh { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
-  .cfgh b { color: var(--text-primary); }
-  .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .cfgl:hover { background: none; color: var(--text-primary); }
   .fday { display: flex; flex-direction: column; gap: 2px; margin: 26px 0 10px; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 17px; font-weight: 800; }
   .insight > .fday:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
   .fday .fdd { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px; font: inherit; color: var(--day-c); }
@@ -180,7 +171,6 @@
   @media (prefers-color-scheme: dark) { .gpill button.on { background: var(--brand-cream); color: var(--brand-ink); } }
   .gh { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 17px; font-weight: 800; }
   .gh::first-letter { text-transform: uppercase; }
-  .gnone { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
   .ifoot { margin: 18px 0 20px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
   .onlyt { margin: 0 0 10px 8px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
   .calb { display: inline-flex; align-items: center; gap: 6px; }

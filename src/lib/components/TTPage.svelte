@@ -107,16 +107,8 @@
   .linkbtn:hover { background: none; color: var(--text-primary); }
   .insight { max-width: 680px; margin: 0 auto; }
   .insight.wide { max-width: none; }
-  .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
   .ih { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
   .ih em { font-style: italic; font-weight: 900; }
-  .ttsw { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); cursor: pointer; font-size: 11px; color: var(--text-secondary); }
-  .ttsw input { position: absolute; opacity: 0; pointer-events: none; }
-  .ttsw .sw { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--grid-strong); transition: background 0.2s; }
-  .ttsw .sw i { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
-  .ttsw input:checked + .sw { background: #3fae5a; }
-  .ttsw input:checked + .sw i { transform: translateX(16px); }
-  .ttsw input:focus-visible + .sw { outline: 2px solid var(--brand-cyan); outline-offset: 2px; }
   .ttsw.big { flex-direction: row; gap: 10px; padding: 10px 14px; font-size: 14px; color: var(--text-primary); }
   .ttconf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; }
   .ttt { margin-top: 14px; max-width: 100%; overflow-x: auto; }
@@ -127,7 +119,6 @@
   .ttt th:first-child, .ttt td:first-child { text-align: left; }
   .ttt tr.ttkm td { font-weight: 700; }
   .insight .playbtn { margin-top: 16px; }
-  .gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
   @media (max-width: 480px) { .ih { font-size: 26px; } }
   .kpis.ttk { margin-top: 20px; }
   .ttgear { margin: 4px 0 14px; color: var(--text-secondary); font-size: 15px; }

@@ -318,15 +318,11 @@
   /* Flyttet fra App.svelte (bare profilsiden), og kopi av de felles sidestilene den bruker (kort, tabeller, overskrifter). */
   .insight { max-width: 680px; margin: 0 auto; }
   .insight.wide { max-width: none; }
-  .kicker { margin: 4px 0 6px; font-size: 13px; color: var(--text-secondary); }
   .fcards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .fcard { display: flex; gap: 6px; align-items: stretch; animation: tile-in 0.35s ease-out both; }
   .fco { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
   .fco:hover { border-color: var(--grid-strong); }
-  .fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .fct b { font-size: 15px; }
-  .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
   div.fco { cursor: default; }
   .pfill { width: 100%; margin: 10px 0 0; padding: 11px 13px; border-radius: 10px; text-align: left; font-size: 14px; background: color-mix(in srgb, var(--brand-yellow) 14%, var(--surface-2)); border: 1px solid var(--brand-yellow); }
   .pspider { margin: 14px 0 0; }
@@ -340,12 +336,9 @@
   .ttt table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   .ttt th, .ttt td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
   .ttt th:first-child, .ttt td:first-child { text-align: left; }
-  .cfgl { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .cfgl:hover { background: none; color: var(--text-primary); }
   .gh { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 17px; font-weight: 800; }
   .gh::first-letter { text-transform: uppercase; }
   .gh small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
-  .gnote { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
   .kpis.ttk { margin-top: 20px; }
   .hrmb { display: flex; gap: 16px; margin: 6px 0 0; }
   .dl svg { vertical-align: -2px; margin-right: 5px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

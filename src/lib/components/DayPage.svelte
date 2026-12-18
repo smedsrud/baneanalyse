@@ -85,12 +85,6 @@
   /* Kopiert fra App.svelte: reglene som treffer denne siden, i samme rekkefølge. */
   .avup { font-size: 13px; color: var(--text-secondary); }
   .fcards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .fco { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
-  .fco small { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
-  .fct { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .fct b { font-size: 15px; }
-  .fcres { margin-left: auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .serie { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .hubbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1.5px dashed var(--grid-strong);
     background: transparent; color: var(--text-primary); cursor: pointer; }
   .hubbtn:hover { border-color: var(--brand-cyan); color: var(--brand-cyan); }

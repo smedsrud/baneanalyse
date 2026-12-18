@@ -120,9 +120,7 @@
   .dot { stroke: var(--surface-1); stroke-width: 2; cursor: pointer; }
   .cursor { stroke: var(--text-primary, currentColor); stroke-width: 1; opacity: 0.45; pointer-events: none; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0 4px; font-size: 12px; }
-  .tog { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--grid-strong); background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
   .tog:hover { border-color: var(--text-secondary); }
-  .tog.off { color: var(--text-secondary); opacity: 0.55; text-decoration: line-through; }
   .sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid; }
   .sw.dashed { border-top-style: dashed; }
   .read { margin: 6px 0 0 4px; font-size: 13px; color: var(--text-secondary); min-height: 1.4em; }

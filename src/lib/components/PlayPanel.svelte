@@ -153,13 +153,10 @@
   .seg button.sel { background: var(--brand-ink); color: var(--brand-cream); border-color: var(--brand-ink); }
   @media (prefers-color-scheme: dark) { .seg button.sel { background: var(--brand-cream); color: var(--brand-ink); border-color: var(--brand-cream); } }
   .battery { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
-  .now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; }
   /* Skuffen på siden (liggende): to kolonner. Avspilleren rundt ligger i App. */
   :global(.player.land) .now { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2px; }
-  .now div { min-width: 0; }
   .now dt { font-size: 11px; color: var(--text-secondary); }
   .now dd { margin: 0; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .now small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
   .transport { display: flex; align-items: center; gap: 10px; }
   .transport input[type='range'] { flex: 1 1 auto; min-width: 0; accent-color: var(--brand-yellow); }
   .pp { position: relative; flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%;
