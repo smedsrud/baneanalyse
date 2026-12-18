@@ -61,6 +61,12 @@ Ikke gjennomført.
 
 Slik gjør du testen
 
+Progressiv belastningstest LT1 og LT2 i watt og puls fra DFA-α1 (RR-opptak fra pulsbeltet)
+
+Ikke gjennomført.
+
+Slik gjør du testen
+
 CdA/Crr-test Rullemotstand og CdA skilt fra hverandre
 
 Ikke gjennomført.

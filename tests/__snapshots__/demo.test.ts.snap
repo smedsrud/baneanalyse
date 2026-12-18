@@ -835,6 +835,8 @@ exports[`eksempeldataene (29.11.2026, Asker) > sammendraget som lagres per treni
     },
   ],
   "startMs": 1795960731251,
+  "stepRule": 2,
+  "steps": null,
   "version": 1,
 }
 `;

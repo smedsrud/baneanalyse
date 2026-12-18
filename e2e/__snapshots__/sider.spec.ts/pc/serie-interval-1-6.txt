@@ -101,6 +101,7 @@ Intervall 3
 Watt
 Fart, sensor
 Fart, bane (snitt per 100 m)
+Kadens
 W′bal
 Puls
 Intervall / hardt drag

@@ -72,6 +72,7 @@ Beste 5 s · 1146 W
 Watt
 Fart, sensor
 Fart, bane (snitt per 100 m)
+Kadens
 W′bal
 Puls
 Kraft (Nm, snitt per omdreining)
