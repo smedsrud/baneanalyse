@@ -780,7 +780,7 @@
   let loading = $state<{ label: string; sub: string; mode: 'overlay' | 'page'; finalMs: number | null } | null>(null);
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   interface Input { timing: { data: ArrayBuffer | string; name: string }; ride: { data: ArrayBuffer; name: string } | null; demo?: boolean }
-  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void } = {}) {
+  async function analyze(read: () => Promise<Input>, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void; sid?: string } = {}) {
     error = '';
     // Klokka vises med en gang (aldri i køen), og tegnes ferdig før utregningen holder tråden opptatt
     const quiet = !!opts.quiet, t0 = performance.now();
@@ -801,6 +801,9 @@
         if (inp.demo && !r.samples.some((s) => s.hr !== null)) r = withSimulatedHr(r);
       }
       await step(0.5, r ? 'Synkroniserer med tidtakingen' : 'Rundetider', opts.label ?? 'Analyserer');
+      // Byttes sammen med dataene: settes treningen før, regnes den forrige treningen på nytt med den nye id-en
+      // (hele analysen, sekunder) før klokka i det hele tatt vises
+      if (opts.sid !== undefined) curSid = opts.sid;
       timing = t;
       rawRide = r;
       // Hvor treningen var (bane, ute med by og land, inne), for feeden
@@ -875,7 +878,7 @@
     restoring = true;
     try {
       const st = await getSession(sid);
-      if (st) { curSid = sid; await openStored(st.timing, st.ride, { go: false }); }
+      if (st) await openStored(st.timing, st.ride, { go: false, sid });
     } finally { restoring = false; }
   }
   refreshSessions().then(async () => {
@@ -918,7 +921,7 @@
     onstart: () => { error = ''; notice = ''; },
   });
   const enqueue = (files: File[]) => uploads.enqueue(files);
-  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void } = {}) {
+  function openStored(t: { name: string; data: string | ArrayBuffer }, r: { name: string; data: string | ArrayBuffer } | null, opts: { go?: boolean; label?: string; quiet?: boolean; stay?: boolean; after?: () => void; sid?: string } = {}) {
     return analyze(async () => ({ timing: { data: t.data, name: t.name }, ride: r ? { data: r.data as ArrayBuffer, name: r.name } : null }), opts);
   }
   /** Profilen: sammendrag fra alle lagrede treninger (bane) og innetreninger. */
@@ -1185,8 +1188,7 @@
     if (sid && curSid !== sid) {
       const s = await getSession(sid);
       if (!s) { error = 'Fant ikke treningen lenger.'; return; }
-      curSid = sid;
-      await openStored(s.timing, s.ride, { go: false, label: 'Åpner treningen', stay, after: then });
+      await openStored(s.timing, s.ride, { go: false, label: 'Åpner treningen', stay, after: then, sid });
       return;
     }
     then();
@@ -1194,11 +1196,10 @@
   /** «onsdag 2. des 2026» */
   const dayName = (ms: number) => new Date(ms).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.(?= \d{4})/, '');
   async function openSession(id: string) {
-    curSid = id;
     const s = await getSession(id);
     if (!s) { error = 'Fant ikke treningen lenger.'; await refreshSessions(); return; }
     notice = '';
-    await openStored(s.timing, s.ride);
+    await openStored(s.timing, s.ride, { sid: id });
   }
   async function removeSession(id: string) { await deleteSession(id); await refreshSessions(); }
   async function backup() {
